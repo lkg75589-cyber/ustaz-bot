@@ -195,3 +195,16 @@ This file records development work performed on the repository. Each entry disti
 - **Regression tests:** Added independent tests for message search, per-conversation/source memory isolation, latest-history window ordering, edit/regenerate ownership and mutation safety, and frontend route/control wiring. Updated the earlier chat-list method regression to account for the new search payload.
 - **Validation status:** GitHub Actions CI is being rerun after the previously failing stale assertion was corrected. Android/Telegram live-device testing and live model-provider regeneration remain unverified.
 - **Deployment status:** Changes are on the feature branch in PR #28; not merged or deployed.
+
+
+## 2026-11-28 — Fix missing new conversations and make chat search failures visible
+
+- **Root cause addressed:** Mini App chat prompts were previously persisted only after the model completed. If generation timed out or failed, there was no message row, so the new conversation was absent from the list and there was nothing for search to find.
+- **Durable first write:** `api_chat` now stores the user's prompt before calling the model, calls the model with `save=False` to avoid duplicate writes, and inserts the assistant answer only after successful generation.
+- **Correct follow-up context:** `db_save_message` now returns the inserted message ID. The model receives this as `history_before_id`, so the just-saved prompt is excluded from prior history and cannot be mistaken for the previous turn.
+- **Image flow:** OCR prompts are persisted before image reading/model work. OCR or model failures no longer erase the user's conversation entry.
+- **Client recovery:** Failed sends trigger a history refresh and chat-list refresh so saved prompts become visible immediately. Chat-list/search failures are no longer silently swallowed; the drawer shows the error and a retry action.
+- **Search input continuity:** The drawer restores its visible input value from the active search state, preventing an invisible stale filter after reopening the drawer.
+- **Regression tests:** Added SQLite-backed tests proving a prompt is written before the model call, remains searchable when model generation fails, IDs are returned for history cutoffs, image prompts persist before OCR, and the UI refreshes history/list on send errors.
+- **Validation status:** Awaiting GitHub Actions CI. Live Android/production-provider verification remains unavailable from the repository connector.
+- **Deployment status:** Changes are isolated on a fix branch pending CI; not merged or deployed.
