@@ -43,7 +43,7 @@ class FallbackSearchRankingTests(unittest.TestCase):
             [("مقدمة عن الخلية فقط",), ("الخلية وتحويل الطاقة",), ("موضوع بعيد",)],
         )
         rows = con.execute(
-            f"SELECT norm, {expression} AS score FROM chunks ORDER BY score",
+            f"SELECT c.norm, {expression} AS score FROM chunks AS c ORDER BY score",
             params,
         ).fetchall()
         con.close()
