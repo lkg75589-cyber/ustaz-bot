@@ -7164,7 +7164,7 @@ def api_yt_home(uid, user, body):
     ts = yt_teachers()
     with db() as con: fol = {r["teacher_id"] for r in con.execute("SELECT teacher_id FROM yt_follow WHERE user_id=?", (int(uid),))}
     pool = [t for t in ts if (t["id"] in fol if mode == "mine" else True) and (not subj or subject_key(t["subject"]) == subj)]
-    pool.sort(key=lambda t: (t["id"] not in fol, t["id"]))
+    pool.sort(key=lambda t: (t["id"] not in fol, -int(t.get("followers", 0)), t["id"]))
     pool = pool[:14]
     def load(t):
         cid = yt_channel_id(t); t["channel_id"] = cid
@@ -7238,7 +7238,8 @@ _YT_TEACHER_SUG = {}
 def yt_teacher_suggest(ts, q="", subj=""):
     """قنوات تعليمية عربية مقترحة؛ لا تُعرض كمدرّسين موثّقين بل كقنوات من YouTube."""
     if not YT_KEY: return []
-    query = (f"{q} مدرس يوتيوب السادس الاعدادي العراق" if q else
+    query = (f"{q} {subj_name(subj)} مدرس يوتيوب السادس الاعدادي العراق" if q and subj else
+             f"{q} مدرس يوتيوب السادس الاعدادي العراق" if q else
              f"مدرس {subj_name(subj)} السادس الاعدادي العراق" if subj else
              "مدرسين يوتيوب السادس الاعدادي العراق شرح")
     cache_key = ar_norm(query)
