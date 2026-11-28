@@ -162,3 +162,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `index.html`, `tests/test_chat_pins.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI; no live Android/device or production database test performed.
 - **Deployment status:** Not deployed.
+
+
+## 2026-11-28 — Fix chat history list HTTP method mismatch
+
+- **Root cause:** The frontend called `/api/chats` without a request body, so the shared API helper sent HTTP GET. The backend registers `/api/chats` only in `ROUTES_POST`. Both startup history loading and drawer refresh therefore failed; the refresh helper swallowed the error and left the drawer empty even when messages had been saved.
+- **Fix:** Both frontend calls now pass an empty object, making the shared API helper send POST as required by the backend route.
+- **Regression coverage:** Added tests asserting both frontend call sites use POST and that the backend route remains registered as POST.
+- **Files changed:** `index.html`, `tests/test_chat_list_method.py`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI. No live Telegram/Android device test performed.
+- **Deployment status:** Not deployed.
