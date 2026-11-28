@@ -90,5 +90,5 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Expanded the short follow-up vocabulary with common Iraqi forms while retaining the existing strict guard: a message is a follow-up only when it is short and all trailing words are approved fillers/stop words. Longer or content-bearing questions remain study questions.
 - **Tests:** Added focused tests for Iraqi follow-up phrases, standalone academic questions, greetings, and comparison questions. Tests load the actual classifier functions/constants from the bot source.
 - **Files changed:** `bot (11).py`, `tests/test_followup_intent.py`, `WORK_LOG.md`.
-- **Validation status:** Local/CI validation pending.
+- **Validation status:** Initial tests exposed missing allowed filler words for `مثال ثاني` and `مثال ابسط`; added `ثاني`, `ثالث`, and `ابسط`. CI rerun required on the updated head.
 - **Deployment status:** Branch `feat/iraqi-followup-intent`; not merged or deployed.
