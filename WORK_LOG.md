@@ -56,3 +56,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `bot (11).py`, `README.md`, `tests/test_auth.py`, `WORK_LOG.md`.
 - **Validation status:** GitHub Actions CI run #68 passed all steps: Python compilation, all discovered unit tests, JavaScript syntax checks for `world.js` and extracted inline PWA code, and JSON asset validation. Device/live-server validation remains pending.
 - **Deployment status:** PR #11 merged into `main` as commit `afe25d358f4759b9c7bcef8dbe9e1551d30d99da`. The running bot has not yet been confirmed updated.
+
+## 2026-11-28 — Show grounded answer sources by default
+
+- **AI quality finding:** The retrieval pipeline already filters relevant book excerpts and narrows final references to cited/high-coverage excerpts, but `show_src` defaulted to off. As a result, students could receive book-grounded answers without seeing the book/page line beneath the answer.
+- **Changes made:** Made source labels visible by default only when qualifying source hits exist. Preserved explicit historical empty-string `off` settings and the current `/ai sources off` owner control; unset settings now default to on.
+- **Tests added:** Added pure unit tests for unset/on/legacy-off/explicit-off/unavailable source-visibility settings without importing or starting the bot.
+- **Files changed:** `bot (11).py`, `README.md`, `tests/test_source_visibility.py`, `WORK_LOG.md`.
+- **Validation status:** Static checks completed before commit; CI must pass before merge. Live answer and Android UI testing remain pending.
+- **Deployment status:** Work is on branch `feature/show-answer-sources-by-default`; not yet merged or deployed.
