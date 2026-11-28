@@ -83,3 +83,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting CI.
 - **Deployment status:** Work is on branch `fix/deterministic-search-tiebreak`; not merged or deployed.
+
+## 2026-11-28 — Improve Iraqi Arabic follow-up detection
+
+- **Finding:** The follow-up classifier recognized a limited set of short continuations (such as "وضحها" and "ما فهمت") but missed common Iraqi phrasings such as "وضحلي اكثر", "اشرحلي هاي النقطة", "ما افتهمت", and "مثال ثاني". These could be routed as standalone study questions, losing the explicit follow-up retrieval behavior.
+- **Change:** Expanded the short follow-up vocabulary with common Iraqi forms while retaining the existing strict guard: a message is a follow-up only when it is short and all trailing words are approved fillers/stop words. Longer or content-bearing questions remain study questions.
+- **Tests:** Added focused tests for Iraqi follow-up phrases, standalone academic questions, greetings, and comparison questions. Tests load the actual classifier functions/constants from the bot source.
+- **Files changed:** `bot (11).py`, `tests/test_followup_intent.py`, `WORK_LOG.md`.
+- **Validation status:** Local/CI validation pending.
+- **Deployment status:** Branch `feat/iraqi-followup-intent`; not merged or deployed.
