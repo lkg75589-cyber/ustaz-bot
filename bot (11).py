@@ -6844,9 +6844,7 @@ def api_clear(uid, user, body):
     return {"ok": True}
 
 ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/quiz": api_quiz, "/api/review": api_review,
-               "/api/quiz_result": api_quiz_result, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/challenge": api_challenge,
-               "/api/challenge_result": api_challenge_result, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}
