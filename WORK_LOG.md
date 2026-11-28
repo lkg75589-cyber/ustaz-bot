@@ -111,3 +111,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_followup_intent.py`, `WORK_LOG.md`.
 - **Validation status:** The first CI run caught prefix-order ambiguity (`كمل شرحك` matched `كمل` first). Updated the pattern to try longer phrases before prefixes. GitHub Actions CI run #93 passed all steps.
 - **Deployment status:** PR #19 merged into `main` as commit `612525bb170ef90a08981e1b022e3299d3c6830b`.
+
+
+## 2026-11-28 — Make conversations the primary app navigation
+
+- **User-requested direction:** Replace the subject-first app experience with one general conversation space, with a chat-history drawer similar to ChatGPT. Keep unrelated questions independent; only explicit follow-ups should continue the prior topic.
+- **UI changes:** Replaced the bottom-navigation "المواد" tab with a direct "محادثة" tab that starts a fresh conversation. The home screen now foregrounds "محادثاتك" with actions to start a new chat or open the chat drawer, instead of the subject carousel and resume-by-subject card.
+- **Legacy entry points:** Existing subject pages, quiz APIs, and stored learning data are preserved for now; this UI batch removes the subject-first navigation, not the underlying legacy code or data.
+- **Files changed:** `index.html`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI for this branch. No live Android/device test has been performed.
+- **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
