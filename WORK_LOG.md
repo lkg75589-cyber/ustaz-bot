@@ -72,5 +72,5 @@ This file records development work performed on the repository. Each entry disti
 - **Code change:** Rank fallback candidates by the number of query tokens matched before applying the 400-row cap. Existing subject/source/content-type filters and final coverage sorting remain unchanged.
 - **Regression tests:** Added an in-memory SQLite test with 400 generic matches followed by a stronger match, plus a subject-filter test. Tests execute the actual `search_chunks` function extracted from the bot source without importing or starting the bot.
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
-- **Validation status:** Local test logic and source patch prepared; GitHub Actions CI must pass before merge. Live database/provider performance testing remains pending.
+- **Validation status:** The first CI run confirmed the ranking regression test but exposed a missing subject fixture in the isolated test harness (the production filter was unchanged). Added the biology subject fixture; awaiting the rerun. Live database/provider performance testing remains pending.
 - **Deployment status:** Work is on branch `feature/rank-sqlite-search-fallback`; not yet merged or deployed.
