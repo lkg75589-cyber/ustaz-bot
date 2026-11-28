@@ -395,6 +395,9 @@ def db_init():
         CREATE TABLE IF NOT EXISTS chat_titles(
             user_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, title TEXT NOT NULL,
             updated_at TEXT NOT NULL, PRIMARY KEY(user_id, chat_id));
+        CREATE TABLE IF NOT EXISTS chat_pins(
+            user_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, pinned_at TEXT NOT NULL,
+            PRIMARY KEY(user_id, chat_id));
         CREATE TABLE IF NOT EXISTS materials(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT,
             kind TEXT NOT NULL DEFAULT 'link', telegram_url TEXT NOT NULL, description TEXT DEFAULT '',
             added_by INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
@@ -6510,7 +6513,14 @@ def api_chat_list(uid, user, body):
             ).fetchone()
             if custom:
                 title = custom["title"]
-            chats.append({"id": int(row["chat_id"]), "title": title, "updated_at": row["updated_at"]})
+            pinned = con.execute(
+                "SELECT 1 FROM chat_pins WHERE user_id=? AND chat_id=?",
+                (int(uid), int(row["chat_id"])),
+            ).fetchone() is not None
+            chats.append({"id": int(row["chat_id"]), "title": title, "updated_at": row["updated_at"], "pinned": pinned})
+        chats.sort(key=lambda item: (not item["pinned"], -next(
+            (int(r["last_id"]) for r in rows if int(r["chat_id"]) == item["id"]), 0
+        )))
     return {"chats": chats}
 
 
@@ -6537,8 +6547,38 @@ def api_chat_delete(uid, user, body):
             (int(uid), chat_id),
         )
         con.execute("DELETE FROM chat_titles WHERE user_id=? AND chat_id=?", (int(uid), chat_id))
+        con.execute("DELETE FROM chat_pins WHERE user_id=? AND chat_id=?", (int(uid), chat_id))
     db_event(uid, "chat_deleted", "miniapp")
     return {"ok": True, "chat_id": chat_id}
+
+
+def _normalize_chat_pin(value):
+    return value if type(value) is bool else None
+
+
+def api_chat_pin(uid, user, body):
+    chat_id = _app_chat_id(body)
+    pinned = _normalize_chat_pin(body.get("pinned"))
+    if chat_id is None:
+        return err("معرّف المحادثة غير صالح.")
+    if pinned is None:
+        return err("حالة التثبيت غير صالحة.")
+    with db() as con:
+        exists = con.execute(
+            "SELECT 1 FROM messages WHERE user_id=? AND chat_id=? AND source='miniapp' LIMIT 1",
+            (int(uid), chat_id),
+        ).fetchone()
+        if not exists:
+            return err("المحادثة غير موجودة.", 404)
+        if pinned:
+            con.execute(
+                "INSERT OR IGNORE INTO chat_pins(user_id,chat_id,pinned_at) VALUES(?,?,?)",
+                (int(uid), chat_id, now_iso()),
+            )
+        else:
+            con.execute("DELETE FROM chat_pins WHERE user_id=? AND chat_id=?", (int(uid), chat_id))
+    db_event(uid, "chat_pinned" if pinned else "chat_unpinned", "miniapp")
+    return {"ok": True, "chat_id": chat_id, "pinned": pinned}
 
 
 def _normalize_chat_title(value):
@@ -6896,7 +6936,7 @@ def api_clear(uid, user, body):
     return {"ok": True}
 
 ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}
