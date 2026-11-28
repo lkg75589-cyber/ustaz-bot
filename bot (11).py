@@ -2132,9 +2132,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                 touch_activity(uid, 1)
                 return ans, hits
 
+    chat_source = "miniapp" if channel == "app" else "telegram"
     squery = question
     if intent == "follow":
-        chat_source = "miniapp" if channel == "app" else "telegram"
         prior = (db_history_before(uid, chat_id, history_before_id, 6, source=chat_source)
                  if history_before_id is not None else db_history(uid, chat_id, 6, source=chat_source))
         prev = [h for h in prior if h.get("role") == "user"]
