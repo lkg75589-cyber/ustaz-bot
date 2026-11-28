@@ -195,3 +195,16 @@ This file records development work performed on the repository. Each entry disti
 - **Regression tests:** Added independent tests for message search, per-conversation/source memory isolation, latest-history window ordering, edit/regenerate ownership and mutation safety, and frontend route/control wiring. Updated the earlier chat-list method regression to account for the new search payload.
 - **Validation status:** GitHub Actions CI is being rerun after the previously failing stale assertion was corrected. Android/Telegram live-device testing and live model-provider regeneration remain unverified.
 - **Deployment status:** Changes are on the feature branch in PR #28; not merged or deployed.
+
+
+## 2026-11-28 — Hotfix: persist first chat message and restore chat-list compatibility
+
+- **Root cause 1 — missing first message:** The Mini App chat endpoint delegated persistence to the answer-generation pipeline. That pipeline saved the prompt only after a model answer completed successfully, so a timeout/provider failure could leave no conversation row at all.
+- **Fix:** The Mini App now stores the user's text/image prompt first, then asks the model with duplicate-saving disabled and the new message ID as a history boundary. It writes the assistant answer separately after successful generation. A failed generation therefore leaves a visible, searchable conversation containing the user's prompt.
+- **Root cause 2 — hidden list/search errors:** The drawer silently swallowed /api/chats failures and rendered an empty state, making a route/auth/version problem look like an empty account.
+- **Fix:** Chat-list errors now appear in the drawer with a retry action. Failed refreshes clear stale results instead of presenting misleading rows.
+- **Backward compatibility:** The same chat-list handler is now available over both GET (query-string search) and POST (JSON-body search), so an older cached Mini App does not fail solely because it uses GET.
+- **Update path:** Defaulted the self-updater repository to this public project when GITHUB_REPO is absent or blank; an explicit environment value still overrides it. This makes the documented automatic updater capable of checking this repository after the updated bot code is installed.
+- **Tests added:** Save-first persistence on success; persistence when the model raises; returned stable DB message ID; GET/POST route compatibility; visible/retryable list errors; blank self-update setting fallback.
+- **Validation status:** Awaiting GitHub Actions CI. No direct access to the running bot host, production SQLite database, or Android WebView network inspector is available, so production deployment/runtime response is not yet confirmed.
+- **Deployment status:** Hotfix is on a feature branch pending CI and merge. To bootstrap an already-running old bot whose updater is disabled, the owner may need to apply the current code once or set GITHUB_REPO=lkg75589-cyber/ustaz-bot before using /update.
