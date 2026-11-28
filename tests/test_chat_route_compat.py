@@ -21,7 +21,7 @@ class ChatListRouteCompatibilityTests(unittest.TestCase):
 
     def test_self_update_targets_this_public_repository_by_default(self):
         backend = (ROOT / "bot (11).py").read_text(encoding="utf-8")
-        self.assertIn('GITHUB_REPO", "lkg75589-cyber/ustaz-bot"', backend)
+        self.assertIn('(_env("GITHUB_REPO") or "lkg75589-cyber/ustaz-bot")', backend)
 
 
 if __name__ == "__main__":
