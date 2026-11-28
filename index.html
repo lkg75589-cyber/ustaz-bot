@@ -1391,7 +1391,7 @@ function ytNorm(v) {
 function ytHintsFill(value = '') {
   const box = $('#ytHints'); if (!box) return;
   const q = ytNorm(value), teachers = (S.yt.data || {}).teachers || [];
-  const matches = q ? teachers.filter(t => ytNorm(t.name + ' ' + (subjName(t.subject) || '')).includes(q)).slice(0, 4) : [];
+  const matches = q ? teachers.filter(t => ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q)).slice(0, 4) : [];
   const quick = q ? [] : ['شرح الفصل الأول', 'حل أسئلة وزارية', 'مراجعة مركّزة', 'محاضرات تأسيسية'];
   box.innerHTML = matches.map(t => `<button data-act="ytPickTeacher" data-id="${t.id}">${IC.video} ${esc(t.name)}</button>`).join('')
     + quick.map(x => `<button data-act="ytPickQuery" data-q="${esc(x)}">${esc(x)}</button>`).join('');
@@ -1643,13 +1643,13 @@ function ytFill() {
   const avatar = t => t.thumb
     ? `<span class="yt-t-avatar"><img loading="lazy" src="${esc(t.thumb)}" alt=""></span>`
     : `<span class="yt-t-avatar">${esc(nm1(t.name || t.title || 'مدرس'))}</span>`;
-  const reg = (d.teachers || []).filter(t => !q || ytNorm(t.name + ' ' + (subjName(t.subject) || '')).includes(q));
+  const reg = (d.teachers || []).filter(t => !q || ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q));
   const subscribed = (d.teachers || []).filter(t => t.followed);
   const external = (d.teacher_suggest || []).filter(t => !reg.some(r => r.cid && r.cid === t.cid)).slice(0, 6);
   const teacherCard = t => `<article class="yt-teacher">
-    <button data-act="ychan" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="عرض قناة ${esc(t.name)}">${avatar(t)}</button>
-    <div class="yt-t-info"><b>${escTeacher(t)}</b><small>${t.subject ? esc(subjName(t.subject)) : 'قناة تعليمية على يوتيوب'}${t.followers ? ' · ' + t.followers + ' متابع' : ''}</small></div>
-    <div class="yt-t-actions">${t.id ? `<button class="primary" data-act="ytFollow" data-id="${t.id}" data-on="${t.followed ? '' : '1'}" aria-label="${t.followed ? 'إلغاء متابعة المدرس' : 'متابعة المدرس'}">${t.followed ? IC.tick : IC.plus}</button>` : `<button class="primary" data-act="ysub" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="إضافة القناة إلى مدرّسيّ">${IC.plus}</button>`}
+    ${t.cid ? `<button data-act="ychan" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="عرض قناة ${esc(t.name)}">${avatar(t)}</button>` : avatar(t)}
+    <div class="yt-t-info"><b>${escTeacher(t)}</b><small>${t.subject ? esc(subjOf(t.subject).name) : 'قناة تعليمية على يوتيوب'}${t.followers ? ' · ' + t.followers + ' متابع' : ''}</small></div>
+    <div class="yt-t-actions">${t.id ? `<button class="primary" data-act="ytFollow" data-id="${t.id}" data-on="${t.followed ? '' : '1'}" aria-label="${t.followed ? 'إلغاء متابعة المدرس' : 'متابعة المدرس'}">${t.followed || isSub(t.cid) ? IC.tick : IC.plus}</button>` : `<button class="primary" data-act="ysub" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="إضافة القناة إلى مدرّسيّ">${IC.plus}</button>`}
     <button data-act="ychan" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="فتح القناة">${IC.chev}</button></div></article>`;
   const featured = external.length ? `<section class="yt-section"><div class="yt-section-head"><b>مدرّسون وقنوات مقترحة</b><small>اكتشاف من YouTube</small></div><div class="yt-teacher-grid">${external.map(teacherCard).join('')}</div></section>` : '';
   const registered = reg.length ? `<section class="yt-section"><div class="yt-section-head"><b>${q ? 'مدرّسون مطابقون للبحث' : 'مدرّسون موصى بهم'}</b><small>قنوات أضافها المشرف</small></div><div class="yt-teacher-grid">${reg.slice(0, 8).map(teacherCard).join('')}</div></section>` : '';
