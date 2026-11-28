@@ -7181,7 +7181,9 @@ def api_yt_home(uid, user, body):
                         feed.append({**v, "teacher_id": 0, "teacher": sc["title"], "cid": sc["cid"], "subject": "", "thumb": f"https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg"})
     feed.sort(key=lambda v: v["published"], reverse=True)
     return {"teachers": [{"id": t["id"], "name": t["name"], "subject": subject_key(t["subject"]), "followed": t["id"] in fol, "cid": t.get("channel_id") or ""} for t in ts],
-            "subs": subs, "feed": feed[:40], "followed": len(fol) + len(subs), "suggest": (yt_suggest(ts, q, subj) if mode == "all" else []), "api": bool(YT_KEY)}
+            "subs": subs, "feed": feed[:40], "followed": len(fol) + len(subs), "suggest": (yt_suggest(ts, q, subj) if mode == "all" else []),
+            "channel_suggest": (yt_channel_search(q, 8) if mode == "all" and len(q) >= 2 else []),
+            "api": bool(YT_KEY)}
 
 # ── اقتراحات تيوب عبر YouTube Data API (مفتاح YOUTUBE_API_KEY) ──
 YT_SUG_TTL = 6 * 3600
@@ -7204,6 +7206,33 @@ def yt_search(q, n=8):
     except Exception as e:
         log.warning("yt search: %s", str(e)[:100])
         _YT_SUG[q] = (now - YT_SUG_TTL + 300, hit[1] if hit else []); return hit[1] if hit else []
+
+def yt_channel_search(q, n=8):
+    """البحث عن قنوات يوتيوب حتى يگدر الطالب يكتشف مدرّساً ويتابعه."""
+    q = str(q or "").strip()[:60]
+    if not YT_KEY or len(q) < 2: return []
+    key = "channel|" + q
+    now = time.time(); hit = _YT_SUG.get(key)
+    if hit and now - hit[0] < YT_SUG_TTL: return hit[1]
+    try:
+        r = requests.get("https://www.googleapis.com/youtube/v3/search", params={
+            "part": "snippet", "q": q, "type": "channel", "maxResults": min(12, max(1, n)),
+            "safeSearch": "strict", "relevanceLanguage": "ar", "regionCode": "IQ", "key": YT_KEY
+        }, timeout=10)
+        r.raise_for_status(); out = []
+        for it in r.json().get("items", []):
+            sn = it.get("snippet") or {}; cid = (it.get("id") or {}).get("channelId", "")
+            if not _CID.match(cid or ""): continue
+            thumbs = sn.get("thumbnails") or {}
+            thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url", "")
+            out.append({"cid": cid, "title": html.unescape(sn.get("title", ""))[:100],
+                        "description": html.unescape(sn.get("description", ""))[:220],
+                        "thumb": thumb, "published": (sn.get("publishedAt") or "")[:19]})
+        _YT_SUG[key] = (now, out); return out
+    except Exception as e:
+        log.warning("yt channel search: %s", str(e)[:100])
+        _YT_SUG[key] = (now - YT_SUG_TTL + 300, hit[1] if hit else [])
+        return hit[1] if hit else []
 
 def yt_suggest(ts, q="", subj=""):
     """اقتراحات: غالبها عن المدرّسين المضافين ثم التحفيز."""
