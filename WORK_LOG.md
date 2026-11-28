@@ -172,3 +172,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `tests/test_chat_list_method.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI. No live Telegram/Android device test performed.
 - **Deployment status:** Not deployed.
+
+
+## 2026-11-28 — Search inside conversation messages
+
+- **User-facing change:** The chat drawer search now searches saved message text as well as conversation titles, including conversations outside the most recent 80 when they contain a matching message. Results update as the user types, with a short debounce and stale-response protection.
+- **Backend change:** Extended the owner-scoped `/api/chats` query with a bounded search term. Matching is performed only against the authenticated user's Mini App messages and custom titles; SQL wildcard characters are escaped so user input is treated literally.
+- **Compatibility:** Empty search retains the existing newest-80/pinned-first behavior. Existing chat titles, pins, messages, and history APIs are unchanged.
+- **Regression coverage:** Added focused tests for query normalization/wildcard escaping and the backend/frontend search wiring.
+- **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
+- **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
