@@ -38,3 +38,10 @@ This file records development work performed on the repository. Each entry disti
 - **Recommendations (not implemented):** (1) restore reliable automated tests and add API/database/AI retrieval regression tests; (2) improve Arabic textbook retrieval, answer citations and abstention when sources are weak; (3) build a student learning loop linking mistakes, spaced repetition, flashcards, quizzes and study plans; (4) add admin health/coverage metrics for books and question-bank publication; (5) modularize the large bot/frontend files incrementally; (6) stage, verify and roll back self-updates atomically; (7) add privacy-aware observability and operational health checks; (8) connect social/game rewards to real study activity without letting gamification distract from learning.
 - **Validation:** Static source review only. No runtime, database, load, Android-device, or live AI-provider tests were performed as part of this audit.
 - **Code changes:** None. This entry records findings and a proposed roadmap only.
+
+## 2026-11-28 — Product scope decision: student-first, no teacher accounts for now
+
+- **Owner direction:** Build the full integrated educational platform, prioritizing the AI teacher, with careful incremental delivery and tests after each change.
+- **Scope clarification:** Do not add human-teacher profiles, teacher registration, teacher marketplace, teacher-to-student contact, or teacher-facing features at this stage. The product is student-first: students use the AI teacher and learning tools. Keep owner/admin controls for operating and moderating the platform; these are not teacher accounts.
+- **Community direction:** Any future social/community features should be designed around students unless the owner explicitly changes this decision.
+- **Implementation status:** Product decision recorded only; no feature code changed in this entry.
