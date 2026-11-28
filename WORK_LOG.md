@@ -65,3 +65,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `README.md`, `tests/test_source_visibility.py`, `WORK_LOG.md`.
 - **Validation status:** GitHub Actions CI run #71 passed all steps: Python compilation, all unit tests (including source-visibility tests), JavaScript syntax checks, and JSON asset validation. Live answer and Android UI testing remain pending.
 - **Deployment status:** PR #12 merged into `main` as commit `b3b3c61b89bdd4e02828c9fdceb9f85e6a38618b`. The running bot has not yet been confirmed updated.
+
+## 2026-11-28 — Improve book-search fallback ranking
+
+- **Finding:** When SQLite FTS is unavailable, `search_chunks` fell back to `LIKE` matching but assigned every hit the same score (`0.0`) and applied `LIMIT 400` without ordering. The later ranking could therefore keep arbitrary early database rows instead of the strongest matches.
+- **Change:** Added a parameterized SQL relevance score to the fallback path. Chunks matching more query terms now rank first; row ID descending is a deterministic tie-breaker. The normal FTS/BM25 path is unchanged, as are subject/type/source filters and the existing final coverage threshold.
+- **Safety:** Query tokens remain bound SQL parameters; no user text is interpolated into SQL. No book chunks or student data are changed.
+- **Tests:** Added SQLite in-memory tests for score ordering, empty queries, and parameter counts.
+- **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
+- **Validation status:** Unit tests and CI pending.
+- **Deployment status:** Work is on branch `fix/fallback-book-search-ranking`; not merged or deployed.
