@@ -100,7 +100,7 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Only explicit `follow` messages now receive prior conversation turns (up to `MAX_HISTORY`). Independent study questions receive an empty conversational history; their answer is grounded in the current question and retrieved textbook excerpts. Existing chat handling remains separate.
 - **Tests:** Added source-level regression tests to ensure only follow-ups load teacher conversation history, while generic/nocache behavior remains unchanged.
 - **Files changed:** `bot (11).py`, `tests/test_context_isolation.py`, `WORK_LOG.md`.
-- **Validation status:** CI pending.
+- **Validation status:** First CI run caught prefix-order ambiguity (`كمل شرحك` matched `كمل` first). Updated the pattern to try longer phrases before their prefixes; CI rerun pending.
 - **Deployment status:** Branch `fix/isolate-new-study-questions`; not merged or deployed.
 
 ## 2026-11-28 — Improve Iraqi Arabic follow-up understanding (rebased)
