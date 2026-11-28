@@ -446,6 +446,19 @@ button:active{filter:brightness(1.08)}
 .drawer-chat.active,.drawer-chat:active{background:var(--soft);color:var(--pri2)}
 .drawer-bottom{border-top:1px solid var(--line);padding-top:10px}
 @media(min-width:760px){.chat{height:calc(100dvh - var(--top) - 56px)}}
+
+/* Mobile app shell: fixed viewport, independently scrolling page, persistent bottom navigation. */
+html,body{height:100%;height:100dvh;overflow:hidden}
+body{min-height:0}
+#view{height:calc(100dvh - var(--top));min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#view>.appbar{flex:0 0 56px;position:relative;top:auto}
+#page-content{flex:1 1 auto;min-height:0;width:100%;max-width:620px;margin:0 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:18px 16px calc(94px + var(--bot))}
+#page-content.chat-page{padding:0;overflow:hidden}
+#page-content.chat-page .chat{height:100%;min-height:0;max-width:560px}
+.tabbar{padding-bottom:6px}
+.tabbar button{justify-content:center;min-width:0}
+.tabbar button svg{width:20px;height:20px;flex:none}
+.tabbar button span{display:block;line-height:1.2;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -637,9 +650,12 @@ function render() {
   if (v !== 'focus' && v !== 'farm') clearInterval(ftick);
   const root = $('#view'); window.scrollTo(0, 0);
   const content = { home: vHome, subjects: vSubjects, subject: vSubject, challenges: vChallenges, focus: vFocus, me: vMe, chat: vChat, quiz: vQuiz, admin: vAdmin, yt: vYt, farm: vFarm, store: vStore, watch: vWatch, house: vHouse, market: vMarket, town: vTown, world: () => '', lb: vLb, ychan: vYChan, friends: vFriends, ffarm: vFFarm, rooms: vRooms, room: vRoom }[v]();
-  root.innerHTML = `<header class="appbar"><button class="ibtn" data-act="drawer" aria-label="فتح الدردشات">${ic('<path d="M4 6h16M4 12h16M4 18h16"/>')}</button><div class="brand">الأستاذ</div><button class="ibtn" data-act="drawerSearch" aria-label="بحث في الدردشات">${IC.search}</button><button class="ibtn" data-act="newChat" aria-label="محادثة جديدة">${IC.plus}</button></header>` + content;
+  root.innerHTML = `<header class="appbar"><button class="ibtn" data-act="drawer" aria-label="فتح الدردشات">${ic('<path d="M4 6h16M4 12h16M4 18h16"/>')}</button><div class="brand">الأستاذ</div><button class="ibtn" data-act="drawerSearch" aria-label="بحث في الدردشات">${IC.search}</button><button class="ibtn" data-act="newChat" aria-label="محادثة جديدة">${IC.plus}</button></header><div id="page-content" class="${v === 'chat' ? 'chat-page' : ''}">${content}</div>`;
   root.style.maxWidth = 'none'; root.style.padding = '0';
-  $('#tabs').hidden = true; $('#fab').hidden = true;
+  const tabs = $('#tabs');
+  tabs.innerHTML = TABS.map(([key, label, icon]) => `<button type="button" data-act="tab" data-v="${key}" class="${v === key ? 'on' : ''}" aria-label="${label}">${icon}<span>${label}</span></button>`).join('');
+  tabs.hidden = ['chat', 'quiz', 'watch', 'world'].includes(v);
+  $('#fab').hidden = true;
   try { if (tg && tg.BackButton) (v === 'chat' ? tg.BackButton.hide() : tg.BackButton.show()); } catch (e) {}
   if (v === 'chat') mountChat(); if (v === 'challenges') loadChallenges(); if (v === 'focus') mountFocus(); if (v === 'yt') mountYt(); if (v === 'watch') mountWatch(); if (v === 'ffarm') mountFFarm(); if (v === 'ychan') mountYChan(); if (v === 'house') mountHouse(); if (v === 'market') mountMarket(); if (v === 'town') mountTown(); if (v !== 'town') twStop(); if (v === 'world') mountWorld(); else if (window.WorldGame) WorldGame.close(); if (v === 'lb') mountLb(); if (S.wfs && v !== 'watch') ACT.wexit(); if (v === 'friends') mountFriends(); if (v === 'rooms') mountRooms(); if (v === 'room') mountRoom(); if (v !== 'room') clearInterval(rtick); if (v === 'quiz') drawQuiz();
 }
