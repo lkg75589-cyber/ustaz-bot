@@ -928,6 +928,11 @@ async function sendChat() {
     await syncChatHistory(); await refreshChats(); hapN('success');
   } catch (e) {
     if (typing) typing.remove();
+    if (!editId) {
+      // استرجع ما حُفظ على الخادم؛ قد يكون سؤال المستخدم انحفظ حتى لو فشل توليد الجواب.
+      try { await syncChatHistory(); } catch (_) {}
+      try { await refreshChats(); } catch (_) {}
+    }
     if (editId) { inp.value = text; toast(e.message); }
     else addBubble(`<div class="msg a err">${esc(e.message)}</div>`);
     hapN('error');
@@ -1113,7 +1118,7 @@ function openDrawer(focusSearch = false) {
   wrap.innerHTML = `<div class="drawer-backdrop" data-act="closeDrawer"></div><aside class="drawer-panel" role="dialog" aria-label="قائمة الدردشات">
     <div class="drawer-brand"><strong>الأستاذ</strong><button class="ibtn" data-act="closeDrawer" aria-label="إغلاق">${IC.close}</button></div>
     <button class="drawer-action primary" data-act="newChat">${IC.plus} محادثة جديدة</button>
-    <label class="drawer-search">${IC.search}<input id="chat-search" data-f="chat_search" placeholder="ابحث في الدردشات" autocomplete="off"></label>
+    <label class="drawer-search">${IC.search}<input id="chat-search" data-f="chat_search" value="${esc(S.f.chat_search || '')}" placeholder="ابحث في الدردشات" autocomplete="off"></label>
     <div class="drawer-label">الدردشات</div><div class="drawer-list" id="drawer-list"></div>
     <div class="drawer-bottom"><button class="drawer-action" data-act="youtube">${IC.yt} مدرّسو ومحاضرات يوتيوب</button></div>
   </aside>`;
@@ -1135,6 +1140,10 @@ function chatDateGroup(value) {
 function drawDrawerList() {
   const list = $('#drawer-list'); if (!list) return;
   const q = String(S.f.chat_search || '').trim().toLocaleLowerCase();
+  if (S.chatListError) {
+    list.innerHTML = `<div class="empty">${esc(S.chatListError)}<button class="btn ghost block" style="margin-top:10px" data-act="retryChats">إعادة المحاولة</button></div>`;
+    return;
+  }
   const chats = S.chats || [];
   if (!chats.length) {
     list.innerHTML = q ? '<div class="empty">ما لكيت محادثة تطابق بحثك.</div>' : '<div class="empty">ماكو محادثات بعد. ابدأ محادثة جديدة.</div>';
@@ -1164,10 +1173,17 @@ async function refreshChats(query = S.f.chat_search || '') {
   const seq = ++chatSearchSeq;
   try {
     const data = await api('/api/chats', { q: String(query || '').slice(0, 120) });
-    if (seq !== chatSearchSeq) return;
+    if (seq !== chatSearchSeq) return false;
     S.chats = data.chats || [];
+    S.chatListError = '';
     if (S.drawerOpen) drawDrawerList();
-  } catch (_) {}
+    return true;
+  } catch (e) {
+    if (seq !== chatSearchSeq) return false;
+    S.chatListError = 'تعذّر تحميل المحادثات: ' + (e.message || 'خطأ اتصال');
+    if (S.drawerOpen) drawDrawerList();
+    return false;
+  }
 }
 async function toggleChatPin(id, pinned) {
   try {
@@ -1214,6 +1230,7 @@ async function loadConversation(id) {
 const ACT = {
   tab: d => tab(d.v), back: () => stepBack(), chat: () => newChat(), drawer: () => openDrawer(), drawerSearch: () => openDrawer(true), closeDrawer: () => closeDrawer(), newChat: () => newChat(),
   openChat: d => loadConversation(+d.id), chatPin: d => toggleChatPin(+d.id, d.pinned === '1'), chatRename: d => renameChat(+d.id), closeRename: () => closeSheet(), saveChatRename: d => saveChatRename(+d.id),
+  retryChats: () => refreshChats(),
   editChatMessage: d => beginChatEdit(+d.id), cancelChatEdit: () => cancelChatEdit(), copyChatMessage: d => copyChatMessage(+d.id), regenerateChatAnswer: d => regenerateChatAnswer(+d.id),
   chatDelete: async d => { if (!(await ask('تحذف هذه المحادثة؟'))) return; await api('/api/chat_delete', { chat_id: +d.id }); S.chats = S.chats.filter(c => c.id !== +d.id); if (S.chatId === +d.id) newChat(); else if (S.drawerOpen) drawDrawerList(); },
   youtube: () => { closeDrawer(); S.view = 'yt'; S.stack = []; render(); },
