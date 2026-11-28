@@ -512,13 +512,15 @@ def db_is_banned(uid):
     return v
 
 def db_save_message(uid, role, content, source="telegram", chat_id=0):
-    if not content: return
+    if not content: return None
     with db() as con:
         con.execute("INSERT OR IGNORE INTO users(user_id,joined_at,last_seen) VALUES(?,?,?)", (int(uid), now_iso(), now_iso()))
-        con.execute("INSERT INTO messages(user_id,chat_id,role,content,source,created_at) VALUES(?,?,?,?,?,?)",
-                    (int(uid), int(chat_id), role, str(content)[:12000], source, now_iso()))
+        cur = con.execute("INSERT INTO messages(user_id,chat_id,role,content,source,created_at) VALUES(?,?,?,?,?,?)",
+                          (int(uid), int(chat_id), role, str(content)[:12000], source, now_iso()))
+        message_id = int(cur.lastrowid)
         if random.random() < 0.1:
             con.execute("DELETE FROM messages WHERE user_id=? AND id NOT IN (SELECT id FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 400)", (int(uid), int(uid)))
+    return message_id
 
 def db_history(uid, chat_id=0, limit=12, source=None):
     with db() as con:
@@ -6662,11 +6664,16 @@ def api_chat(uid, user, body):
     if not msg: return err("اكتب سؤالك أولاً")
     chat_id = _app_chat_id(body)
     if chat_id is None: return err("معرّف المحادثة غير صالح.")
-    # لا نفرض مادة على المحادثة العامة؛ الأستاذ يستنتج موضوع السؤال من محتواه.
+    # احفظ سؤال المستخدم قبل استدعاء النموذج حتى لا تضيع المحادثة عند انقطاع الطلب.
     def run():
-        ans, hits = ask_teacher(uid, msg, "", chat_id, "app", (user.get("first_name") or ""))
+        message_id = db_save_message(uid, "user", msg, "miniapp", chat_id)
+        ans, hits = ask_teacher(
+            uid, msg, "", chat_id, "app", (user.get("first_name") or ""),
+            save=False, history_before_id=message_id,
+        )
+        db_save_message(uid, "assistant", ans, "miniapp", chat_id)
         STATS["requests"] += 1
-        return {"answer": ans, "sources": fmt_sources(hits)}
+        return {"answer": ans, "sources": fmt_sources(hits), "message_saved": True}
     return heavy_api(uid, run)
 
 
@@ -6864,14 +6871,20 @@ def api_ocr(uid, user, body):
     chat_id = _app_chat_id(body)
     if chat_id is None: return err("معرّف المحادثة غير صالح.")
     def run():
+        shown = ("[صورة] " + question).strip()
+        message_id = db_save_message(uid, "user", shown or "[صورة]", "miniapp", chat_id)
         try: text, _ = read_image(img, mime)
         except Exception as e:
-            log.warning("api ocr: %s", e); return err("ما كدرت أقرأ الصورة، جرّب صورة أوضح.", 422)
-        if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.", 422)
+            log.warning("api ocr: %s", e); return err("ما كدرت أقرأ الصورة، جرّب صورة أوضح. تم حفظ رسالتك بالمحادثة.", 422)
+        if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، تم حفظ رسالتك. جرّب صورة أوضح وأقرب.", 422)
         STATS["photos"] += 1
         q = (question + "\n" if question else "") + text[:6000]
-        ans, hits = ask_teacher(uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "", shown=("[صورة] " + question).strip(), from_image=True, max_tokens=1800)
-        return {"answer": ans, "sources": fmt_sources(hits)}       # النص المقروء لا يُرجَع أبداً
+        ans, hits = ask_teacher(
+            uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "",
+            shown=shown, from_image=True, max_tokens=1800, save=False, history_before_id=message_id,
+        )
+        db_save_message(uid, "assistant", ans, "miniapp", chat_id)
+        return {"answer": ans, "sources": fmt_sources(hits), "message_saved": True}       # النص المقروء لا يُرجَع أبداً
     return heavy_api(uid, run)
 
 def api_opinion(uid, user, body):
