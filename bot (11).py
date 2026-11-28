@@ -2165,7 +2165,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
                   think="low" if kind == "problem" else "none")
     except Exception as e:
-        sim = None if (multi or from_image or group or intent == "follow") else cache_similar(question, subject)
+        sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
         if not sim: raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
