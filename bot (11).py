@@ -6485,15 +6485,25 @@ def _app_chat_id(body):
     return value if 0 <= value <= 9_007_199_254_740_991 else None
 
 
+def _chat_search_pattern(value):
+    query = " ".join(str(value or "").split())[:120]
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return query, ("%" + escaped + "%") if query else ""
+
+
 def api_chat_list(uid, user, body):
+    query, pattern = _chat_search_pattern(body.get("q"))
     with db() as con:
         rows = con.execute(
             "SELECT chat_id,MAX(id) last_id,MAX(created_at) updated_at, "
             "EXISTS(SELECT 1 FROM chat_pins p WHERE p.user_id=messages.user_id "
             "AND p.chat_id=messages.chat_id) pinned "
             "FROM messages WHERE user_id=? AND source='miniapp' "
+            "AND (?='' OR content LIKE ? ESCAPE '\\\\' OR EXISTS("
+            "SELECT 1 FROM chat_titles t WHERE t.user_id=messages.user_id "
+            "AND t.chat_id=messages.chat_id AND t.title LIKE ? ESCAPE '\\\\')) "
             "GROUP BY chat_id ORDER BY pinned DESC,last_id DESC LIMIT 80",
-            (int(uid),),
+            (int(uid), query, pattern, pattern),
         ).fetchall()
         chats = []
         for row in rows:
