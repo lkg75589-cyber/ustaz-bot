@@ -54,5 +54,5 @@ This file records development work performed on the repository. Each entry disti
 - **Not removed:** Exam-date calendar/reminders, study plans, flashcards, focus sessions, books, materials, and ordinary AI chat. These are separate study tools, not interactive quizzes.
 - **CI repair:** The CI workflow already had other test suites, but the dedicated `tests/test_auth.py` suite was missing. Added isolated authentication unit tests for Telegram Mini App HMAC validation; the tests load only the pure validator AST node and do not import/start the Telegram bot or require secrets.
 - **Files changed:** `index.html`, `bot (11).py`, `README.md`, `tests/test_auth.py`, `WORK_LOG.md`.
-- **Validation status:** Source fragments were checked before replacement. CI must complete successfully before merge. Device-level runtime validation remains pending.
-- **Deployment status:** Work is on branch `feature/pause-student-quizzes`; not yet merged or deployed.
+- **Validation status:** GitHub Actions CI run #68 passed all steps: Python compilation, all discovered unit tests, JavaScript syntax checks for `world.js` and extracted inline PWA code, and JSON asset validation. Device/live-server validation remains pending.
+- **Deployment status:** PR #11 merged into `main` as commit `afe25d358f4759b9c7bcef8dbe9e1551d30d99da`. The running bot has not yet been confirmed updated.
