@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class ChatListMethodTests(unittest.TestCase):
     def test_chat_list_requests_use_post_body(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(html.count("api('/api/chats', {})"), 2)
+        self.assertIn("api('/api/chats', {})", html)
+        self.assertIn("api('/api/chats', { q:", html)
         self.assertNotIn("api('/api/chats')", html)
 
     def test_chat_list_endpoint_is_registered_as_post(self):
