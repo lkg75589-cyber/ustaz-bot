@@ -1134,7 +1134,10 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if source_id: sql += " AND c.source_id=?"; params.append(int(source_id))
             if _CM["ok"] and only_ct: sql += f" AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
-            sql += " LIMIT 400"
+            # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
+            rank_sql = " + ".join(["CASE WHEN c.norm LIKE ? THEN 1 ELSE 0 END"] * len(qt))
+            sql += f" ORDER BY ({rank_sql}) DESC LIMIT 400"
+            params.extend(f"%{t}%" for t in qt)
         else:
             inner = "SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc FROM chunks WHERE chunks MATCH ?"
             params = [fts]
