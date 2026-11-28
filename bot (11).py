@@ -8344,9 +8344,15 @@ _api_init_base, _api_focus_base = api_init, api_focus
 def api_init(uid, user, body):
     d = _api_init_base(uid, user, body)
     if isinstance(d, dict) and "error" not in d:
-        d["game"] = game_state(uid)
+        # بيانات اللعبة إضافية؛ عطلها أو تعذّر جدولها لا ينبغي أن يمنع فتح التطبيق.
+        try: d["game"] = game_state(uid)
+        except Exception:
+            log.exception("game state during app init")
+            d["game"] = None
         try: d["tiles"] = tiles_get()
-        except Exception: log.exception("tiles")
+        except Exception:
+            log.exception("tiles")
+            d["tiles"] = []
     return d
 
 def api_focus(uid, user, body):
