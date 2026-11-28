@@ -113,7 +113,7 @@ DB_PATH = _env("DATABASE_PATH", os.path.join(APP_DIR, "teacher_bot.sqlite3"))
 
 WEB = {"url": _env("WEBAPP_URL").rstrip("/")}
 YT_KEY = _env("YOUTUBE_API_KEY")
-GH_REPO = _env("GITHUB_REPO").strip().strip("/")          # owner/repo للتحديث التلقائي من GitHub
+GH_REPO = (_env("GITHUB_REPO") or "lkg75589-cyber/ustaz-bot").strip().strip("/")  # المستودع الافتراضي؛ يمكن تغييره بمتغير البيئة
 GH_BRANCH = _env("GITHUB_BRANCH", "main")
 GH_TOKEN = _env("GITHUB_TOKEN")                           # فقط إذا المستودع خاص (Private)
 GH_EVERY = max(2, int(_env("AUTO_UPDATE_MIN", "10") or 10))
@@ -7066,7 +7066,7 @@ def api_clear(uid, user, body):
     db_clear_history(uid, 0); db_event(uid, "history_cleared", "miniapp")
     return {"ok": True}
 
-ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
+ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list}
 ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──

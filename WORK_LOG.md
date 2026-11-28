@@ -208,3 +208,12 @@ This file records development work performed on the repository. Each entry disti
 - **Regression tests:** Added SQLite-backed tests proving a prompt is written before the model call, remains searchable when model generation fails, IDs are returned for history cutoffs, image prompts persist before OCR, and the UI refreshes history/list on send errors.
 - **Validation status:** Awaiting GitHub Actions CI. Live Android/production-provider verification remains unavailable from the repository connector.
 - **Deployment status:** Changes are isolated on a fix branch pending CI; not merged or deployed.
+
+
+## 2026-11-28 — Compatibility follow-up for chat persistence hotfix
+
+- The core save-first persistence and visible chat-list error recovery landed on main in PR #30 and passed CI #130.
+- Added a backward-compatible GET mapping for `/api/chats` alongside POST. GET requests can pass the search term in the query string; current clients continue using POST with JSON.
+- Set the self-updater's default repository to `lkg75589-cyber/ustaz-bot` when `GITHUB_REPO` is unset or blank; an explicit repository setting still takes precedence.
+- Added a focused test for GET/POST route registration, visible retry action, and blank-setting updater fallback.
+- Validation status: Awaiting CI for the compatibility-only follow-up. The running production host and Android app remain outside the available test environment.
