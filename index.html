@@ -809,7 +809,7 @@ const ACT = {
   clearChat: () => busy('جاري المسح…', async () => { await api('/api/clear', {}); S.history = []; toast('تم مسح ذاكرة المحادثة'); }),
   search: () => openSearch(), focus: () => tab('focus'), contrib: () => openBotContrib(), theme: d => { theme = applyTheme(d.k); store.set('theme', d.k); render(); }, player: d => openPlayer(d.ref), closeSheet: () => closeSheet(),
   askSearch: d => { closeSearch(); hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = 'chat'; S.params = { prefill: d.q }; render(); },
-  openChapter: d => { closeSearch(); busy('جاري فتح الفصل…', async () => { S.sub = await api('/api/subject', { subject: d.k, chapter_id: +d.id }); S.subTab = 'chapters'; S.ytQuery = ''; go('subject'); }); },
+  openChapter: d => { closeSearch(); busy('جاري فتح ملازم الفصل…', async () => { S.sub = await api('/api/subject', { subject: d.k, chapter_id: +d.id }); S.subTab = 'materials'; S.ytQuery = ''; go('subject'); if (!S.sub.filtered) toast('ماكو ملازم مخصّصة لهذا الفصل؛ عرضت ملازم المادة كلها.'); }); },
   openAdmin: () => busy('جاري التحميل…', async () => { S.adm = await api('/api/admin/overview'); S.admTab = 'books'; go('admin'); }),
   admTab: d => { S.admTab = d.t; if (d.t === 'ctl') { S.ctl = null; } if (d.t === 'stats') { S.bstat = null; S.us = null; } if (d.t === 'btns') { S.bt = null; S.btEdit = null; } if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); },
   setf: d => { S.f[d.k] = d.v; if (d.k === 'up_kind') S.f.up_append = ''; render(); },
