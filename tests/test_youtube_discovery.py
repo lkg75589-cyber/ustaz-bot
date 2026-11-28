@@ -34,7 +34,7 @@ def load_channel_search(payload):
         "YT_KEY": "test-key",
         "YT_SUG_TTL": 21600,
         "_YT_SUG": {},
-        "_CID": re.compile(r"^UC[\\w-]{22}$"),
+        "_CID": re.compile(r"^UC[\w-]{22}$"),
         "requests": type("Requests", (), {"get": staticmethod(get)}),
         "time": time,
         "html": html,
