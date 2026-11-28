@@ -2103,7 +2103,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         hits = []
     generic = ck is not None and not db_student_summary(uid)      # جواب عام يصلح لكل الطلبة → يُخزَّن بالكاش
     system = build_system(uid, subject, channel, name, group, generic=generic)
-    history = [] if (generic or nocache) else db_history(uid, chat_id, MAX_HISTORY if intent == "follow" else 4)
+    # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.\n    history = [] if (generic or nocache or intent != "follow") else db_history(uid, chat_id, MAX_HISTORY)
     label = "سؤال الطالب (نص مقروء من صورة أرسلها، حلّه أو اشرحه): " if from_image else "سؤال الطالب: "
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
