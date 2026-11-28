@@ -150,6 +150,7 @@ _FITZ_LOCK = threading.Lock()
 MAX_UPLOAD = _int("MAX_UPLOAD_MB", 40, 1, 200) * 1024 * 1024     # رفع الكتب من التطبيق
 UPLOAD_DEADLINE = 300
 INITDATA_MAX_AGE = 24 * 3600
+INITDATA_FUTURE_SKEW = 60              # سماحية انحراف ساعة الجهاز (ثانية)
 STALE_SECS = 300                     # رسائل أقدم من هذا تُتجاهل (بعد توقف/ضغط)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s │ %(levelname)-7s │ %(message)s", datefmt="%H:%M:%S")
@@ -6327,7 +6328,10 @@ def validate_init_data(init_data):
     secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
     if not hmac.compare_digest(hmac.new(secret, check.encode(), hashlib.sha256).hexdigest(), got): return None
     try:
-        if time.time() - int(pairs.get("auth_date", "0")) > INITDATA_MAX_AGE: return None
+        now = time.time()
+        auth_date = int(pairs.get("auth_date", "0"))
+        # Reject timestamps too far in the future as well as expired sessions.
+        if auth_date > now + INITDATA_FUTURE_SKEW or now - auth_date > INITDATA_MAX_AGE: return None
         user = json.loads(pairs.get("user", "{}"))
         return user if isinstance(user, dict) and user.get("id") else None
     except Exception:
