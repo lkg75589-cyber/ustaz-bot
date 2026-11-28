@@ -1118,6 +1118,13 @@ def src_tag(h):
 
 _HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round"
 
+def _fallback_search_score_sql(qt):
+    """SQL score for the non-FTS fallback: more matched terms rank first."""
+    if not qt: return "0", []
+    expr = " + ".join("CASE WHEN c.norm LIKE ? THEN 1 ELSE 0 END" for _ in qt)
+    return f"-({expr})", [f"%{t}%" for t in qt]
+
+
 def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
     if not qt: return []
@@ -1127,14 +1134,15 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
 
     def run(sub):
         if not HAS_FTS:
-            sql = f"SELECT c.rowid rid, {_HIT_COLS}, 0.0 sc FROM chunks c JOIN sources s ON s.id=c.source_id WHERE (" + " OR ".join(["c.norm LIKE ?"] * len(qt)) + ")"
-            params = [f"%{t}%" for t in qt]
+            score_sql, score_params = _fallback_search_score_sql(qt)
+            sql = f"SELECT c.rowid rid, {_HIT_COLS}, {score_sql} sc FROM chunks c JOIN sources s ON s.id=c.source_id WHERE (" + " OR ".join(["c.norm LIKE ?"] * len(qt)) + ")"
+            params = score_params + [f"%{t}%" for t in qt]
             if sub: sql += " AND c.subject=?"; params.append(sub)
             if kinds: sql += f" AND s.kind IN ({','.join('?' * len(kinds))})"; params += list(kinds)
             if source_id: sql += " AND c.source_id=?"; params.append(int(source_id))
             if _CM["ok"] and only_ct: sql += f" AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
-            sql += " LIMIT 400"
+            sql += " ORDER BY sc, c.rowid DESC LIMIT 400"
         else:
             inner = "SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc FROM chunks WHERE chunks MATCH ?"
             params = [fts]
