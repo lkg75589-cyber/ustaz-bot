@@ -21,7 +21,7 @@ def load_normalizer():
 class ChatTitleNormalizationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.normalize = load_normalizer()
+        cls.normalize = staticmethod(load_normalizer())
 
     def test_collapses_whitespace_and_trims(self):
         self.assertEqual(self.normalize("  فيزياء   -   الفصل الأول  "), "فيزياء - الفصل الأول")
