@@ -109,6 +109,15 @@ class ChatPersistenceTests(unittest.TestCase):
         message_id = self.ns["db_save_message"](9, "user", "سؤال", "miniapp", 900)
         self.assertEqual(message_id, 1)
 
+    def test_image_prompt_is_saved_before_ocr_and_generation_is_not_double_saved(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        start = source.index("def api_ocr(")
+        end = source.index("\\ndef api_opinion(", start)
+        body = source[start:end]
+        self.assertLess(body.index('db_save_message(uid, "user"'), body.index("read_image(img, mime)"))
+        self.assertIn("save=False", body)
+        self.assertIn('db_save_message(uid, "assistant"', body)
+
 
 class ChatPersistenceUiTests(unittest.TestCase):
     def test_failed_send_refreshes_history_and_chat_list(self):
