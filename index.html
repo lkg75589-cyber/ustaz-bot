@@ -1653,8 +1653,9 @@ function ytFill() {
   else feed = d.feed.map(v => `<button class="ytcard" data-act="ytPlay" data-id="${v.id}"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div class="pl"><span>${IC.play}</span></div></div><div class="tt">${esc(v.title)}</div><div class="muted small">${esc(v.teacher)} · ${relDate(v.published)}</div></button>`).join('');
   const card = v => `<button class="ytcard" data-act="ytPlay" data-id="${v.id}"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div class="pl"><span>${IC.play}</span></div></div><div class="tt">${esc(v.title)}</div><div class="muted small">${esc(v.teacher)} · ${relDate(v.published)}</div></button>`;
   const sg = (d.suggest || []).length ? `<div class="h2" style="margin:18px 0 10px">${(fv('yt_q') || '').trim() ? 'نتائج البحث في يوتيوب' : 'مقترح لك'}</div>` + d.suggest.map(card).join('') : (S.yt.mode === 'all' && !d.api && isAdm() ? `<div class="muted small center" style="margin-top:12px">لتظهر اقتراحات تحفيز ومدرّسين: أضف YOUTUBE_API_KEY في ملف البيئة.</div>` : '');
+  const ch = (d.channel_suggest || []).length ? `<div class="h2" style="margin:20px 0 10px">قنوات ومدرّسون للمتابعة</div><div class="yt-channel-list">${d.channel_suggest.map(c => `<div class="yt-channel-result"><img src="${esc(c.thumb || '')}" alt="" loading="lazy"><div class="grow"><b>${esc(c.title)}</b><small>${esc(c.description || 'قناة على يوتيوب')}</small></div><button class="chip" data-act="ychan" data-cid="${esc(c.cid)}" data-t="${esc(c.title)}">عرض القناة</button></div>`).join('')}</div>` : '';
   if (!d.teachers.length && sg) feed = '';
-  b.innerHTML = av + feed + sg;
+  b.innerHTML = av + feed + sg + ch;
 }
 function playVideoOld(id) {
   const yd = S.yt.data || {}, v = (yd.feed || []).concat(yd.suggest || []).find(x => x.id === id); if (!v) return;
