@@ -113,7 +113,7 @@ DB_PATH = _env("DATABASE_PATH", os.path.join(APP_DIR, "teacher_bot.sqlite3"))
 
 WEB = {"url": _env("WEBAPP_URL").rstrip("/")}
 YT_KEY = _env("YOUTUBE_API_KEY")
-GH_REPO = _env("GITHUB_REPO", "lkg75589-cyber/ustaz-bot").strip().strip("/")  # المستودع الافتراضي، ويمكن تغييره بمتغير البيئة
+GH_REPO = (_env("GITHUB_REPO") or "lkg75589-cyber/ustaz-bot").strip().strip("/")  # المستودع الافتراضي، ويمكن تغييره بمتغير البيئة
 GH_BRANCH = _env("GITHUB_BRANCH", "main")
 GH_TOKEN = _env("GITHUB_TOKEN")                           # فقط إذا المستودع خاص (Private)
 GH_EVERY = max(2, int(_env("AUTO_UPDATE_MIN", "10") or 10))
