@@ -42,11 +42,11 @@ jobs:
           from pathlib import Path
 
           html = Path("index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script>", html, flags=re.IGNORECASE)
+          scripts = re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", html, flags=re.IGNORECASE)
           inline = [script for script in scripts if script.strip()]
           if not inline:
               raise SystemExit("No inline JavaScript found in index.html")
-          Path("index-inline.js").write_text("\\n".join(inline), encoding="utf-8")
+          Path("index-inline.js").write_text("\n".join(inline), encoding="utf-8")
           PY
           node --check index-inline.js
 
