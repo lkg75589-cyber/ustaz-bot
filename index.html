@@ -2083,9 +2083,27 @@ const HOUSE_NAMES = {};
   try {
     const d = await api('/api/init');
     Object.assign(S, { role: d.role || 'student', user: d.user, stats: d.stats, subjects: d.subjects, resume: d.resume, perf: d.perf, history: [], insta: d.insta, tiles: d.tiles || [], botUser: d.bot_username || '', game: d.game || null });
-    S.chats = (await api('/api/chats')).chats || [];
-    if (S.chats.length) { S.chatId = S.chats[0].id; S.history = (await api('/api/chat_history', { chat_id: S.chatId })).messages || []; }
-    else S.chatId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    // المحادثات وسجلها ميزات إضافية؛ لا تجعل تعذّر تحميلها يمنع فتح التطبيق.
+    S.chatId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    S.chats = [];
+    S.history = [];
+    try {
+      const chats = await api('/api/chats');
+      S.chats = Array.isArray(chats.chats) ? chats.chats : [];
+      if (S.chats.length) {
+        S.chatId = S.chats[0].id;
+        try {
+          const history = await api('/api/chat_history', { chat_id: S.chatId });
+          S.history = Array.isArray(history.messages) ? history.messages : [];
+        } catch (e) {
+          console.warn('تعذّر تحميل سجل المحادثة؛ سيعمل التطبيق بمحادثة جديدة.', e);
+          S.chats = [];
+          S.chatId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+        }
+      }
+    } catch (e) {
+      console.warn('تعذّر تحميل قائمة المحادثات؛ سيعمل التطبيق دون السجل مؤقتاً.', e);
+    }
     if (d.game && !store.get('theme') && (FREE_THEMES.includes(d.game.theme) || d.game.owned.includes(d.game.theme))) theme = applyTheme(d.game.theme);
     if (d.game && d.game.theme && !FREE_THEMES.includes(d.game.theme) && d.game.owned.includes(d.game.theme)) { theme = applyTheme(d.game.theme); store.set('theme', d.game.theme); }
     render(); restoreFocus(); loadEx();
