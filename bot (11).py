@@ -7150,7 +7150,13 @@ def yt_fetch(cid):
 
 def yt_teachers():
     with db() as con:
-        return [dict(r) for r in con.execute("SELECT id,name,subject,youtube_url,COALESCE(channel_id,'') channel_id FROM teachers WHERE active=1 AND youtube_url<>'' ORDER BY id")]
+        return [dict(r) for r in con.execute("""
+            SELECT t.id,t.name,t.subject,t.youtube_url,COALESCE(t.channel_id,'') channel_id,
+                   COUNT(f.user_id) followers
+            FROM teachers t LEFT JOIN yt_follow f ON f.teacher_id=t.id
+            WHERE t.active=1 AND t.youtube_url<>''
+            GROUP BY t.id ORDER BY followers DESC,t.id DESC
+        """)]
 
 def api_yt_home(uid, user, body):
     mode = "mine" if body.get("mode") == "mine" else "all"
@@ -7158,7 +7164,7 @@ def api_yt_home(uid, user, body):
     ts = yt_teachers()
     with db() as con: fol = {r["teacher_id"] for r in con.execute("SELECT teacher_id FROM yt_follow WHERE user_id=?", (int(uid),))}
     pool = [t for t in ts if (t["id"] in fol if mode == "mine" else True) and (not subj or subject_key(t["subject"]) == subj)]
-    pool.sort(key=lambda t: (t["id"] not in fol, t["id"]))
+    pool.sort(key=lambda t: (t["id"] not in fol, -int(t.get("followers", 0)), t["id"]))
     pool = pool[:14]
     def load(t):
         cid = yt_channel_id(t); t["channel_id"] = cid
