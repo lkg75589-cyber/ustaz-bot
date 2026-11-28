@@ -74,3 +74,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
 - **Validation status:** GitHub Actions CI run #76 passed all steps: Python compilation, all 33 unit tests, JavaScript syntax checks, extracted PWA JavaScript syntax, and JSON asset validation. The first run caught a missing subject mapping in the test fixture; it was fixed without changing production subject filtering. Live database/provider performance testing remains pending.
 - **Deployment status:** PR #13 merged into `main` as commit `507c3b713159e4701ff4eb460614ae74138c9c98`. The running bot has not yet been confirmed updated.
+
+## 2026-11-28 — Make fallback-search ties deterministic
+
+- **Review correction:** Re-read current `main` after PR #14 was opened. Current main already contains relevance ranking in the non-FTS fallback path; PR #14 was redundant and was closed rather than merging duplicate logic.
+- **Change:** Kept the existing relevance ranking and added `c.rowid DESC` as an explicit deterministic tie-breaker when two fallback chunks match the same number of query terms.
+- **Tests:** Added isolated SQLite tests for relevance order, stable rowid tie-breaking, and ensuring query text is not interpolated into SQL.
+- **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
+- **Validation status:** Awaiting CI.
+- **Deployment status:** Work is on branch `fix/deterministic-search-tiebreak`; not merged or deployed.
