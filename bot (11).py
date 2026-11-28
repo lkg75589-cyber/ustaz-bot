@@ -520,21 +520,38 @@ def db_save_message(uid, role, content, source="telegram", chat_id=0):
         if random.random() < 0.1:
             con.execute("DELETE FROM messages WHERE user_id=? AND id NOT IN (SELECT id FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 400)", (int(uid), int(uid)))
 
-def db_history(uid, chat_id=0, limit=12):
+def db_history(uid, chat_id=0, limit=12, source=None):
     with db() as con:
-        rows = con.execute("SELECT role,content,source,created_at FROM messages WHERE user_id=? AND chat_id=? ORDER BY id DESC LIMIT ?",
-                           (int(uid), int(chat_id), int(limit))).fetchall()
+        if source:
+            rows = con.execute(
+                "SELECT role,content,source,created_at FROM messages "
+                "WHERE user_id=? AND chat_id=? AND source=? ORDER BY id DESC LIMIT ?",
+                (int(uid), int(chat_id), str(source), int(limit)),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT role,content,source,created_at FROM messages "
+                "WHERE user_id=? AND chat_id=? ORDER BY id DESC LIMIT ?",
+                (int(uid), int(chat_id), int(limit)),
+            ).fetchall()
     return list(reversed([dict(r) for r in rows]))
 
 
-def db_history_before(uid, chat_id, before_id, limit=12):
-    """سياق هذه المحادثة فقط، مقتصراً على الرسائل السابقة لرسالة محددة."""
+def db_history_before(uid, chat_id, before_id, limit=12, source=None):
+    """سياق المحادثة والمصدر نفسيهما، مقتصراً على الرسائل السابقة لرسالة محددة."""
     with db() as con:
-        rows = con.execute(
-            "SELECT role,content,source,created_at FROM messages "
-            "WHERE user_id=? AND chat_id=? AND id<? ORDER BY id DESC LIMIT ?",
-            (int(uid), int(chat_id), int(before_id), int(limit)),
-        ).fetchall()
+        if source:
+            rows = con.execute(
+                "SELECT role,content,source,created_at FROM messages "
+                "WHERE user_id=? AND chat_id=? AND source=? AND id<? ORDER BY id DESC LIMIT ?",
+                (int(uid), int(chat_id), str(source), int(before_id), int(limit)),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT role,content,source,created_at FROM messages "
+                "WHERE user_id=? AND chat_id=? AND id<? ORDER BY id DESC LIMIT ?",
+                (int(uid), int(chat_id), int(before_id), int(limit)),
+            ).fetchall()
     return list(reversed([dict(r) for r in rows]))
 
 def db_clear_history(uid, chat_id=None):
@@ -2068,7 +2085,9 @@ def classify_intent(text):
 
 def chat_reply(uid, text, channel="telegram", name="", chat_id=0, save=True, history_before_id=None):
     system = SYSTEM_CHAT + (f"\nاسم الطالب: {name}" if name else "")
-    history = db_history_before(uid, chat_id, history_before_id, 4) if history_before_id is not None else db_history(uid, chat_id, 4)
+    source = "miniapp" if channel == "app" else "telegram"
+    history = (db_history_before(uid, chat_id, history_before_id, 4, source=source)
+               if history_before_id is not None else db_history(uid, chat_id, 4, source=source))
     ans = llm(system, history, text, max_tokens=320, temperature=0.7)
     if save:
         src = "miniapp" if channel == "app" else "telegram"
@@ -2115,7 +2134,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
 
     squery = question
     if intent == "follow":
-        prior = db_history_before(uid, chat_id, history_before_id, 6) if history_before_id is not None else db_history(uid, chat_id, 6)
+        chat_source = "miniapp" if channel == "app" else "telegram"
+        prior = (db_history_before(uid, chat_id, history_before_id, 6, source=chat_source)
+                 if history_before_id is not None else db_history(uid, chat_id, 6, source=chat_source))
         prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     qtype = question_type(question)
@@ -2127,7 +2148,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     generic = ck is not None and not db_student_summary(uid)      # جواب عام يصلح لكل الطلبة → يُخزَّن بالكاش
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
-    prior_history = db_history_before(uid, chat_id, history_before_id, MAX_HISTORY) if history_before_id is not None else db_history(uid, chat_id, MAX_HISTORY)
+    prior_history = (db_history_before(uid, chat_id, history_before_id, MAX_HISTORY, source=chat_source)
+                     if history_before_id is not None else db_history(uid, chat_id, MAX_HISTORY, source=chat_source))
     history = [] if (generic or nocache or intent != "follow") else prior_history
     label = "سؤال الطالب (نص مقروء من صورة أرسلها، حلّه أو اشرحه): " if from_image else "سؤال الطالب: "
     user_msg = refs_block(hits) + label + question
