@@ -90,5 +90,5 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Added these narrowly scoped aliases to subject detection and question-type patterns for problem, definition, example, explanation, and comparison questions. Existing standard Arabic patterns remain intact; no model/provider call is added.
 - **Tests:** Added isolated tests loading only pure helper functions from the bot source, covering Iraqi phrases and standard Arabic regression cases.
 - **Files changed:** `bot (11).py`, `tests/test_iraqi_dialect.py`, `WORK_LOG.md`.
-- **Validation status:** Pending CI.
+- **Validation status:** First CI run caught one mismatch in the test for `شنو معنى`: Arabic normalization converts `ى` to `ي`, so the pattern was corrected to match the normalized form (`شنو معني`). All other new Iraqi-dialect tests passed in that run; CI is rerunning on the corrected head.
 - **Deployment status:** On branch `feat/iraqi-dialect-question-routing`; not merged or deployed.
