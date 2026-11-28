@@ -63,5 +63,5 @@ This file records development work performed on the repository. Each entry disti
 - **Changes made:** Made source labels visible by default only when qualifying source hits exist. Preserved explicit historical empty-string `off` settings and the current `/ai sources off` owner control; unset settings now default to on.
 - **Tests added:** Added pure unit tests for unset/on/legacy-off/explicit-off/unavailable source-visibility settings without importing or starting the bot.
 - **Files changed:** `bot (11).py`, `README.md`, `tests/test_source_visibility.py`, `WORK_LOG.md`.
-- **Validation status:** Static checks completed before commit; CI must pass before merge. Live answer and Android UI testing remain pending.
-- **Deployment status:** Work is on branch `feature/show-answer-sources-by-default`; not yet merged or deployed.
+- **Validation status:** GitHub Actions CI run #71 passed all steps: Python compilation, all unit tests (including source-visibility tests), JavaScript syntax checks, and JSON asset validation. Live answer and Android UI testing remain pending.
+- **Deployment status:** PR #12 merged into `main` as commit `b3b3c61b89bdd4e02828c9fdceb9f85e6a38618b`. The running bot has not yet been confirmed updated.
