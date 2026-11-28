@@ -19,7 +19,12 @@ def extract_history_policy():
         if isinstance(n, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == "prior_history" for target in n.targets)
     )
-    return ast.unparse(assignment.value) + "\\n" + ast.unparse(source_policy.value) + "\\n" + ast.unparse(source_policy)
+    channel_source = next(
+        n for n in ask.body
+        if isinstance(n, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "chat_source" for target in n.targets)
+    )
+    return ast.unparse(assignment.value) + "\\n" + ast.unparse(source_policy.value) + "\\n" + ast.unparse(source_policy) + "\\n" + ast.unparse(channel_source)
 
 
 class NewQuestionContextIsolationTests(unittest.TestCase):
