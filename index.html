@@ -261,6 +261,82 @@ select,input[type=text],input[type=number]{width:100%;min-height:44px;border-rad
 .cdrow{margin-bottom:10px}
 .sdot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--muted);margin-inline-end:6px}
 .sdot.primary{background:#3b82f6}.sdot.success{background:#22c55e}.sdot.danger{background:#ef4444}
+
+/* ── Visual refresh: clearer hierarchy, calmer surfaces, and mobile-first spacing ── */
+:root,[data-theme=dark]{
+  --bg:#0b1220;--card:#111c2d;--card2:#17263a;--line:#26384f;
+  --text:#edf4ff;--muted:#91a4bd;--pri:#18a999;--pri2:#55d6c2;--soft:#123b3b;
+  --gold:#f3bd55;--ok:#47c99a;--bad:#ff7185;--r:22px;
+}
+[data-theme=light]{
+  --bg:#f4f7fb;--card:#ffffff;--card2:#eaf0f7;--line:#dce5ef;
+  --text:#17263b;--muted:#63758b;--pri:#087f8c;--pri2:#0b9a9a;--soft:#dff3f1;
+}
+html,body{background:var(--bg)}
+body{background-image:radial-gradient(ellipse at 92% 0%,rgba(24,169,153,.09),transparent 34%),radial-gradient(ellipse at 0% 40%,rgba(74,126,190,.07),transparent 38%)}
+#view{max-width:620px;padding:22px 18px calc(118px + var(--bot))}
+.h1{font-size:clamp(25px,6vw,30px);letter-spacing:-.45px}
+.h2{font-size:20px;letter-spacing:-.2px;margin:25px 0 12px}
+.card{border-radius:22px;padding:17px;border-color:color-mix(in srgb,var(--line) 78%,transparent);box-shadow:0 7px 22px rgba(0,0,0,.07)}
+.hero{border-radius:28px;min-height:188px;padding:23px;background:linear-gradient(125deg,#0d9488 0%,#155e75 56%,#243b70 100%);box-shadow:0 16px 36px rgba(8,110,115,.22)}
+.resume-card{border-radius:22px;padding:15px 17px;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+.btn{min-height:48px;padding-inline:19px;border-radius:15px;font-weight:800;box-shadow:0 5px 14px rgba(10,130,130,.13);transition:transform .16s,filter .16s}
+.btn:active,.chip:active,.pill:active{transform:translateY(1px) scale(.985)}
+.btn.ghost{box-shadow:none}
+.pill,.chip{min-height:42px;border-radius:14px;padding-inline:14px}
+.ibtn{width:46px;height:46px;border-radius:16px}
+.tabs{gap:7px;border:0;margin:16px 0 19px;padding:4px;background:var(--card2);border-radius:17px}
+.tabs button{min-height:43px;border:0;border-radius:13px;padding-inline:13px}
+.tabs button.on{background:var(--card);color:var(--pri2);box-shadow:0 2px 9px rgba(0,0,0,.08)}
+.tabbar{max-width:584px;inset-inline:14px;bottom:calc(12px + var(--bot));border-radius:25px;padding:7px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(18px);box-shadow:0 12px 36px rgba(0,0,0,.22)}
+.tabbar button{min-height:56px;border-radius:18px;font-size:12px}
+.tabbar button.on{background:var(--soft);color:var(--pri2)}
+.fab{width:58px;height:58px;border-radius:19px;box-shadow:0 10px 24px rgba(24,169,153,.3)}
+input[type=text],input[type=search],input[type=number],select,textarea{border-radius:15px;min-height:48px;border:1px solid var(--line);background:var(--card2);padding-inline:14px}
+input:focus,textarea:focus,select:focus{border-color:var(--pri2);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri2) 17%,transparent)}
+.scard{border-radius:21px;min-height:124px;box-shadow:0 5px 16px rgba(0,0,0,.045)}
+.qt{border-radius:21px;min-height:122px;padding:16px;border-color:color-mix(in srgb,var(--line) 75%,transparent)}
+.ytcard{padding:0 0 14px;margin-bottom:16px;border-radius:21px;overflow:hidden;background:var(--card);border:1px solid var(--line);box-shadow:0 7px 20px rgba(0,0,0,.08)}
+.ytcard .th{border-radius:0;aspect-ratio:16/9}
+.ytcard .tt,.ytcard .muted{display:block;padding-inline:13px}
+.ytcard .tt{margin-top:10px;font-size:15px}
+.ytcard .muted{padding-bottom:3px}
+.yt-subject-hero{padding:20px;border:1px solid var(--line);border-radius:26px;background:linear-gradient(145deg,var(--card),var(--card2));box-shadow:0 12px 28px rgba(0,0,0,.08)}
+.yt-subject-kicker{display:flex;align-items:center;gap:8px;color:var(--pri2);font-size:13px;font-weight:800}
+.yt-search-row{display:flex;gap:9px;margin-top:16px;align-items:center}
+.yt-search-row input{min-width:0;flex:1;background:var(--bg)}
+.yt-search-row .btn{flex:none}
+.yt-search-hint{font-size:11.5px;color:var(--muted);margin-top:9px}
+.yt-search-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:7px;padding:30px 18px;margin:14px 0;border:1px dashed var(--line);border-radius:22px;background:color-mix(in srgb,var(--card) 60%,transparent);color:var(--muted)}
+.yt-search-empty b{font-size:15px;color:var(--text)}
+.yt-search-empty-icon{width:54px;height:54px;border-radius:18px;background:var(--soft);color:var(--pri2);display:grid;place-items:center;margin-bottom:5px}
+.yt-subject-videos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.yt-subject-videos .ytcard{margin:0;min-width:0}
+.yt-subject-videos .ytcard .tt{font-size:13px;line-height:1.45}
+.yt-channel-list{display:flex;flex-direction:column;gap:9px}
+.yt-channel-result{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+.yt-channel-result img{width:48px;height:48px;border-radius:15px;object-fit:cover;background:var(--card2);flex:none}
+.yt-channel-result .grow{min-width:0}
+.yt-channel-result b{display:block;font-size:13.5px;line-height:1.4}
+.yt-channel-result small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);font-size:11.5px;line-height:1.45;margin-top:3px}
+.yt-channel-result .chip{flex:none;padding-inline:10px;min-height:38px;font-size:12px}
+.yt-search-row .btn{min-width:84px}
+@media(min-width:700px){
+  #view{max-width:760px}
+  .yt-subject-videos{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .qgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:380px){
+  #view{padding-inline:13px}
+  .yt-subject-videos{grid-template-columns:1fr}
+  .yt-search-row{gap:7px}
+  .yt-search-row .btn{min-width:76px;padding-inline:12px}
+  .yt-channel-result{gap:8px;padding:9px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .card,.qt,.scard,.yt-channel-result{transition:border-color .18s,transform .18s,box-shadow .18s}
+  .qt:active,.scard:active{transform:scale(.985)}
+}
 </style>
 </head>
 <body>
@@ -500,6 +576,41 @@ function vSubjects() {
 }
 
 const SUBTABS = [['chapters', 'الفصول'], ['materials', 'الملازم'], ['teachers', 'المدرّسون'], ['youtube', 'اليوتيوب']];
+let subjectYtSeq = 0;
+function subjectYtResults(data) {
+  const videos = (data.suggest || []).concat(data.feed || []);
+  const seen = new Set();
+  const uniqueVideos = videos.filter(v => v && v.id && !seen.has(v.id) && seen.add(v.id));
+  const channels = data.channel_suggest || [];
+  const videoHtml = uniqueVideos.length ? `<div class="h2">فيديوهات مقترحة <span class="badge">${uniqueVideos.length}</span></div><div class="yt-subject-videos">${uniqueVideos.slice(0, 12).map(v => `<button class="ytcard" data-act="ytPlay" data-id="${esc(v.id)}"><div class="th"><img loading="lazy" src="${esc(v.thumb || 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg')}" alt=""><div class="pl"><span>${IC.play}</span></div></div><div class="tt">${esc(v.title)}</div><div class="muted small">${esc(v.teacher || v.channel || 'YouTube')} · ${relDate(v.published)}</div></button>`).join('')}</div>` : '';
+  const channelHtml = channels.length ? `<div class="h2">مدرّسون وقنوات مقترحة <span class="badge">${channels.length}</span></div><div class="yt-channel-list">${channels.map(c => `<div class="yt-channel-result"><img src="${esc(c.thumb || '')}" alt="" loading="lazy"><div class="grow"><b>${esc(c.title)}</b><small>${esc(c.description || 'قناة تعليمية على يوتيوب')}</small></div><button class="chip" data-act="ychan" data-cid="${esc(c.cid)}" data-t="${esc(c.title)}">عرض القناة</button></div>`).join('')}</div>` : '';
+  if (!videoHtml && !channelHtml) {
+    const note = data.api ? 'ما لقينا نتائج مطابقة. جرّب اسم درس أو مدرس مختلف.' : 'البحث المباشر يحتاج إضافة YOUTUBE_API_KEY إلى إعدادات الاستضافة. تگدر حالياً تتصفح قنوات المدرّسين المضافة أدناه.';
+    return `<div class="yt-search-empty"><div class="yt-search-empty-icon">${IC.video}</div><b>ما ظهرت نتائج بعد</b><span>${note}</span></div>`;
+  }
+  return videoHtml + channelHtml;
+}
+async function searchSubjectYoutube() {
+  const q = (fv('sub_yt_q') || '').trim();
+  if (q.length < 2) return toast('اكتب موضوعاً أو اسم مدرّس (حرفين على الأقل)');
+  const seq = ++subjectYtSeq;
+  S.subjectYt = { loading: true };
+  render();
+  try {
+    const channelQ = `${q} ${S.sub.name} مدرس سادس اعدادي العراق`.trim();
+    const result = await api('/api/yt_home', { mode: 'all', q, subject: S.sub.subject, channel_q: channelQ });
+    if (seq !== subjectYtSeq || S.view !== 'subject' || S.subTab !== 'youtube') return;
+    S.subjectYt = result;
+    S.yt.data = result;
+    S.yt.mode = 'all';
+    S.yt.key = '';
+    render();
+  } catch (e) {
+    if (seq !== subjectYtSeq) return;
+    S.subjectYt = { error: e.message };
+    render();
+  }
+}
 function vSubject() {
   const d = S.sub; if (!d) return ''; let body = '';
   if (S.subTab === 'chapters') {
@@ -521,11 +632,21 @@ function vSubject() {
       <div class="acts"><button class="pill" data-act="opinion" data-kind="teacher" data-id="${t.id}">${IC.star} رأي الأستاذ</button>${t.youtube ? `<button class="pill" data-act="link" data-u="${esc(t.youtube)}">${IC.video} القناة</button>` : ''}</div></div>`).join('')
       : `<div class="empty">لم تُضف مدرّسين لهذه المادة بعد.</div>`) + `<button class="btn ghost block" data-act="opinion" data-kind="youtube">${IC.star} نصيحة الأستاذ لاختيار المدرّس</button>`;
   } else {
-    const q = encodeURIComponent(`${d.name} سادس اعدادي ${S.ytQuery}`.trim());
-    body = `<div class="card"><div class="h3">${S.ytQuery ? 'شروحات: ' + esc(S.ytQuery) : 'شروحات ' + esc(d.name)}</div><div class="muted small" style="margin:4px 0 12px">يفتح بحث يوتيوب جاهز لهذا الموضوع.</div>
-      <button class="btn block" data-act="link" data-u="https://www.youtube.com/results?search_query=${q}">${IC.video} ابحث في يوتيوب</button></div>`
-      + (d.teachers.filter(t => t.youtube).length ? `<div class="h2">قنوات مدرّسين</div><div class="card">${d.teachers.filter(t => t.youtube).map(t => `<div class="li"><span class="dot soft">${IC.video}</span><div class="t">${esc(t.name)}</div><button class="chip" data-act="link" data-u="${esc(t.youtube)}">${IC.ext}</button></div>`).join('')}</div>` : '')
-      + `<button class="btn ghost block" data-act="opinion" data-kind="youtube">${IC.star} نصيحة الأستاذ لمدرّسي اليوتيوب</button>`;
+    const initialQuery = fv('sub_yt_q', S.ytQuery || '');
+    const results = S.subjectYt;
+    body = results && results.loading ? `<div class="yt-search-empty"><div class="spin" style="margin:0 auto 12px"></div><b>نبحث في يوتيوب…</b><span>نجيب لك شروحات وقنوات مدرسين تناسب ${esc(d.name)}</span></div>` : results && results.error ? `<div class="yt-search-empty"><b>تعذّر البحث</b><span>${esc(results.error)}</span></div>` : `<section class="yt-subject-hero">
+        <div class="yt-subject-kicker">${IC.video} مكتبة الفيديو التعليمية</div>
+        <div class="h2" style="margin:4px 0 2px">افهم الدرس بالفيديو</div>
+        <div class="muted small">ابحث عن شرح للموضوع أو اكتشف مدرّساً مناسباً لمادتك</div>
+        <div class="yt-search-row">
+          <input type="search" data-f="sub_yt_q" value="${esc(initialQuery)}" placeholder="مثلاً: قوانين نيوتن، الاشتقاق…" aria-label="موضوع البحث في يوتيوب">
+          <button class="btn" data-act="subjectYtSearch">${IC.search} بحث</button>
+        </div>
+        <div class="yt-search-hint">راح نبحث عن فيديوهات تعليمية وقنوات مدرّسين بنفس الوقت</div>
+      </section>
+      ${results && !results.loading && !results.error ? subjectYtResults(results) : !results ? `<div class="yt-search-empty"><div class="yt-search-empty-icon">${IC.search}</div><b>شنو الموضوع اللي تريد تفهمه؟</b><span>اكتب اسم الدرس حتى نعرض لك الشروحات والقنوات المقترحة</span></div>` : ''}
+      ${d.teachers.filter(t => t.youtube).length ? `<div class="h2">مدرّسو ${esc(d.name)} المضافون</div><div class="card">${d.teachers.filter(t => t.youtube).map(t => `<div class="li"><span class="dot soft">${IC.video}</span><div class="t">${esc(t.name)}</div><button class="chip" data-act="link" data-u="${esc(t.youtube)}">${IC.ext} القناة</button></div>`).join('')}</div>` : ''}
+      <button class="btn ghost block" style="margin-top:12px" data-act="opinion" data-kind="youtube">${IC.star} نصيحة الأستاذ لاختيار المدرّس</button>`;
   }
   return `<div class="sub-head"><button class="back" data-act="back" aria-label="رجوع">${IC.chev}</button><span style="color:${SUBJ_COLOR[d.subject]}">${sIcon(d.subject, 28)}</span><div class="h1">${esc(d.name)}</div></div>
     <div class="tabs" role="tablist">${SUBTABS.map(([k, n]) => `<button role="tab" class="${S.subTab === k ? 'on' : ''}" data-act="subTab" data-t="${k}">${n}</button>`).join('')}</div>${body}`;
@@ -789,13 +910,14 @@ const ACT = {
   chatSubj: d => { S.chatSubject = d.k; document.querySelectorAll('[data-act=chatSubj]').forEach(b => b.classList.toggle('on', b.dataset.k === d.k)); },
   send: () => sendChat(), quick: d => { const i = $('#inp'); if (i && !chatBusy) { i.value = d.q; sendChat(); } }, camera: () => $('#cam').click(), rmPend: () => { S.pend = null; updatePend(); }, link: d => openLink(d.u),
   openSubject: d => busy('جاري التحميل…', async () => { S.sub = await api('/api/subject', { subject: d.k }); S.subTab = 'chapters'; S.ytQuery = ''; go('subject'); }),
-  subTab: d => { S.subTab = d.t; render(); },
+  subTab: d => { S.subTab = d.t; if (d.t === 'youtube') { S.subjectYt = null; S.f.sub_yt_q = S.ytQuery || ''; } render(); },
   resume: () => { const r = S.resume; if (r && r.subject) ACT.openSubject({ k: r.subject }); else { toast('اختر مادة وابدأ، وبعدها أرجّعك لها'); tab('subjects'); } },
   chapQuiz: d => openCustomQuiz(S.sub.subject, +d.id), customQuiz: () => openCustomQuiz(S.sub ? S.sub.subject : ''), cqSubj: d => { closeSheet(); openCustomQuiz(d.k); },
   cqChap: (d, el) => { const id = +d.id; S.cq.ids.has(id) ? S.cq.ids.delete(id) : S.cq.ids.add(id); el.classList.toggle('on', S.cq.ids.has(id)); },
   chapMats: d => busy('جاري التحميل…', async () => { const x = await api('/api/subject', { subject: S.sub.subject, chapter_id: +d.id }); S.sub.materials = x.materials; S.sub.filtered = x.filtered; S.subTab = 'materials'; render(); if (!x.filtered) toast('عرضت كل ملازم المادة (لا ملازم مخصّصة لهذا الفصل)'); }),
   allMats: () => busy('جاري التحميل…', async () => { const x = await api('/api/subject', { subject: S.sub.subject }); S.sub.materials = x.materials; S.sub.filtered = false; render(); }),
-  chapYT: d => { S.ytQuery = d.t; S.subTab = 'youtube'; render(); },
+  chapYT: d => { S.ytQuery = d.t; S.f.sub_yt_q = d.t; S.subjectYt = null; S.subTab = 'youtube'; render(); },
+  subjectYtSearch: () => searchSubjectYoutube(),
   qopt: (d, el) => { S.cq[d.g] = d.g === 'count' ? +d.v : d.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === el)); },
   startQuiz: () => { const q = S.cq, topic = (fv('cq_topic') || '').trim(), ids = [...q.ids]; closeSheet(); busy('الأستاذ يجهّز أسئلتك…', async () => { const d = await api('/api/quiz', { subject: q.subject, chapter_ids: ids, topic, count: q.count, type: q.type, mode: 'normal' }); S.f.cq_topic = ''; runQuiz(d, { subject: q.subject, chapter_id: ids.length === 1 && !topic ? ids[0] : 0, kind: ids.length ? 'chapter' : 'normal' }); }); },
   reviewSub: () => busy('أجمع أخطاءك…', async () => runQuiz(await api('/api/review', { subject: S.sub.subject }), { subject: S.sub.subject, kind: 'review' })),
@@ -1531,8 +1653,9 @@ function ytFill() {
   else feed = d.feed.map(v => `<button class="ytcard" data-act="ytPlay" data-id="${v.id}"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div class="pl"><span>${IC.play}</span></div></div><div class="tt">${esc(v.title)}</div><div class="muted small">${esc(v.teacher)} · ${relDate(v.published)}</div></button>`).join('');
   const card = v => `<button class="ytcard" data-act="ytPlay" data-id="${v.id}"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div class="pl"><span>${IC.play}</span></div></div><div class="tt">${esc(v.title)}</div><div class="muted small">${esc(v.teacher)} · ${relDate(v.published)}</div></button>`;
   const sg = (d.suggest || []).length ? `<div class="h2" style="margin:18px 0 10px">${(fv('yt_q') || '').trim() ? 'نتائج البحث في يوتيوب' : 'مقترح لك'}</div>` + d.suggest.map(card).join('') : (S.yt.mode === 'all' && !d.api && isAdm() ? `<div class="muted small center" style="margin-top:12px">لتظهر اقتراحات تحفيز ومدرّسين: أضف YOUTUBE_API_KEY في ملف البيئة.</div>` : '');
+  const ch = (d.channel_suggest || []).length ? `<div class="h2" style="margin:20px 0 10px">قنوات ومدرّسون للمتابعة</div><div class="yt-channel-list">${d.channel_suggest.map(c => `<div class="yt-channel-result"><img src="${esc(c.thumb || '')}" alt="" loading="lazy"><div class="grow"><b>${esc(c.title)}</b><small>${esc(c.description || 'قناة على يوتيوب')}</small></div><button class="chip" data-act="ychan" data-cid="${esc(c.cid)}" data-t="${esc(c.title)}">عرض القناة</button></div>`).join('')}</div>` : '';
   if (!d.teachers.length && sg) feed = '';
-  b.innerHTML = av + feed + sg;
+  b.innerHTML = av + feed + sg + ch;
 }
 function playVideoOld(id) {
   const yd = S.yt.data || {}, v = (yd.feed || []).concat(yd.suggest || []).find(x => x.id === id); if (!v) return;
