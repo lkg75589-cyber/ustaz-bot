@@ -1179,7 +1179,13 @@ def random_chunks(subject="", kinds=None, n=6, source_id=None):
     except sqlite3.OperationalError as e:
         log.warning("random chunks failed: %s", e); return []
 
-def src_visible(): return (_xcache("show_src", lambda: qcfg("show_src", ""), 15) or "") == "1"
+def source_display_enabled(setting):
+    """المصادر ظاهرة افتراضياً، مع احترام إعداد الإخفاء الصريح القديم أو الحالي."""
+    return setting == "__unset__" or setting == "1"
+
+def src_visible():
+    setting = _xcache("show_src", lambda: qcfg("show_src", "__unset__"), 15)
+    return source_display_enabled(setting)
 
 def fmt_sources(hits, limit=3):
     if not src_visible(): return []
