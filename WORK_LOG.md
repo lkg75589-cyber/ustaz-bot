@@ -73,5 +73,5 @@ This file records development work performed on the repository. Each entry disti
 - **Safety:** Query tokens remain bound SQL parameters; no user text is interpolated into SQL. No book chunks or student data are changed.
 - **Tests:** Added SQLite in-memory tests for score ordering, empty queries, and parameter counts.
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
-- **Validation status:** Unit tests and CI pending.
+- **Validation status:** The first CI run compiled Python successfully but found a test-fixture SQL alias error (`c.norm` without alias `c`); fixed the fixture and verified the corrected SQLite query locally returns the expected relevance order. A fresh CI run for the corrected head has not appeared yet, so merge is intentionally blocked pending CI confirmation.
 - **Deployment status:** Work is on branch `fix/fallback-book-search-ranking`; not merged or deployed.
