@@ -172,3 +172,26 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `tests/test_chat_list_method.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI. No live Telegram/Android device test performed.
 - **Deployment status:** Not deployed.
+
+
+## 2026-11-28 — Search inside conversation messages
+
+- **User-facing change:** The chat drawer search now searches saved message text as well as conversation titles, including conversations outside the most recent 80 when they contain a matching message. Results update as the user types, with a short debounce and stale-response protection.
+- **Backend change:** Extended the owner-scoped `/api/chats` query with a bounded search term. Matching is performed only against the authenticated user's Mini App messages and custom titles; SQL wildcard characters are escaped so user input is treated literally.
+- **Compatibility:** Empty search retains the existing newest-80/pinned-first behavior. Existing chat titles, pins, messages, and history APIs are unchanged.
+- **Regression coverage:** Added focused tests for query normalization/wildcard escaping and the backend/frontend search wiring.
+- **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
+- **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
+
+
+## 2026-11-28 — Comprehensive conversation experience improvements
+
+- **Conversation memory isolation:** Kept history scoped to the account, exact conversation ID, and message source (Mini App vs Telegram). Only explicit follow-up intent receives study context; unrelated new questions still start without previous-topic history. Added an index on owner/conversation/message ID for faster history reads.
+- **Long conversation loading:** The history API now returns the most recent 120 messages in chronological order and includes stable message IDs, instead of returning only the oldest 120 messages.
+- **Edit latest question:** Added an owner-scoped endpoint to revise the latest text question and regenerate its answer. The update is committed only after a fresh answer is generated; provider failures leave the saved conversation unchanged. Older questions and image prompts are rejected rather than silently rewriting prior context.
+- **Regenerate answer:** Added an endpoint to regenerate the most recent answer without using the answer cache. It keeps the original prompt and only replaces the assistant response after successful generation.
+- **Copy answer and UI controls:** Added per-answer copy controls, latest-question editing, regeneration controls, an edit-mode banner, and retained quick follow-up chips. The client refreshes server history after edits/regeneration so message IDs stay in sync.
+- **Search:** Drawer search now matches saved message bodies as well as custom titles, with bounded query length, literal LIKE wildcard escaping, debounce, and stale-response protection.
+- **Regression tests:** Added independent tests for message search, per-conversation/source memory isolation, latest-history window ordering, edit/regenerate ownership and mutation safety, and frontend route/control wiring. Updated the earlier chat-list method regression to account for the new search payload.
+- **Validation status:** GitHub Actions CI is being rerun after the previously failing stale assertion was corrected. Android/Telegram live-device testing and live model-provider regeneration remain unverified.
+- **Deployment status:** Changes are on the feature branch in PR #28; not merged or deployed.
