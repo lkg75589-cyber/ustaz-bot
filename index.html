@@ -517,7 +517,7 @@ function bkDel(fn) { const i = BK.lastIndexOf(fn); if (i >= 0) BK.splice(i, 1); 
 function stepBack() {
   if (BK.length) { const f = BK.pop(); f(); }
   else if (S.stack.length) back();
-  else if (S.view !== 'chat') { S.view = 'chat'; S.params = {}; render(); }
+  else if (S.view !== 'home') { S.view = 'home'; S.params = {}; render(); }
   bkSync();
 }
 window.addEventListener('popstate', () => { if (bkBusy) { bkBusy = false; if (bkAgain) { bkAgain = false; bkSync(); } return; } bkPushed = false; stepBack(); });
@@ -623,10 +623,10 @@ async function busy(msg, fn) {
 function sheet(html) { closeSheet(); const bg = document.createElement('div'); bg.className = 'sheet-bg'; bg.id = 'sheet'; bg.innerHTML = `<div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`; bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); }); $('#layer').appendChild(bg); bkAdd(closeSheet); return bg; }
 function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (BK.includes(closeSheet)) bkDel(closeSheet); }
 
-const S = { fmins: 25, fsub: '', fst: null, fstAt: 0, botUser: '', view: 'chat', params: {}, stack: [], role: 'student', user: {}, stats: {}, subjects: [], resume: null, perf: '', history: [], chats: [], chatId: 0, drawerOpen: false, insta: null, sub: null, subTab: 'chapters', ytQuery: '', chatSubject: '', qset: null, Q: null, busy: false, focus: store.get('focus'), board: null, challenge: null, pend: null, f: {}, file: null, adm: null, admTab: 'books' };
+const S = { fmins: 25, fsub: '', fst: null, fstAt: 0, botUser: '', view: 'home', params: {}, stack: [], role: 'student', user: {}, stats: {}, subjects: [], resume: null, perf: '', history: [], chats: [], chatId: 0, drawerOpen: false, insta: null, sub: null, subTab: 'chapters', ytQuery: '', chatSubject: '', qset: null, Q: null, busy: false, focus: store.get('focus'), board: null, challenge: null, pend: null, f: {}, file: null, adm: null, admTab: 'books' };
 const isAdm = () => S.role === 'owner' || S.role === 'admin';
 function go(view, params = {}) { hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = view; S.params = params; render(); }
-function back() { closeSheet(); const p = S.stack.pop(); if (p) { S.view = p.view; S.params = p.params; } else { S.view = 'chat'; S.params = {}; } render(); setTimeout(bkSync, 0); }
+function back() { closeSheet(); const p = S.stack.pop(); if (p) { S.view = p.view; S.params = p.params; } else { S.view = 'home'; S.params = {}; } render(); setTimeout(bkSync, 0); }
 function tab(v) { closeSheet(); S.stack = []; S.view = v; S.params = {}; render(); bkSync(); }
 if (tg && tg.BackButton) tg.BackButton.onClick(() => ACT.back());
 
