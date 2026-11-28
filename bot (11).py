@@ -1136,7 +1136,8 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
             rank_sql = " + ".join(["CASE WHEN c.norm LIKE ? THEN 1 ELSE 0 END"] * len(qt))
-            sql += f" ORDER BY ({rank_sql}) DESC LIMIT 400"
+            # عند تساوي عدد الكلمات المطابقة، استخدم rowid لكسر التعادل بشكل ثابت.
+            sql += f" ORDER BY ({rank_sql}) DESC, c.rowid DESC LIMIT 400"
             params.extend(f"%{t}%" for t in qt)
         else:
             inner = "SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc FROM chunks WHERE chunks MATCH ?"
