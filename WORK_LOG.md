@@ -6,9 +6,9 @@
 - **Root causes found:** `render()` unconditionally set the bottom navigation element `#tabs` to hidden, despite the existing five-tab `TABS` configuration. The screen content had no dedicated bounded scrolling region.
 - **Changes made:** Render the five existing navigation tabs and mark the current tab active; hide them only on immersive views (chat, quiz, video watch, and world). Wrap page content in a flex child with independent vertical scrolling. Constrain the app shell to the dynamic viewport, keep the header fixed, and size the chat view to its available region.
 - **Files changed:** `index.html`.
-- **Validation performed:** Source inspection confirmed the unconditional tab hiding and absence of a bounded content region. GitHub Actions run was not yet visible when this entry was written; physical Android/Telegram testing remains pending.
-- **Deployment status:** PR #10 opened; not yet merged or deployed.
-- **Next steps:** Wait for CI, merge if successful, update the running bot, and verify on the user's Android device.
+- **Validation performed:** Source inspection confirmed the unconditional tab hiding and absence of a bounded content region. The CI workflow is configured to run on pull requests and pushes to `main`; its result for this merge is being checked. Physical Android/Telegram testing remains pending.
+- **Deployment status:** PR #10 merged into `main` as commit `a625efcdbf53b99463c984a5d68d8f0a435cddaf`. The running bot has not yet been confirmed updated.
+- **Next steps:** Verify CI, trigger the bot's GitHub self-update, and test the navigation and viewport on the user's Android device.
  
 This file records development work performed on the repository. Each entry distinguishes code changes from validation and deployment status.
 
