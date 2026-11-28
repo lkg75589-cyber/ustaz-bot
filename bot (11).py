@@ -7150,7 +7150,13 @@ def yt_fetch(cid):
 
 def yt_teachers():
     with db() as con:
-        return [dict(r) for r in con.execute("SELECT id,name,subject,youtube_url,COALESCE(channel_id,'') channel_id FROM teachers WHERE active=1 AND youtube_url<>'' ORDER BY id")]
+        return [dict(r) for r in con.execute("""
+            SELECT t.id,t.name,t.subject,t.youtube_url,COALESCE(t.channel_id,'') channel_id,
+                   COUNT(f.user_id) followers
+            FROM teachers t LEFT JOIN yt_follow f ON f.teacher_id=t.id
+            WHERE t.active=1 AND t.youtube_url<>''
+            GROUP BY t.id ORDER BY followers DESC,t.id DESC
+        """)]
 
 def api_yt_home(uid, user, body):
     mode = "mine" if body.get("mode") == "mine" else "all"
@@ -7180,8 +7186,10 @@ def api_yt_home(uid, user, body):
                         if q and q not in ar_norm(v["title"] + " " + sc["title"]): continue
                         feed.append({**v, "teacher_id": 0, "teacher": sc["title"], "cid": sc["cid"], "subject": "", "thumb": f"https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg"})
     feed.sort(key=lambda v: v["published"], reverse=True)
-    return {"teachers": [{"id": t["id"], "name": t["name"], "subject": subject_key(t["subject"]), "followed": t["id"] in fol, "cid": t.get("channel_id") or ""} for t in ts],
-            "subs": subs, "feed": feed[:40], "followed": len(fol) + len(subs), "suggest": (yt_suggest(ts, q, subj) if mode == "all" else []), "api": bool(YT_KEY)}
+    return {"teachers": [{"id": t["id"], "name": t["name"], "subject": subject_key(t["subject"]), "followed": t["id"] in fol, "followers": t.get("followers", 0), "cid": t.get("channel_id") or ""} for t in ts],
+            "subs": subs, "feed": feed[:40], "followed": len(fol) + len(subs),
+            "suggest": (yt_suggest(ts, q, subj) if mode == "all" else []),
+            "teacher_suggest": (yt_teacher_suggest(ts, q, subj) if mode == "all" else []), "api": bool(YT_KEY)}
 
 # ── اقتراحات تيوب عبر YouTube Data API (مفتاح YOUTUBE_API_KEY) ──
 YT_SUG_TTL = 6 * 3600
@@ -7222,6 +7230,44 @@ def yt_suggest(ts, q="", subj=""):
                 if v["id"] not in seen: seen.add(v["id"]); out.append({**v, "thumb": f"https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg", "teacher": v["channel"], "sug": 1})
     # تداخل بين المصادر حتى يختلط المحتوى
     return out[:24]
+
+# ── اكتشاف قنوات ومدرّسي يوتيوب (YouTube Data API، مع تخزين مؤقت) ──
+YT_TEACHER_TTL = 6 * 3600
+_YT_TEACHER_SUG = {}
+
+def yt_teacher_suggest(ts, q="", subj=""):
+    """قنوات تعليمية عربية مقترحة؛ لا تُعرض كمدرّسين موثّقين بل كقنوات من YouTube."""
+    if not YT_KEY: return []
+    query = (f"{q} مدرس يوتيوب السادس الاعدادي العراق" if q else
+             f"مدرس {subj_name(subj)} السادس الاعدادي العراق" if subj else
+             "مدرسين يوتيوب السادس الاعدادي العراق شرح")
+    cache_key = ar_norm(query)
+    now = time.time(); hit = _YT_TEACHER_SUG.get(cache_key)
+    if hit and now - hit[0] < YT_TEACHER_TTL: return hit[1]
+    known = {str(t.get("channel_id") or "") for t in ts}
+    try:
+        r = requests.get("https://www.googleapis.com/youtube/v3/search", params={
+            "part": "snippet", "q": query, "type": "channel", "maxResults": 8,
+            "safeSearch": "strict", "relevanceLanguage": "ar", "regionCode": "IQ",
+            "key": YT_KEY
+        }, timeout=10)
+        r.raise_for_status(); out = []
+        for it in r.json().get("items", []):
+            cid = str((it.get("id") or {}).get("channelId") or "")
+            sn = it.get("snippet") or {}
+            name = html.unescape(str(sn.get("title") or ""))[:100]
+            if not _CID.match(cid) or cid in known or not name: continue
+            thumbs = sn.get("thumbnails") or {}
+            thumb = (thumbs.get("high") or thumbs.get("medium") or thumbs.get("default") or {}).get("url", "")
+            out.append({"cid": cid, "name": name, "title": name,
+                        "description": html.unescape(str(sn.get("description") or ""))[:180],
+                        "thumb": thumb, "teacher": name, "source": "youtube"})
+        _YT_TEACHER_SUG[cache_key] = (now, out)
+        return out
+    except Exception as e:
+        log.warning("yt teacher suggestions: %s", str(e)[:100])
+        _YT_TEACHER_SUG[cache_key] = (now - YT_TEACHER_TTL + 300, hit[1] if hit else [])
+        return hit[1] if hit else []
 
 def api_yt_related(uid, user, body):
     vid = str(body.get("id") or ""); title = str(body.get("title") or "")[:80]
