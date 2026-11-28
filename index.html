@@ -836,7 +836,7 @@ function chatBubble(m, isLastUser, isLastAssistant, lastUserId) {
   }
   if (id) actions.push(`<button class="msg-act" data-act="copyChatMessage" data-id="${id}">نسخ</button>`);
   if (isLastAssistant && id) actions.push(`<button class="msg-act" data-act="regenerateChatAnswer" data-id="${lastUserId}">إعادة توليد الإجابة</button>`);
-  return `<div class="msg a">${renderMD(m.content || '')}${actions.length ? `<div class="msg-actions">${actions.join('')}</div>` : ''}</div>`;
+  return `<div class="msg a">${renderMD(m.content || '')}${actions.length ? `<div class="msg-actions">${actions.join('')}</div>` : ''}${isLastAssistant ? quickBar() : ''}</div>`;
 }
 function drawChatMessages() {
   const box = $('#msgs'); if (!box) return;
