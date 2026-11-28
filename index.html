@@ -1180,6 +1180,7 @@ async function refreshChats(query = S.f.chat_search || '') {
     return true;
   } catch (e) {
     if (seq !== chatSearchSeq) return false;
+    S.chats = [];
     S.chatListError = 'تعذّر تحميل المحادثات: ' + (e.message || 'خطأ غير معروف');
     if (S.drawerOpen) drawDrawerList();
     return false;
