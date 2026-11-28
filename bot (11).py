@@ -2392,6 +2392,8 @@ def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False)
             rows = pref
         else:
             rest = [r for r in rows if r not in pref]; rows = pref + rest
+    elif strict_topic:
+        rows = []
     rows = rows[:count]
     out = []
     for r in rows:
