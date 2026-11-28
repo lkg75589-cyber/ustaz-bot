@@ -14,7 +14,12 @@ def extract_history_policy():
         if isinstance(n, ast.Assign)
         and any(isinstance(t, ast.Name) and t.id == "history" for t in n.targets)
     )
-    return ast.unparse(assignment.value)
+    source_policy = next(
+        n for n in ask.body
+        if isinstance(n, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "prior_history" for target in n.targets)
+    )
+    return ast.unparse(assignment.value) + "\\n" + ast.unparse(source_policy.value) + "\\n" + ast.unparse(source_policy)
 
 
 class NewQuestionContextIsolationTests(unittest.TestCase):
@@ -33,6 +38,12 @@ class NewQuestionContextIsolationTests(unittest.TestCase):
         policy = extract_history_policy()
         self.assertIn("generic", policy)
         self.assertIn("nocache", policy)
+
+    def test_memory_query_is_scoped_to_the_current_channel(self):
+        policy = extract_history_policy()
+        self.assertIn("chat_source", policy)
+        self.assertIn('"miniapp"', policy)
+        self.assertIn('"telegram"', policy)
 
 
 if __name__ == "__main__":
