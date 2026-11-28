@@ -1504,7 +1504,7 @@ function vYt() {
 }
 function ytNorm(v) {
   return String(v || '').toLocaleLowerCase('ar').normalize('NFD')
-    .replace(/[\\u064B-\\u065F\\u0670]/g, '').replace(/[أإآ]/g, 'ا')
+    .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
 }
 function ytHintsFill(value = '') {
