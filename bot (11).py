@@ -113,7 +113,7 @@ DB_PATH = _env("DATABASE_PATH", os.path.join(APP_DIR, "teacher_bot.sqlite3"))
 
 WEB = {"url": _env("WEBAPP_URL").rstrip("/")}
 YT_KEY = _env("YOUTUBE_API_KEY")
-GH_REPO = _env("GITHUB_REPO").strip().strip("/")          # owner/repo للتحديث التلقائي من GitHub
+GH_REPO = _env("GITHUB_REPO", "lkg75589-cyber/ustaz-bot").strip().strip("/")  # المستودع الافتراضي، ويمكن تغييره بمتغير البيئة
 GH_BRANCH = _env("GITHUB_BRANCH", "main")
 GH_TOKEN = _env("GITHUB_TOKEN")                           # فقط إذا المستودع خاص (Private)
 GH_EVERY = max(2, int(_env("AUTO_UPDATE_MIN", "10") or 10))
@@ -515,10 +515,12 @@ def db_save_message(uid, role, content, source="telegram", chat_id=0):
     if not content: return
     with db() as con:
         con.execute("INSERT OR IGNORE INTO users(user_id,joined_at,last_seen) VALUES(?,?,?)", (int(uid), now_iso(), now_iso()))
-        con.execute("INSERT INTO messages(user_id,chat_id,role,content,source,created_at) VALUES(?,?,?,?,?,?)",
-                    (int(uid), int(chat_id), role, str(content)[:12000], source, now_iso()))
+        cur = con.execute("INSERT INTO messages(user_id,chat_id,role,content,source,created_at) VALUES(?,?,?,?,?,?)",
+                           (int(uid), int(chat_id), role, str(content)[:12000], source, now_iso()))
+        message_id = int(cur.lastrowid)
         if random.random() < 0.1:
             con.execute("DELETE FROM messages WHERE user_id=? AND id NOT IN (SELECT id FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 400)", (int(uid), int(uid)))
+    return message_id
 
 def db_history(uid, chat_id=0, limit=12, source=None):
     with db() as con:
@@ -6664,7 +6666,14 @@ def api_chat(uid, user, body):
     if chat_id is None: return err("معرّف المحادثة غير صالح.")
     # لا نفرض مادة على المحادثة العامة؛ الأستاذ يستنتج موضوع السؤال من محتواه.
     def run():
-        ans, hits = ask_teacher(uid, msg, "", chat_id, "app", (user.get("first_name") or ""))
+        # ثبّت سؤال المستخدم قبل الاتصال بمزوّد الذكاء الاصطناعي؛ إذا تعذّر التوليد
+        # تبقى المحادثة ظاهرة وقابلة للبحث بدلاً من ضياع أول رسالة.
+        message_id = db_save_message(uid, "user", msg, "miniapp", chat_id)
+        ans, hits = ask_teacher(
+            uid, msg, "", chat_id, "app", (user.get("first_name") or ""),
+            save=False, history_before_id=message_id,
+        )
+        db_save_message(uid, "assistant", ans, "miniapp", chat_id)
         STATS["requests"] += 1
         return {"answer": ans, "sources": fmt_sources(hits)}
     return heavy_api(uid, run)
@@ -6870,7 +6879,14 @@ def api_ocr(uid, user, body):
         if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.", 422)
         STATS["photos"] += 1
         q = (question + "\n" if question else "") + text[:6000]
-        ans, hits = ask_teacher(uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "", shown=("[صورة] " + question).strip(), from_image=True, max_tokens=1800)
+        shown = ("[صورة] " + question).strip() or "[صورة مرفقة]"
+        message_id = db_save_message(uid, "user", shown, "miniapp", chat_id)
+        ans, hits = ask_teacher(
+            uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app",
+            user.get("first_name") or "", shown=shown, from_image=True,
+            max_tokens=1800, save=False, history_before_id=message_id,
+        )
+        db_save_message(uid, "assistant", ans, "miniapp", chat_id)
         return {"answer": ans, "sources": fmt_sources(hits)}       # النص المقروء لا يُرجَع أبداً
     return heavy_api(uid, run)
 
@@ -7053,7 +7069,7 @@ def api_clear(uid, user, body):
     db_clear_history(uid, 0); db_event(uid, "history_cleared", "miniapp")
     return {"ok": True}
 
-ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
+ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list}
 ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
