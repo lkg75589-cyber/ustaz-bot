@@ -35,6 +35,21 @@ jobs:
       - name: Check JavaScript syntax
         run: node --check world.js
 
+      - name: Extract and check PWA JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", html, flags=re.IGNORECASE)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript found in index.html")
+          Path("index-inline.js").write_text("\n".join(inline), encoding="utf-8")
+          PY
+          node --check index-inline.js
+
       - name: Validate JSON assets
         run: |
           python -m json.tool atlas.json > /dev/null

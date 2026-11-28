@@ -2376,10 +2376,10 @@ def qb_worker():
         except Exception as e:
             QB["err"] = str(e)[:200]; log.warning("qb worker: %s", str(e)[:200]); time.sleep(40)
 
-def qb_pick(subject, topic, count, uid=None, source_id=None):
-    """يسحب أسئلة جاهزة (live) لم يرها الطالب."""
+def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False):
+    """يسحب أسئلة جاهزة ومتحققاً منها لم يرها الطالب."""
     sub = subject if subject in SUBJECTS and subject != "general" else ""
-    sql = "SELECT * FROM qbank WHERE status='live'"; p = []
+    sql = "SELECT * FROM qbank WHERE status='live' AND q!='—'"; p = []
     if sub: sql += " AND subject=?"; p.append(sub)
     if source_id: sql += " AND source_id=?"; p.append(int(source_id))
     if uid: sql += " AND id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
@@ -2388,7 +2388,12 @@ def qb_pick(subject, topic, count, uid=None, source_id=None):
     toks = [t for t in tokens(topic or "") if len(t) >= 3][:8]
     if toks:
         pref = [r for r in rows if any(t in ar_norm(r["q"] + " " + r["explain"]) for t in toks)]
-        rest = [r for r in rows if r not in pref]; rows = pref + rest
+        if strict_topic:
+            rows = pref
+        else:
+            rest = [r for r in rows if r not in pref]; rows = pref + rest
+    elif strict_topic:
+        rows = []
     rows = rows[:count]
     out = []
     for r in rows:
@@ -6466,7 +6471,50 @@ def api_chat(uid, user, body):
     return heavy_api(uid, run)
 
 def api_quiz(uid, user, body):
-    return err("ميزة الأسئلة متوقفة حالياً", 410)
+    """اختبارات من بنك الأسئلة المعتمد فقط؛ لا نولّد أسئلة غير مراجعة عند الطلب."""
+    subject = _subj(body)
+    if not subject:
+        return err("اختر المادة أولاً.")
+    if hit_limited(_API_HITS, ("quiz", uid), 20, 3600):
+        return err("طلبت اختبارات كثيرة خلال ساعة؛ جرّب بعد قليل.", 429)
+    try:
+        count = int(body.get("count") or 5)
+    except (TypeError, ValueError):
+        return err("عدد الأسئلة غير صالح.")
+    if not 3 <= count <= 10:
+        return err("عدد الأسئلة يجب أن يكون بين 3 و10.")
+
+    raw_ids = body.get("chapter_ids")
+    if not isinstance(raw_ids, list):
+        raw_ids = [body.get("chapter_id")] if body.get("chapter_id") else []
+    chapter_titles, chapter_ids = [], []
+    for value in raw_ids[:6]:
+        if not str(value).isdigit():
+            continue
+        chapter = chapter_get(int(value))
+        if chapter and chapter["subject"] == subject and chapter["id"] not in chapter_ids:
+            chapter_ids.append(chapter["id"])
+            chapter_titles.append(chapter["title"])
+
+    custom_topic = str(body.get("topic") or "").strip()[:150]
+    topic = "، ".join(chapter_titles + ([custom_topic] if custom_topic else []))
+    questions = qb_pick(subject, topic, count, uid=uid, strict_topic=bool(topic))
+    if not questions:
+        return err(
+            "ماكو أسئلة معتمدة متاحة لهذا الاختيار حالياً. جرّب فصلاً آخر أو ارجع لاحقاً بعد تحديث بنك الأسئلة.",
+            404,
+        )
+
+    chapter_id = chapter_ids[0] if len(chapter_ids) == 1 and not custom_topic else 0
+    set_ctx(uid, subject, chapter_id, topic or subj_name(subject))
+    STATS["quizzes"] += 1
+    return {
+        "questions": questions,
+        "kind": "book",
+        "grounded": True,
+        "chapter_id": chapter_id,
+        "title": topic or subj_name(subject),
+    }
 
 def _api_quiz_old(uid, user, body):
     subject = _subj(body)
@@ -6575,35 +6623,74 @@ def api_opinion(uid, user, body):
 _CH_LOCK = threading.Lock()
 
 def get_daily_challenge():
+    """يرجع نفس مجموعة الأسئلة المعتمدة لكل الطلاب خلال اليوم."""
     day = today_key()
+
     def load():
-        with db() as con: r = con.execute("SELECT subject,data FROM daily_challenge WHERE day=?", (day,)).fetchone()
-        return {"subject": r["subject"], "questions": json.loads(r["data"])} if r else None
-    c = load()
-    if c: return c
-    if not API_HEAVY.acquire(blocking=False): raise Busy("جاري تجهيز تحدّي اليوم، جرّب بعد لحظات")
+        with db() as con:
+            row = con.execute("SELECT subject,data FROM daily_challenge WHERE day=?", (day,)).fetchone()
+        return {"subject": row["subject"], "questions": json.loads(row["data"])} if row else None
+
+    cached = load()
+    if cached:
+        return cached
+    if not _CH_LOCK.acquire(timeout=20):
+        raise Busy("جاري تجهيز تحدّي اليوم، جرّب بعد لحظات")
     try:
-        if not _CH_LOCK.acquire(timeout=80): raise Busy("جاري تجهيز تحدّي اليوم، جرّب بعد لحظات")
-        try:
-            return _gen_challenge(day, load)
-        finally:
-            _CH_LOCK.release()
+        cached = load()
+        return cached if cached else _gen_challenge(day, load)
     finally:
-        API_HEAVY.release()
+        _CH_LOCK.release()
+
 
 def _gen_challenge(day, load):
-    if True:
-        c = load()
-        if c: return c
-        with db() as con: have = sorted({r["subject"] for r in con.execute("SELECT DISTINCT subject FROM sources WHERE kind='book' AND subject!='general'")})
-        subject = random.Random(day).choice(have or ["math", "physics", "chemistry", "biology"])
-        qs, _ = make_quiz(subject, "", 5, "mcq")
-        if len(qs) < 3: raise RuntimeError("challenge generation failed")
-        with db() as con: con.execute("INSERT OR REPLACE INTO daily_challenge(day,subject,data) VALUES(?,?,?)", (day, subject, json.dumps(qs, ensure_ascii=False)))
-        return {"subject": subject, "questions": qs}
+    """يبني تحدّي اليوم من أسئلة بنك المراجعة المنشورة، لا من أسئلة مولّدة بلا مراجعة."""
+    cached = load()
+    if cached:
+        return cached
+    with db() as con:
+        candidates = [row["subject"] for row in con.execute(
+            "SELECT subject FROM qbank WHERE status='live' AND q!='—' "
+            "GROUP BY subject HAVING COUNT(*) >= 5 ORDER BY subject"
+        )]
+    if not candidates:
+        raise NoSource("تحدّي اليوم غير متاح حالياً؛ بنك الأسئلة يحتاج خمسة أسئلة معتمدة على الأقل في مادة واحدة.")
+    subject = random.Random(day).choice(candidates)
+    questions = qb_pick(subject, "", 5, uid=None)
+    if len(questions) < 5:
+        raise NoSource("ما متوفر عدد كافٍ من أسئلة التحدّي المعتمدة اليوم.")
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO daily_challenge(day,subject,data) VALUES(?,?,?)",
+            (day, subject, json.dumps(questions, ensure_ascii=False))
+        )
+    return load() or {"subject": subject, "questions": questions}
+
 
 def api_challenge(uid, user, body):
-    return err("ميزة الأسئلة متوقفة حالياً", 410)
+    try:
+        challenge = get_daily_challenge()
+    except Busy as exc:
+        return err(str(exc), 503)
+    except NoSource as exc:
+        return err(str(exc), 404)
+    except Exception:
+        log.exception("daily challenge")
+        return err("تعذّر تحميل تحدّي اليوم، جرّب بعد قليل.", 502)
+    with db() as con:
+        done = con.execute(
+            "SELECT score,total FROM challenge_done WHERE user_id=? AND day=?",
+            (uid, today_key())
+        ).fetchone()
+    subject = challenge["subject"]
+    return {
+        "day": today_key(),
+        "subject": subject,
+        "name": subj_name(subject),
+        "emoji": SUBJECTS[subject]["emoji"],
+        "questions": challenge["questions"],
+        "done": dict(done) if done else None,
+    }
 
 def _api_challenge_old(uid, user, body):
     try: c = get_daily_challenge()
@@ -8751,6 +8838,9 @@ def main():
     except Exception: log.exception("ai_init")
     tl_start()
     gov_start(); boot_ok_start(); qa_init(); keys_load(); brain_start()
+    # The worker is idle by default; it only generates reviewed question-bank items
+    # after the owner enables the bank from its Telegram control panel.
+    threading.Thread(target=qb_worker, daemon=True, name="qbank").start()
     threading.Thread(target=web_supervisor, daemon=True, name="web").start()
     threading.Thread(target=maintenance_loop, daemon=True, name="maint").start()
     threading.Thread(target=remind_loop, daemon=True, name="remind").start()
