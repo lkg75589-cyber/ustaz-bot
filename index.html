@@ -645,7 +645,7 @@ async function busy(msg, fn) {
 function sheet(html) { closeSheet(); const bg = document.createElement('div'); bg.className = 'sheet-bg'; bg.id = 'sheet'; bg.innerHTML = `<div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`; bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); }); $('#layer').appendChild(bg); bkAdd(closeSheet); return bg; }
 function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (BK.includes(closeSheet)) bkDel(closeSheet); }
 
-const S = { fmins: 25, fsub: '', fst: null, fstAt: 0, botUser: '', view: 'home', params: {}, stack: [], role: 'student', user: {}, stats: {}, subjects: [], resume: null, perf: '', history: [], chats: [], chatId: 0, drawerOpen: false, insta: null, sub: null, subTab: 'chapters', ytQuery: '', chatSubject: '', qset: null, Q: null, busy: false, focus: store.get('focus'), board: null, challenge: null, pend: null, f: {}, file: null, adm: null, admTab: 'books' };
+const S = { fmins: 25, fsub: '', fst: null, fstAt: 0, botUser: '', view: 'home', params: {}, stack: [], role: 'student', user: {}, stats: {}, subjects: [], resume: null, perf: '', history: [], chats: [], chatId: 0, drawerOpen: false, insta: null, sub: null, subTab: 'chapters', ytQuery: '', chatSubject: '', qset: null, Q: null, busy: false, focus: store.get('focus'), board: null, challenge: null, pend: null, chatListError: '', f: {}, file: null, adm: null, admTab: 'books' };
 const isAdm = () => S.role === 'owner' || S.role === 'admin';
 function go(view, params = {}) { hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = view; S.params = params; render(); }
 function back() { closeSheet(); const p = S.stack.pop(); if (p) { S.view = p.view; S.params = p.params; } else { S.view = 'home'; S.params = {}; } render(); setTimeout(bkSync, 0); }
@@ -929,7 +929,11 @@ async function sendChat() {
   } catch (e) {
     if (typing) typing.remove();
     if (editId) { inp.value = text; toast(e.message); }
-    else addBubble(`<div class="msg a err">${esc(e.message)}</div>`);
+    else {
+      addBubble(`<div class="msg a err">${esc(e.message)}</div>`);
+      // الخادم قد يكون حفظ السؤال قبل أن يفشل توليد الإجابة؛ أعد قراءة السجل والقائمة.
+      await Promise.allSettled([syncChatHistory(), refreshChats()]);
+    }
     hapN('error');
   } finally { chatBusy = false; }
 }
@@ -1137,7 +1141,11 @@ function drawDrawerList() {
   const q = String(S.f.chat_search || '').trim().toLocaleLowerCase();
   const chats = S.chats || [];
   if (!chats.length) {
-    list.innerHTML = q ? '<div class="empty">ما لكيت محادثة تطابق بحثك.</div>' : '<div class="empty">ماكو محادثات بعد. ابدأ محادثة جديدة.</div>';
+    if (S.chatListError) {
+      list.innerHTML = `<div class="empty"><div>${esc(S.chatListError)}</div><button class="btn ghost" style="margin-top:10px" data-act="retryChatList">إعادة المحاولة</button></div>`;
+    } else {
+      list.innerHTML = q ? '<div class="empty">ما لكيت محادثة تطابق بحثك.</div>' : '<div class="empty">ماكو محادثات بعد. ابدأ محادثة جديدة.</div>';
+    }
     return;
   }
   const renderRows = items => items.map(c => `<div class="drawer-chat-row"><button class="drawer-chat ${S.chatId === c.id ? 'active' : ''}" data-act="openChat" data-id="${c.id}">${IC.chat}<span>${esc(c.title)}</span></button><button class="drawer-tool pin-tool ${c.pinned ? 'pinned' : ''}" data-act="chatPin" data-id="${c.id}" data-pinned="${c.pinned ? '1' : '0'}" aria-label="${c.pinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة'}" aria-pressed="${c.pinned ? 'true' : 'false'}" title="${c.pinned ? 'إلغاء التثبيت' : 'تثبيت'}">${IC.star}</button><button class="drawer-tool" data-act="chatRename" data-id="${c.id}" aria-label="إعادة تسمية المحادثة" title="إعادة تسمية">${IC.note}</button><button class="drawer-tool" data-act="chatDelete" data-id="${c.id}" aria-label="حذف المحادثة" title="حذف">${IC.close}</button></div>`).join('');
@@ -1164,10 +1172,18 @@ async function refreshChats(query = S.f.chat_search || '') {
   const seq = ++chatSearchSeq;
   try {
     const data = await api('/api/chats', { q: String(query || '').slice(0, 120) });
-    if (seq !== chatSearchSeq) return;
-    S.chats = data.chats || [];
+    if (seq !== chatSearchSeq) return false;
+    if (!data || !Array.isArray(data.chats)) throw new Error('وصلت استجابة غير صحيحة من خادم المحادثات.');
+    S.chats = data.chats;
+    S.chatListError = '';
     if (S.drawerOpen) drawDrawerList();
-  } catch (_) {}
+    return true;
+  } catch (e) {
+    if (seq !== chatSearchSeq) return false;
+    S.chatListError = 'تعذّر تحميل المحادثات: ' + (e.message || 'خطأ غير معروف');
+    if (S.drawerOpen) drawDrawerList();
+    return false;
+  }
 }
 async function toggleChatPin(id, pinned) {
   try {
@@ -1218,7 +1234,7 @@ const ACT = {
   chatDelete: async d => { if (!(await ask('تحذف هذه المحادثة؟'))) return; await api('/api/chat_delete', { chat_id: +d.id }); S.chats = S.chats.filter(c => c.id !== +d.id); if (S.chatId === +d.id) newChat(); else if (S.drawerOpen) drawDrawerList(); },
   youtube: () => { closeDrawer(); S.view = 'yt'; S.stack = []; render(); },
   chatSubj: d => { S.chatSubject = d.k; document.querySelectorAll('[data-act=chatSubj]').forEach(b => b.classList.toggle('on', b.dataset.k === d.k)); },
-  send: () => sendChat(), quick: d => { const i = $('#inp'); if (i && !chatBusy) { i.value = d.q; sendChat(); } }, camera: () => $('#cam').click(), rmPend: () => { S.pend = null; updatePend(); }, link: d => openLink(d.u),
+  retryChatList: () => refreshChats(), send: () => sendChat(), quick: d => { const i = $('#inp'); if (i && !chatBusy) { i.value = d.q; sendChat(); } }, camera: () => $('#cam').click(), rmPend: () => { S.pend = null; updatePend(); }, link: d => openLink(d.u),
   openSubject: d => busy('جاري التحميل…', async () => { S.sub = await api('/api/subject', { subject: d.k }); S.subTab = 'chapters'; S.ytQuery = ''; go('subject'); }),
   subTab: d => { S.subTab = d.t; if (d.t === 'youtube') { S.subjectYt = null; S.f.sub_yt_q = S.ytQuery || ''; } render(); },
   resume: () => { const r = S.resume; if (r && r.subject) ACT.openSubject({ k: r.subject }); else { toast('اختر مادة وابدأ، وبعدها أرجّعك لها'); tab('subjects'); } },
