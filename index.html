@@ -825,7 +825,7 @@ function vChat() {
     <div class="composer"><input type="file" id="cam" accept="image/*" hidden><button class="ibtn" data-act="camera" aria-label="إرفاق صورة">${IC.camera}</button>
     <textarea id="inp" rows="1" placeholder="اسأل عن أي شيء… درس، ملزمة، مسألة أو موضوع عام" aria-label="سؤالك"></textarea><button class="ibtn send" data-act="send" aria-label="إرسال">${IC.send}</button></div></div>`;
 }
-function chatBubble(m, isLastUser, isLastAssistant) {
+function chatBubble(m, isLastUser, isLastAssistant, lastUserId) {
   const id = Number.isSafeInteger(Number(m.id)) ? Number(m.id) : 0;
   const actions = [];
   if (m.role === 'user') {
@@ -835,7 +835,7 @@ function chatBubble(m, isLastUser, isLastAssistant) {
     return `<div class="msg u">${esc(m.content || '').replace(/\n/g, '<br>')}${actions.length ? `<div class="msg-actions">${actions.join('')}</div>` : ''}</div>`;
   }
   if (id) actions.push(`<button class="msg-act" data-act="copyChatMessage" data-id="${id}">نسخ</button>`);
-  if (isLastAssistant && id) actions.push(`<button class="msg-act" data-act="regenerateChatAnswer" data-id="${id}">إعادة توليد الإجابة</button>`);
+  if (isLastAssistant && id) actions.push(`<button class="msg-act" data-act="regenerateChatAnswer" data-id="${lastUserId}">إعادة توليد الإجابة</button>`);
   return `<div class="msg a">${renderMD(m.content || '')}${actions.length ? `<div class="msg-actions">${actions.join('')}</div>` : ''}</div>`;
 }
 function drawChatMessages() {
@@ -843,7 +843,7 @@ function drawChatMessages() {
   const lastUser = [...S.history].reverse().find(m => m.role === 'user');
   const lastAssistant = [...S.history].reverse().find(m => m.role === 'assistant');
   box.innerHTML = S.history.length
-    ? S.history.map(m => chatBubble(m, m === lastUser, m === lastAssistant)).join('')
+    ? S.history.map(m => chatBubble(m, m === lastUser, m === lastAssistant, Number(lastUser && lastUser.id || 0))).join('')
     : `<div class="chat-empty"><div class="chat-welcome"><div class="welcome-mark">${IC.chat}</div><h2>شلون أگدر أساعدك؟</h2><p>اسأل عن الدراسة أو أي موضوع ثاني. الأستاذ يجمع لك الإجابة من المصادر المتاحة.</p></div></div>`;
   box.scrollTop = box.scrollHeight;
 }
