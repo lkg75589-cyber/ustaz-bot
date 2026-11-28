@@ -1038,6 +1038,9 @@ function openDrawer(focusSearch = false) {
     <div class="drawer-bottom"><button class="drawer-action" data-act="youtube">${IC.yt} مدرّسو ومحاضرات يوتيوب</button></div>
   </aside>`;
   document.body.appendChild(wrap); drawDrawerList();
+  // Refresh after opening: a conversation may have been created while the drawer was closed.
+  // sendChat refreshes only the in-memory list; this fetch guarantees the drawer is current.
+  refreshChats();
   if (focusSearch) setTimeout(() => $('#chat-search')?.focus(), 80);
 }
 function closeDrawer() { const el = $('#chat-drawer'); if (el) el.remove(); S.drawerOpen = false; }
