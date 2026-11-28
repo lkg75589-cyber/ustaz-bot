@@ -373,6 +373,13 @@ button:active{filter:brightness(1.08)}
 .drawer-chat.active,.drawer-chat:active{background:var(--soft);color:var(--pri2)}
 .drawer-bottom{border-top:1px solid var(--line);padding-top:10px}
 @media(min-width:760px){.chat{height:calc(100dvh - var(--top) - 56px)}}
+
+.yt-channel-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.yt-channel-result{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:15px;background:var(--card)}
+.yt-channel-result img{width:46px;height:46px;border-radius:50%;object-fit:cover;background:var(--card2);flex:none}
+.yt-channel-result .grow{min-width:0;display:flex;flex-direction:column;gap:2px}
+.yt-channel-result b{font-size:13px;overflow-wrap:anywhere}
+.yt-channel-result small{font-size:11px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 </style>
 </head>
 <body>
@@ -1481,7 +1488,7 @@ async function mountYt(force = false) {
   const b = S.view === 'yt' && $('#ytbody');
   if (b) b.innerHTML = '<div class="yt-empty"><div class="spin" style="margin:0 auto 10px"></div>نبحث عن المدرّسين والمحاضرات المناسبة…</div>';
   try {
-    const data = await api('/api/yt_home', { mode: S.yt.mode, q, subject });
+    const data = await api('/api/yt_home', { mode: S.yt.mode, q, subject, channel_q: q });
     if (seq !== S.yt.seq || S.view !== 'yt') return;
     S.yt.data = data; S.yt.key = key; S.yt.at = Date.now();
   } catch (e) {
@@ -1718,6 +1725,8 @@ function ytFill() {
   const reg = (d.teachers || []).filter(t => (!subj || t.subject === subj) && (!q || ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q)));
   const subscribed = (d.teachers || []).filter(t => t.followed);
   const external = (d.teacher_suggest || []).filter(t => !reg.some(r => r.cid && r.cid === t.cid)).slice(0, 6);
+  const foundChannels = (d.channel_suggest || []).filter(c => c.cid && !reg.some(t => t.cid === c.cid)).slice(0, 8);
+  const channelHtml = foundChannels.length ? `<section class="yt-section"><div class="yt-section-head"><b>قنوات ومدرّسون من نتائج يوتيوب</b><small>${foundChannels.length} قناة</small></div><div class="yt-channel-list">${foundChannels.map(c => `<article class="yt-channel-result"><img loading="lazy" src="${esc(c.thumb || '')}" alt=""><div class="grow"><b>${esc(c.title)}</b><small>${esc(c.description || 'قناة يوتيوب مقترحة')}</small></div><button class="chip" data-act="ychan" data-cid="${esc(c.cid)}" data-t="${esc(c.title)}">عرض القناة</button></article>`).join('')}</div></section>` : '';
   const teacherCard = t => `<article class="yt-teacher">
     ${t.cid ? `<button data-act="ychan" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}" aria-label="عرض قناة ${esc(t.name)}">${avatar(t)}</button>` : avatar(t)}
     <div class="yt-t-info"><b>${escTeacher(t)}</b><small>${t.subject ? esc(subjOf(t.subject).name) : 'قناة تعليمية على يوتيوب'}${t.followers ? ' · ' + t.followers + ' متابع' : ''}</small></div>
@@ -1740,7 +1749,7 @@ function ytFill() {
   const noVideo = !recent && !videos
     ? `<div class="yt-empty">${S.yt.mode === 'mine' ? 'ماكو محاضرات من قنواتك المفضّلة بعد. تابع مدرساً حتى تظهر محاضراته هنا.' : 'ما لقينا فيديوهات مطابقة. جرّب كلمات أبسط أو مادة ثانية.'}</div>` : '';
   const apiNote = !d.api ? `<div class="yt-empty" style="margin-top:12px">القنوات المضافة من الإدارة تبقى متاحة. لاكتشاف مدرسين جدد تلقائياً، يحتاج المشرف إضافة مفتاح YouTube Data API باسم <b>YOUTUBE_API_KEY</b>.</div>` : '';
-  b.innerHTML = (S.yt.mode === 'all' ? featured + registered : following + registered) + noTeacher + recent + videos + noVideo + apiNote;
+  b.innerHTML = (S.yt.mode === 'all' ? featured + registered : following + registered) + channelHtml + noTeacher + recent + videos + noVideo + apiNote;
 }
 function playVideoOld(id) {
   const yd = S.yt.data || {}, v = (yd.feed || []).concat(yd.suggest || []).find(x => x.id === id); if (!v) return;
