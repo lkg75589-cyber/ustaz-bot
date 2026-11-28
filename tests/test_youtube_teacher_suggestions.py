@@ -39,7 +39,7 @@ def load_teacher_suggest(api_key="test-key", response=None):
         "YT_KEY": api_key,
         "YT_TEACHER_TTL": 21600,
         "_YT_TEACHER_SUG": {},
-        "_CID": re.compile(r"^UC[\\w-]{22}$"),
+        "_CID": re.compile(r"^UC[\w-]{22}$"),
         "ar_norm": lambda value: str(value).lower(),
         "subj_name": lambda subject: {"math": "الرياضيات"}.get(subject, "السادس"),
         "time": time,
