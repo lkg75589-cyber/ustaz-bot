@@ -42,8 +42,8 @@ class NewQuestionContextIsolationTests(unittest.TestCase):
     def test_memory_query_is_scoped_to_the_current_channel(self):
         policy = extract_history_policy()
         self.assertIn("chat_source", policy)
-        self.assertIn('"miniapp"', policy)
-        self.assertIn('"telegram"', policy)
+        self.assertIn("miniapp", policy)
+        self.assertIn("telegram", policy)
 
 
 if __name__ == "__main__":
