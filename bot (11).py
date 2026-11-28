@@ -6499,9 +6499,9 @@ def api_chat_list(uid, user, body):
             "EXISTS(SELECT 1 FROM chat_pins p WHERE p.user_id=messages.user_id "
             "AND p.chat_id=messages.chat_id) pinned "
             "FROM messages WHERE user_id=? AND source='miniapp' "
-            "AND (?='' OR content LIKE ? ESCAPE '\\\\' OR EXISTS("
+            "AND (?='' OR content LIKE ? ESCAPE '\\' OR EXISTS("
             "SELECT 1 FROM chat_titles t WHERE t.user_id=messages.user_id "
-            "AND t.chat_id=messages.chat_id AND t.title LIKE ? ESCAPE '\\\\')) "
+            "AND t.chat_id=messages.chat_id AND t.title LIKE ? ESCAPE '\\')) "
             "GROUP BY chat_id ORDER BY pinned DESC,last_id DESC LIMIT 80",
             (int(uid), query, pattern, pattern),
         ).fetchall()
