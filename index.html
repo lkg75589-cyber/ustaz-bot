@@ -1385,15 +1385,17 @@ function vYt() {
 }
 function ytNorm(v) {
   return String(v || '').toLocaleLowerCase('ar').normalize('NFD')
-    .replace(/[\\u064B-\\u065F\\u0670]/g, '').replace(/[أإآ]/g, 'ا')
+    .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
 }
 function ytHintsFill(value = '') {
   const box = $('#ytHints'); if (!box) return;
   const q = ytNorm(value), teachers = (S.yt.data || {}).teachers || [];
   const matches = q ? teachers.filter(t => ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q)).slice(0, 4) : [];
+  const channels = q ? (((S.yt.data || {}).teacher_suggest || []).filter(t => ytNorm(t.name).includes(q)).slice(0, 3)) : [];
   const quick = q ? [] : ['شرح الفصل الأول', 'حل أسئلة وزارية', 'مراجعة مركّزة', 'محاضرات تأسيسية'];
   box.innerHTML = matches.map(t => `<button data-act="ytPickTeacher" data-id="${t.id}">${IC.video} ${esc(t.name)}</button>`).join('')
+    + channels.map(t => `<button data-act="ychan" data-cid="${esc(t.cid)}" data-t="${esc(t.name)}">${IC.video} ${esc(t.name)}</button>`).join('')
     + quick.map(x => `<button data-act="ytPickQuery" data-q="${esc(x)}">${esc(x)}</button>`).join('');
 }
 async function mountYt(force = false) {
@@ -1643,7 +1645,7 @@ function ytFill() {
   const avatar = t => t.thumb
     ? `<span class="yt-t-avatar"><img loading="lazy" src="${esc(t.thumb)}" alt=""></span>`
     : `<span class="yt-t-avatar">${esc(nm1(t.name || t.title || 'مدرس'))}</span>`;
-  const reg = (d.teachers || []).filter(t => !q || ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q));
+  const reg = (d.teachers || []).filter(t => (!subj || t.subject === subj) && (!q || ytNorm(t.name + ' ' + (subjOf(t.subject).name || '')).includes(q)));
   const subscribed = (d.teachers || []).filter(t => t.followed);
   const external = (d.teacher_suggest || []).filter(t => !reg.some(r => r.cid && r.cid === t.cid)).slice(0, 6);
   const teacherCard = t => `<article class="yt-teacher">
