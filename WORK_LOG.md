@@ -52,7 +52,7 @@ This file records development work performed on the repository. Each entry disti
 - **Frontend changes:** Removed the home-screen "اختبر نفسك" action, chapter-level and custom-quiz entry points, quiz-performance panel, and quiz/challenge views from the active renderer. Unknown legacy view states now safely fall back to the home screen.
 - **API changes:** Removed student quiz, review, quiz-result, daily-challenge, and challenge-result endpoints from the Mini App POST route table. Existing quiz code and database records are preserved; no student history or question-bank rows were deleted.
 - **Not removed:** Exam-date calendar/reminders, study plans, flashcards, focus sessions, books, materials, and ordinary AI chat. These are separate study tools, not interactive quizzes.
-- **CI repair:** The checked-in CI workflow expected a `tests/` folder that was missing on `main`. Added isolated unit tests for Telegram Mini App HMAC validation; the tests load only the pure validator AST node and do not import/start the Telegram bot or require secrets.
-- **Files changed:** `index.html`, `bot (11).py`, `README.md`, `.github/workflows/ci.yml`, `tests/test_auth.py`.
+- **CI repair:** The CI workflow already had other test suites, but the dedicated `tests/test_auth.py` suite was missing. Added isolated authentication unit tests for Telegram Mini App HMAC validation; the tests load only the pure validator AST node and do not import/start the Telegram bot or require secrets.
+- **Files changed:** `index.html`, `bot (11).py`, `README.md`, `tests/test_auth.py`, `WORK_LOG.md`.
 - **Validation status:** Source fragments were checked before replacement. CI must complete successfully before merge. Device-level runtime validation remains pending.
 - **Deployment status:** Work is on branch `feature/pause-student-quizzes`; not yet merged or deployed.
