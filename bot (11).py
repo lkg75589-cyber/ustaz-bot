@@ -6577,8 +6577,9 @@ def api_chat_history(uid, user, body):
         return err("معرّف المحادثة غير صالح.")
     with db() as con:
         rows = con.execute(
+            "SELECT id,role,content,created_at FROM ("
             "SELECT id,role,content,created_at FROM messages WHERE user_id=? AND chat_id=? "
-            "AND source='miniapp' ORDER BY id ASC LIMIT 120",
+            "AND source='miniapp' ORDER BY id DESC LIMIT 120) ORDER BY id ASC",
             (int(uid), chat_id),
         ).fetchall()
     return {"chat_id": chat_id, "messages": [dict(r) for r in rows]}
