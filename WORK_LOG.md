@@ -81,8 +81,8 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Kept the existing relevance ranking and added `c.rowid DESC` as an explicit deterministic tie-breaker when two fallback chunks match the same number of query terms.
 - **Tests:** Added isolated SQLite tests for relevance order, stable rowid tie-breaking, and ensuring query text is not interpolated into SQL.
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
-- **Validation status:** Awaiting CI.
-- **Deployment status:** Work is on branch `fix/deterministic-search-tiebreak`; not merged or deployed.
+- **Validation status:** GitHub Actions CI run #80 passed all steps, including Python tests, JavaScript checks, PWA inline script validation, and JSON assets.
+- **Deployment status:** PR #15 merged into `main` as commit `39d9b59696d772fec8c63bc572d047691c18f813`.
 
 ## 2026-11-28 — Improve Iraqi-dialect subject and question routing
 
@@ -90,8 +90,8 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Added these narrowly scoped aliases to subject detection and question-type patterns for problem, definition, example, explanation, and comparison questions. Existing standard Arabic patterns remain intact; no model/provider call is added.
 - **Tests:** Added isolated tests loading only pure helper functions from the bot source, covering Iraqi phrases and standard Arabic regression cases.
 - **Files changed:** `bot (11).py`, `tests/test_iraqi_dialect.py`, `WORK_LOG.md`.
-- **Validation status:** First CI run caught one mismatch in the test for `شنو معنى`: Arabic normalization converts `ى` to `ي`, so the pattern was corrected to match the normalized form (`شنو معني`). All other new Iraqi-dialect tests passed in that run; CI is rerunning on the corrected head.
-- **Deployment status:** On branch `feat/iraqi-dialect-question-routing`; not merged or deployed.
+- **Validation status:** GitHub Actions CI run #76 passed all steps, including the Iraqi dialect routing tests.
+- **Deployment status:** PR #13 merged into `main` as commit `507c3b713159e4701ff4eb460614ae74138c9c98`.
 
 ## 2026-11-28 — Isolate unrelated new questions from previous topic context
 
@@ -100,8 +100,8 @@ This file records development work performed on the repository. Each entry disti
 - **Change:** Only explicit `follow` messages now receive prior conversation turns (up to `MAX_HISTORY`). Independent study questions receive an empty conversational history; their answer is grounded in the current question and retrieved textbook excerpts. Existing chat handling remains separate.
 - **Tests:** Added source-level regression tests to ensure only follow-ups load teacher conversation history, while generic/nocache behavior remains unchanged.
 - **Files changed:** `bot (11).py`, `tests/test_context_isolation.py`, `WORK_LOG.md`.
-- **Validation status:** First CI run caught prefix-order ambiguity (`كمل شرحك` matched `كمل` first). Updated the pattern to try longer phrases before their prefixes; CI rerun pending.
-- **Deployment status:** Branch `fix/isolate-new-study-questions`; not merged or deployed.
+- **Validation status:** The first CI run caught a malformed escaped newline that commented out the history assignment; fixed it as a separate commit. GitHub Actions CI run #89 then passed all steps.
+- **Deployment status:** PR #18 merged into `main` as commit `614bd7b05edcba327169782e9e2bb8615a02ee58`.
 
 ## 2026-11-28 — Improve Iraqi Arabic follow-up understanding (rebased)
 
@@ -109,5 +109,5 @@ This file records development work performed on the repository. Each entry disti
 - **Guard:** Only short utterances made entirely of approved follow-up phrases/fillers route to previous context. Longer academic questions and greetings remain separate.
 - **Tests:** Added isolated classifier tests covering common Iraqi follow-ups, new study questions, greetings, and comparisons.
 - **Files changed:** `bot (11).py`, `tests/test_followup_intent.py`, `WORK_LOG.md`.
-- **Validation status:** CI pending.
-- **Deployment status:** Branch `feat/iraqi-followups-current-main`; not merged or deployed.
+- **Validation status:** The first CI run caught prefix-order ambiguity (`كمل شرحك` matched `كمل` first). Updated the pattern to try longer phrases before prefixes. GitHub Actions CI run #93 passed all steps.
+- **Deployment status:** PR #19 merged into `main` as commit `612525bb170ef90a08981e1b022e3299d3c6830b`.
