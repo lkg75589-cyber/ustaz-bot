@@ -19,7 +19,7 @@ def load_teacher_suggest(api_key="test-key", response=None):
         if isinstance(node, ast.FunctionDef) and node.name == "yt_teacher_suggest"
     )
     request = Mock()
-    request.get.return_value = response or {
+    response_data = response or {
         "items": [
             {
                 "id": {"channelId": "UC" + "A" * 22},
@@ -35,6 +35,9 @@ def load_teacher_suggest(api_key="test-key", response=None):
             },
         ]
     }
+    http_response = Mock()
+    http_response.json.return_value = response_data
+    request.get.return_value = http_response
     namespace = {
         "YT_KEY": api_key,
         "YT_TEACHER_TTL": 21600,
