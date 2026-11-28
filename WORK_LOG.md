@@ -151,3 +151,14 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI; no live Android/device test performed.
 - **Deployment status:** Not deployed.
+
+
+## 2026-11-28 — Pin important conversations
+
+- **User-facing change:** Added a star control to each conversation row. Pinned conversations appear in their own "مثبتة" group at the top of the drawer, above the existing today/last-7-days/older groups. The control toggles pin/unpin and refreshes the drawer.
+- **Backend change:** Added an owner-scoped `chat_pins` metadata table and `/api/chat_pin` endpoint. The endpoint verifies the conversation belongs to the authenticated user before writing or removing a pin. The chat-list API returns a `pinned` flag and sorts pinned chats first; deleting a conversation removes its pin metadata.
+- **Compatibility:** Pin state is separate from messages and custom titles. Existing chats remain unpinned until explicitly pinned; the existing date grouping and search behavior remain intact for unpinned chats.
+- **Tests:** Added isolated endpoint tests for pin, unpin, invalid IDs, and attempts to pin another user's conversation.
+- **Files changed:** `bot (11).py`, `index.html`, `tests/test_chat_pin.py`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI; no live Android/device or production database test performed.
+- **Deployment status:** Not deployed.
