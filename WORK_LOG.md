@@ -121,3 +121,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI for this branch. No live Android/device test has been performed.
 - **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
+
+
+## 2026-11-28 — Organize chat history by recency
+
+- **Chat-history UX:** Grouped saved conversations into "اليوم", "آخر 7 أيام", and "سابقاً" using the existing `updated_at` field returned by the chat-list API.
+- **Search UX:** Kept live title filtering and added a distinct no-results message when a search has no matches; the empty-history message remains for accounts with no conversations.
+- **Safety/compatibility:** No database schema, API contract, message content, or conversation retention behavior changed. Invalid/missing timestamps fall into the older group.
+- **Files changed:** `index.html`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI; no live device test performed.
+- **Deployment status:** Not deployed; awaiting CI and review.
