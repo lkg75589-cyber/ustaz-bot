@@ -1057,7 +1057,7 @@ function chatDateGroup(value) {
 function drawDrawerList() {
   const list = $('#drawer-list'); if (!list) return;
   const q = String(S.f.chat_search || '').trim().toLocaleLowerCase();
-  const chats = (S.chats || []).filter(c => !q || String(c.title || '').toLocaleLowerCase().includes(q));
+  const chats = S.chats || [];
   if (!chats.length) {
     list.innerHTML = q ? '<div class="empty">ما لكيت محادثة تطابق بحثك.</div>' : '<div class="empty">ماكو محادثات بعد. ابدأ محادثة جديدة.</div>';
     return;
@@ -1077,8 +1077,19 @@ function drawDrawerList() {
     return `<section class="drawer-group"><div class="drawer-label">${label}</div>${renderRows(items)}</section>`;
   }).join('');
 }
-async function refreshChats() {
-  try { S.chats = (await api('/api/chats', {})).chats || []; if (S.drawerOpen) drawDrawerList(); } catch (_) {}
+let chatSearchTimer = null, chatSearchSeq = 0;
+function scheduleChatSearch() {
+  clearTimeout(chatSearchTimer);
+  chatSearchTimer = setTimeout(() => refreshChats(S.f.chat_search || ''), 260);
+}
+async function refreshChats(query = S.f.chat_search || '') {
+  const seq = ++chatSearchSeq;
+  try {
+    const data = await api('/api/chats', { q: String(query || '').slice(0, 120) });
+    if (seq !== chatSearchSeq) return;
+    S.chats = data.chats || [];
+    if (S.drawerOpen) drawDrawerList();
+  } catch (_) {}
 }
 async function toggleChatPin(id, pinned) {
   try {
@@ -1172,7 +1183,7 @@ function onField(e) {
   const t = e.target, k = t.dataset && t.dataset.f; if (!k) return;
   S.f[k] = t.type === 'checkbox' ? t.checked : t.value;
   if (k === 'up_subj') S.f.up_append = '';
-  if (k === 'chat_search') drawDrawerList();
+  if (k === 'chat_search') scheduleChatSearch();
   if (t.dataset.re && e.type === 'change') render();
 }
 document.addEventListener('input', onField); document.addEventListener('change', onField);
