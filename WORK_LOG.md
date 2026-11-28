@@ -117,7 +117,7 @@ This file records development work performed on the repository. Each entry disti
 
 - **User-requested direction:** Replace the subject-first app experience with one general conversation space, with a chat-history drawer similar to ChatGPT. Keep unrelated questions independent; only explicit follow-ups should continue the prior topic.
 - **UI changes:** Replaced the bottom-navigation "المواد" tab with a direct "محادثة" tab that starts a fresh conversation. The home screen now foregrounds "محادثاتك" with actions to start a new chat or open the chat drawer, instead of the subject carousel and resume-by-subject card.
-- **Legacy entry points:** Hidden quiz/challenge tiles from the generic tile renderer. Existing subject pages, backend APIs, and stored learning data are preserved for now; this UI batch does not delete legacy code or data.
+- **Legacy entry points:** Existing subject pages, quiz APIs, and stored learning data are preserved for now; this UI batch removes the subject-first navigation, not the underlying legacy code or data.
 - **Files changed:** `index.html`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI for this branch. No live Android/device test has been performed.
 - **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
