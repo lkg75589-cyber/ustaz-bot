@@ -92,3 +92,13 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_iraqi_dialect.py`, `WORK_LOG.md`.
 - **Validation status:** First CI run caught one mismatch in the test for `شنو معنى`: Arabic normalization converts `ى` to `ي`, so the pattern was corrected to match the normalized form (`شنو معني`). All other new Iraqi-dialect tests passed in that run; CI is rerunning on the corrected head.
 - **Deployment status:** On branch `feat/iraqi-dialect-question-routing`; not merged or deployed.
+
+## 2026-11-28 — Isolate unrelated new questions from previous topic context
+
+- **User clarification:** A new question unrelated to the previous one must not be connected to the previous topic.
+- **Finding:** `_ask_one` passed the last four chat turns to every ordinary study question, even when the intent classifier correctly marked it as a new `study` question. This could encourage the model to carry an unrelated previous topic into the new answer.
+- **Change:** Only explicit `follow` messages now receive prior conversation turns (up to `MAX_HISTORY`). Independent study questions receive an empty conversational history; their answer is grounded in the current question and retrieved textbook excerpts. Existing chat handling remains separate.
+- **Tests:** Added source-level regression tests to ensure only follow-ups load teacher conversation history, while generic/nocache behavior remains unchanged.
+- **Files changed:** `bot (11).py`, `tests/test_context_isolation.py`, `WORK_LOG.md`.
+- **Validation status:** CI pending.
+- **Deployment status:** Branch `fix/isolate-new-study-questions`; not merged or deployed.
