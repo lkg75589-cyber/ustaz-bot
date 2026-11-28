@@ -83,3 +83,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_search_fallback.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting CI.
 - **Deployment status:** Work is on branch `fix/deterministic-search-tiebreak`; not merged or deployed.
+
+## 2026-11-28 — Improve Iraqi-dialect subject and question routing
+
+- **Finding:** The lightweight question router already understood several Iraqi forms (for example `شنو`, `شلون`, and `ليش`), but missed common student wording such as `كيميا`, `فيزيا`, `شكد يساوي`, `احسبلي`, `شنو معنى`, `انطيني مثال`, and `شلون يصير`.
+- **Change:** Added these narrowly scoped aliases to subject detection and question-type patterns for problem, definition, example, explanation, and comparison questions. Existing standard Arabic patterns remain intact; no model/provider call is added.
+- **Tests:** Added isolated tests loading only pure helper functions from the bot source, covering Iraqi phrases and standard Arabic regression cases.
+- **Files changed:** `bot (11).py`, `tests/test_iraqi_dialect.py`, `WORK_LOG.md`.
+- **Validation status:** Pending CI.
+- **Deployment status:** On branch `feat/iraqi-dialect-question-routing`; not merged or deployed.
