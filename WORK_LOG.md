@@ -102,3 +102,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `bot (11).py`, `tests/test_context_isolation.py`, `WORK_LOG.md`.
 - **Validation status:** CI pending.
 - **Deployment status:** Branch `fix/isolate-new-study-questions`; not merged or deployed.
+
+## 2026-11-28 — Improve Iraqi Arabic follow-up understanding (rebased)
+
+- **Change:** Reapplied the expanded Iraqi short-follow-up vocabulary on top of current `main`, including fillers for "النقطة", "الجزئية", "الخطوة", "مثال ثاني", and "مثال ابسط".
+- **Guard:** Only short utterances made entirely of approved follow-up phrases/fillers route to previous context. Longer academic questions and greetings remain separate.
+- **Tests:** Added isolated classifier tests covering common Iraqi follow-ups, new study questions, greetings, and comparisons.
+- **Files changed:** `bot (11).py`, `tests/test_followup_intent.py`, `WORK_LOG.md`.
+- **Validation status:** CI pending.
+- **Deployment status:** Branch `feat/iraqi-followups-current-main`; not merged or deployed.
