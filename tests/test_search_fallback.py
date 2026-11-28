@@ -40,7 +40,7 @@ def load_search_chunks(connection):
         "HAS_FTS": False,
         "HIDDEN_KINDS": set(),
         "_CM": {"ok": False},
-        "SUBJECTS": {},
+        "SUBJECTS": {"biology": {}},
     }
     exec(compile(module, str(SOURCE), "exec"), namespace)
     return namespace["search_chunks"]
