@@ -445,6 +445,8 @@ button:active{filter:brightness(1.08)}
 .drawer-chat{display:flex;align-items:center;gap:8px;flex:1;min-width:0;width:auto;padding:10px;border-radius:11px;text-align:start;font-size:13px}
 .drawer-chat-row{display:flex;align-items:center;gap:3px}
 .drawer-tool{display:grid;place-items:center;flex:0 0 36px;width:36px;min-height:36px;border-radius:10px;background:var(--card2);border:1px solid var(--line);color:var(--muted)}
+.drawer-tool.pinned{color:var(--pri2);background:var(--soft)}
+.drawer-tool.pinned svg path{fill:currentColor}
 .drawer-chat span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drawer-chat.active,.drawer-chat:active{background:var(--soft);color:var(--pri2)}
 .drawer-bottom{border-top:1px solid var(--line);padding-top:10px}
@@ -1060,19 +1062,30 @@ function drawDrawerList() {
     list.innerHTML = q ? '<div class="empty">ما لكيت محادثة تطابق بحثك.</div>' : '<div class="empty">ماكو محادثات بعد. ابدأ محادثة جديدة.</div>';
     return;
   }
+  const renderRows = items => items.map(c => `<div class="drawer-chat-row"><button class="drawer-chat ${S.chatId === c.id ? 'active' : ''}" data-act="openChat" data-id="${c.id}">${IC.chat}<span>${esc(c.title)}</span></button><button class="drawer-tool pin-tool ${c.pinned ? 'pinned' : ''}" data-act="chatPin" data-id="${c.id}" data-pinned="${c.pinned ? '1' : '0'}" aria-label="${c.pinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة'}" aria-pressed="${c.pinned ? 'true' : 'false'}" title="${c.pinned ? 'إلغاء التثبيت' : 'تثبيت'}">${IC.star}</button><button class="drawer-tool" data-act="chatRename" data-id="${c.id}" aria-label="إعادة تسمية المحادثة" title="إعادة تسمية">${IC.note}</button><button class="drawer-tool" data-act="chatDelete" data-id="${c.id}" aria-label="حذف المحادثة" title="حذف">${IC.close}</button></div>`).join('');
+  const pinned = chats.filter(c => c.pinned);
+  const recent = chats.filter(c => !c.pinned);
   const groups = [
     ['today', 'اليوم'],
     ['week', 'آخر 7 أيام'],
     ['older', 'سابقاً']
   ];
-  list.innerHTML = groups.map(([key, label]) => {
-    const items = chats.filter(c => chatDateGroup(c.updated_at) === key);
+  const pinnedSection = pinned.length ? `<section class="drawer-group"><div class="drawer-label">مثبّتة</div>${renderRows(pinned)}</section>` : '';
+  list.innerHTML = pinnedSection + groups.map(([key, label]) => {
+    const items = recent.filter(c => chatDateGroup(c.updated_at) === key);
     if (!items.length) return '';
-    return `<section class="drawer-group"><div class="drawer-label">${label}</div>${items.map(c => `<div class="drawer-chat-row"><button class="drawer-chat ${S.chatId === c.id ? 'active' : ''}" data-act="openChat" data-id="${c.id}">${IC.chat}<span>${esc(c.title)}</span></button><button class="drawer-tool" data-act="chatRename" data-id="${c.id}" aria-label="إعادة تسمية المحادثة" title="إعادة تسمية">${IC.note}</button><button class="drawer-tool" data-act="chatDelete" data-id="${c.id}" aria-label="حذف المحادثة" title="حذف">${IC.close}</button></div>`).join('')}</section>`;
+    return `<section class="drawer-group"><div class="drawer-label">${label}</div>${renderRows(items)}</section>`;
   }).join('');
 }
 async function refreshChats() {
   try { S.chats = (await api('/api/chats')).chats || []; if (S.drawerOpen) drawDrawerList(); } catch (_) {}
+}
+async function toggleChatPin(id, pinned) {
+  try {
+    await api('/api/chat_pin', { chat_id: id, pinned: !pinned });
+    await refreshChats();
+    toast(pinned ? 'تم إلغاء تثبيت المحادثة' : 'تم تثبيت المحادثة');
+  } catch (e) { toast(e.message); }
 }
 function renameChat(id) {
   const chat = (S.chats || []).find(c => c.id === id);
@@ -1111,7 +1124,7 @@ async function loadConversation(id) {
 }
 const ACT = {
   tab: d => tab(d.v), back: () => stepBack(), chat: () => newChat(), drawer: () => openDrawer(), drawerSearch: () => openDrawer(true), closeDrawer: () => closeDrawer(), newChat: () => newChat(),
-  openChat: d => loadConversation(+d.id), chatRename: d => renameChat(+d.id), closeRename: () => closeSheet(), saveChatRename: d => saveChatRename(+d.id),
+  openChat: d => loadConversation(+d.id), chatPin: d => toggleChatPin(+d.id, d.pinned === '1'), chatRename: d => renameChat(+d.id), closeRename: () => closeSheet(), saveChatRename: d => saveChatRename(+d.id),
   chatDelete: async d => { if (!(await ask('تحذف هذه المحادثة؟'))) return; await api('/api/chat_delete', { chat_id: +d.id }); S.chats = S.chats.filter(c => c.id !== +d.id); if (S.chatId === +d.id) newChat(); else if (S.drawerOpen) drawDrawerList(); },
   youtube: () => { closeDrawer(); S.view = 'yt'; S.stack = []; render(); },
   chatSubj: d => { S.chatSubject = d.k; document.querySelectorAll('[data-act=chatSubj]').forEach(b => b.classList.toggle('on', b.dataset.k === d.k)); },
