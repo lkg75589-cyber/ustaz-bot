@@ -142,3 +142,12 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `bot (11).py`, `tests/test_chat_rename.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
 - **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
+
+
+## 2026-11-28 — Fix newly sent conversations missing from the drawer
+
+- **Bug:** A first message could be successfully saved while the chat drawer was closed. The send handler refreshed the in-memory list, but the drawer was only redrawn when it was already open. Opening the drawer later rendered the stale in-memory list, which could still be empty.
+- **Fix:** Opening the drawer now fetches the latest saved chat list and redraws it through the existing `refreshChats()` path. This covers normal text and image/OCR sends after the server has accepted the request, without changing message persistence or chat IDs.
+- **Files changed:** `index.html`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI; no live Android/device test performed.
+- **Deployment status:** Not deployed.
