@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1628">
 <title>الأستاذ — مدرّسك الذكي</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -26,6 +26,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #view{max-width:560px;margin:0 auto;padding:18px 16px calc(112px + var(--bot))}
 .muted{color:var(--muted)}.small{font-size:12.5px}.center{text-align:center}
 .hero{position:relative;display:flex;align-items:center;gap:8px;overflow:hidden;border-radius:24px;padding:20px 18px;margin:14px 0;background:linear-gradient(135deg,var(--pri) 0%,#17694c 100%);color:#fff;min-height:172px;box-shadow:0 10px 24px rgba(20,120,85,.25)}
+.resume-card{width:100%;display:flex;align-items:center;gap:12px;text-align:start;margin:12px 0;padding:14px 16px;border-radius:18px;background:linear-gradient(135deg,var(--soft),var(--card));border:1px solid var(--pri)}
+.resume-card:active{transform:scale(.985)}
+.resume-ico{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:14px;background:var(--pri);color:#fff}
+.resume-copy{flex:1;min-width:0}.resume-copy b{display:block;font-size:15px}.resume-copy small{display:block;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-subjects-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
+.study-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.study-shortcuts .btn{width:100%;min-height:48px;padding:8px 12px}
 .hero:before{content:"";position:absolute;right:-40px;bottom:-60px;width:230px;height:230px;border-radius:50%;background:rgba(255,255,255,.12)}
 .hero-txt{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .hero-k{font-size:12.5px;font-weight:700;opacity:.85}.hero-t{font-size:23px;font-weight:800;line-height:1.2}.hero-s{font-size:13px;opacity:.95;margin-bottom:8px;display:flex;gap:4px;align-items:center}.hf svg{width:16px;height:16px}
@@ -467,10 +474,15 @@ function tilesHtml(g) {
 function vHome() {
   const s = S.stats, u = S.user, r = S.resume, f = focusActive(), coins = (S.game || {}).stars || 0, st = s.streak || 0, hr = new Date().getHours();
   const gr = hr < 5 ? 'سهران؟ الله يعينك' : hr < 12 ? 'صباح الخير' : hr < 18 ? 'مساء النور' : 'مساء الخير';
+  const resumeSubject = r && r.subject ? (S.subjects.find(x => x.key === r.subject) || { name: r.subject }).name : '';
   return `<div class="top"><div><div class="muted">${gr}</div><div class="h1">${esc(u.name || 'يا بطل')}</div></div>
     <div class="ico-row"><button class="starbadge" data-act="farm" aria-label="مزرعتي">${IC.starf}${coins}</button><button class="ibtn" data-act="search" aria-label="بحث">${IC.search}</button></div></div>
+  ${r && r.subject ? `<button class="resume-card" data-act="resume"><span class="resume-ico">${IC.book}</span><span class="resume-copy"><b>واصل من حيث توقفت</b><small>${esc(resumeSubject)}${r.title ? ' · ' + esc(r.title) : ''}</small></span><span>${IC.chev}</span></button>` : ''}
+  <div class="home-subjects-head"><div class="h2" style="margin:0">مواد الدراسة</div><button class="chip" data-act="tab" data-v="subjects">كل المواد</button></div>
+  <div class="hscroll" style="margin-top:10px">${S.subjects.map(x => `<button class="scard" data-act="openSubject" data-k="${esc(x.key)}"><div class="em" style="background:${SUBJ_COLOR[x.key] || '#27ae7a'}26;color:${SUBJ_COLOR[x.key] || '#27ae7a'}">${sIcon(x.key, 30)}</div>${esc(x.name)}</button>`).join('')}</div>
+  <div class="study-shortcuts"><button class="btn" data-act="chat">${IC.chat} اسأل الأستاذ</button><button class="btn ghost" data-act="customQuiz">${IC.check} اختبر نفسك</button></div>
   <section class="hero"><div class="hero-txt"><div class="hero-k">${f ? 'جلسة جارية الآن' : 'ابدأ يومك'}</div><div class="hero-t">${f ? 'كمّل جلسة التركيز' : 'جلسة تركيز'}</div>
-    <div class="hero-s">${st > 0 ? `<span class="hf">${IC.flame}</span> ${st} يوم متتالي` : 'ادرس واكسب كوينز توسّع بيها مزرعتك'}</div>
+    <div class="hero-s">${st > 0 ? `<span class="hf">${IC.flame}</span> ${st} يوم متتالي` : 'ركّز على هدف صغير وأنجزه اليوم'}</div>
     <button class="btn gold" data-act="focus">${IC.play} ${f ? 'افتح' : 'ابدأ الآن'}</button></div><img class="hero-art" src="${ART.barn}" alt=""></section>
   ${moodCard()}
   ${exCard()}
@@ -479,8 +491,6 @@ function vHome() {
   <div class="h2">عالمك</div>
   ${tileOn("town") ? `<button class="wcard" data-act="town"><img src="${ART.windmill}" alt=""><span class="grow"><b>${esc(tileLab("town"))}</b><small>ازرع، ابنِ، ووسّع أراضيك بالكوينز</small></span><span class="muted">${IC.chev}</span></button>` : ''}
   <div class="qgrid c3">${tilesHtml(3)}</div>
-  <div class="h2">مواد الدراسة</div>
-  <div class="hscroll">${S.subjects.map(x => `<button class="scard" data-act="openSubject" data-k="${esc(x.key)}"><div class="em" style="background:${SUBJ_COLOR[x.key] || '#27ae7a'}26;color:${SUBJ_COLOR[x.key] || '#27ae7a'}">${sIcon(x.key, 30)}</div>${esc(x.name)}</button>`).join('')}</div>
   ${S.insta ? `<div class="card row" style="margin-top:14px"><span class="dot soft">${IC.ig}</span><div class="grow"><div class="h3">تابعنا على انستغرام</div>${S.insta.handle ? `<div class="muted small" dir="ltr" style="text-align:start">@${esc(S.insta.handle)}</div>` : ''}</div><button class="btn" data-act="link" data-u="${esc(S.insta.url)}">متابعة</button></div>` : ''}`;
 }
 const subjOf = k => S.subjects.find(s => s.key === k) || { key: k, name: k };
@@ -489,17 +499,17 @@ function vSubjects() {
     <span class="dot" style="background:${SUBJ_COLOR[x.key] || '#6c4df6'}33;color:${SUBJ_COLOR[x.key] || '#6c4df6'}">${sIcon(x.key, 24)}</span><span class="grow h3">${esc(x.name)}</span><span class="muted">${IC.chev}</span></button>`).join('');
 }
 
-const SUBTABS = [['chapters', 'الفصول'], ['materials', 'الملازم'], ['youtube', 'اليوتيوب']];
+const SUBTABS = [['chapters', 'الفصول'], ['materials', 'الملازم'], ['teachers', 'المدرّسون'], ['youtube', 'اليوتيوب']];
 function vSubject() {
   const d = S.sub; if (!d) return ''; let body = '';
   if (S.subTab === 'chapters') {
     body = `<div class="card"><div class="h3" style="margin-bottom:8px">يلا نبلش دراسة هسه!</div>
       <div class="bar" aria-label="مستواك العام"><i style="width:${d.mastery || 0}%"></i></div><div class="muted small" style="margin:6px 0 12px">${d.mastery == null ? 'اسأل الأستاذ عن أي درس وابدأ' : 'مستواك العام ' + d.mastery + '٪'}</div>
       </div>
-      <div class="h2">الفصول</div>` + d.chapters.map(c => `<div class="card chap"><div class="h3">${esc(c.title)}</div>
+      <div class="row between" style="margin:18px 0 8px"><div class="h2" style="margin:0">الفصول</div><button class="chip" data-act="customQuiz">اختبار مخصّص</button></div>` + d.chapters.map(c => `<div class="card chap"><div class="h3">${esc(c.title)}</div>
         <div class="muted small" style="margin-top:2px">${c.pct == null ? '' : 'مستواك ' + c.pct + '٪'}</div>
         ${c.pct == null ? '' : `<div class="bar" style="margin-top:8px"><i style="width:${c.pct}%"></i></div>`}
-        <div class="acts"><button class="pill" data-act="chapMats" data-id="${c.id}">${IC.doc} الملازم</button><button class="pill" data-act="chapYT" data-t="${esc(c.title)}">${IC.video} اليوتيوب</button></div></div>`).join('');
+        <div class="acts"><button class="pill" data-act="chapQuiz" data-id="${c.id}">${IC.check} اختبر الفصل</button><button class="pill" data-act="chapMats" data-id="${c.id}">${IC.doc} الملازم</button><button class="pill" data-act="chapYT" data-t="${esc(c.title)}">${IC.video} اليوتيوب</button></div></div>`).join('');
   } else if (S.subTab === 'materials') {
     body = (d.filtered ? `<div class="card row"><span class="grow small">يعرض الملازم المرتبطة بالفصل فقط</span><button class="chip" data-act="allMats">عرض الكل</button></div>` : '')
       + `<div class="h2" style="margin-top:4px">الملازم</div>` + (d.materials.length ? `<div class="card">${d.materials.map(m => `<div class="li"><span class="dot soft">${IC.doc}</span><div class="t">${esc(m.title)}${m.summary ? ' <span class="badge">ملخص</span>' : ''}${m.meta || m.desc ? `<div class="muted small">${esc(m.meta || '')}${m.desc ? ' - ' + esc(m.desc) : ''}</div>` : ''}</div>
@@ -655,7 +665,7 @@ function renderCQ() {
     <label class="lb">${q.chs.length ? 'أو اكتب موضوعاً بنفسك' : 'الموضوع'}</label>${fIn('cq_topic', 'مثال: الاتزان الكيميائي')}
     <p class="muted small" style="margin:6px 0 0">إذا ما اخترت شيئاً يكون الاختبار على كل المادة.</p>
     <div class="muted small" style="margin-top:12px">عدد الأسئلة</div><div class="row" style="margin:6px 0 12px;flex-wrap:wrap">${chips('count', [[3, '3'], [5, '5'], [8, '8'], [10, '10']], q.count)}</div>
-    <div class="muted small">النوع</div><div class="row" style="margin:6px 0 12px;flex-wrap:wrap">${chips('type', [['mixed', 'مختلط'], ['mcq', 'اختيار من متعدد'], ['tf', 'صح وخطأ']], q.type)}</div>
+    <div class="card muted small" style="margin-top:10px">نوع الأسئلة: اختيار من متعدد من بنك الأسئلة المعتمد والمراجع.</div>
     <button class="btn block" data-act="startQuiz">${IC.play} ابدأ الاختبار</button>`);
 }
 
@@ -799,7 +809,7 @@ const ACT = {
   clearChat: () => busy('جاري المسح…', async () => { await api('/api/clear', {}); S.history = []; toast('تم مسح ذاكرة المحادثة'); }),
   search: () => openSearch(), focus: () => tab('focus'), contrib: () => openBotContrib(), theme: d => { theme = applyTheme(d.k); store.set('theme', d.k); render(); }, player: d => openPlayer(d.ref), closeSheet: () => closeSheet(),
   askSearch: d => { closeSearch(); hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = 'chat'; S.params = { prefill: d.q }; render(); },
-  openChapter: d => { closeSearch(); ACT.openSubject({ k: d.k }); },
+  openChapter: d => { closeSearch(); busy('جاري فتح الفصل…', async () => { S.sub = await api('/api/subject', { subject: d.k, chapter_id: +d.id }); S.subTab = 'chapters'; S.ytQuery = ''; go('subject'); }); },
   openAdmin: () => busy('جاري التحميل…', async () => { S.adm = await api('/api/admin/overview'); S.admTab = 'books'; go('admin'); }),
   admTab: d => { S.admTab = d.t; if (d.t === 'ctl') { S.ctl = null; } if (d.t === 'stats') { S.bstat = null; S.us = null; } if (d.t === 'btns') { S.bt = null; S.btEdit = null; } if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); },
   setf: d => { S.f[d.k] = d.v; if (d.k === 'up_kind') S.f.up_append = ''; render(); },
@@ -839,22 +849,70 @@ async function showOpinion(d) {
     if ($('#op')) $('#op').innerHTML = `<div class="msg a" style="max-width:100%">${renderMD(r.text)}</div><p class="muted small">رأي مبني على ما يُتداول بالسوشيال ميديا وقد لا يكون كاملاً. جرّب بنفسك وقرّر.</p><button class="btn ghost block" data-act="closeSheet">تمام</button>`;
   } catch (e) { if ($('#op')) $('#op').innerHTML = `<div class="empty">${esc(e.message)}</div><button class="btn ghost block" data-act="closeSheet">إغلاق</button>`; }
 }
+let searchSeq = 0, searchTimer = null;
 function openSearch() {
-  closeSearch(); const el = document.createElement('div'); el.id = 'srch'; el.style.cssText = 'position:fixed;inset:0;background:var(--bg);z-index:45;overflow:auto;padding:calc(14px + var(--top)) 16px 40px';
-  el.innerHTML = `<div class="row" style="max-width:560px;margin:0 auto"><button class="ibtn" id="sx" aria-label="إغلاق">${IC.close}</button><input type="text" id="sq" placeholder="ابحث عن ملزمة، فصل، مدرّس…" aria-label="بحث" autocomplete="off"></div><div id="sr" style="max-width:560px;margin:12px auto 0"></div>`;
-  document.body.appendChild(el); bkAdd(closeSearch); $('#sx').onclick = closeSearch; const inp = $('#sq'); inp.focus(); let t;
-  inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => doSearch(inp.value.trim()), 350); });
+  closeSearch();
+  const el = document.createElement('div');
+  el.id = 'srch';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'البحث في المواد والملازم');
+  el.style.cssText = 'position:fixed;inset:0;background:var(--bg);z-index:45;overflow:auto;padding:calc(14px + var(--top)) 16px 40px';
+  el.innerHTML = `<div class="row" style="max-width:560px;margin:0 auto"><button class="ibtn" id="sx" aria-label="إغلاق البحث">${IC.close}</button><input type="search" id="sq" placeholder="ابحث عن ملزمة، فصل، مدرّس…" aria-label="بحث" autocomplete="off"></div><div id="sr" style="max-width:560px;margin:12px auto 0" aria-live="polite"></div>`;
+  document.body.appendChild(el);
+  bkAdd(closeSearch);
+  $('#sx').onclick = closeSearch;
+  const inp = $('#sq');
+  inp.focus();
+  inp.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = inp.value.trim();
+    const seq = ++searchSeq;
+    const out = $('#sr');
+    if (q.length < 2) { if (out) out.innerHTML = '<div class="empty">اكتب حرفين على الأقل للبحث.</div>'; return; }
+    searchTimer = setTimeout(() => doSearch(q, seq), 280);
+  });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      const seq = ++searchSeq;
+      doSearch(inp.value.trim(), seq);
+    }
+  });
 }
-function closeSearch() { const e = $('#srch'); if (e) e.remove(); if (BK.includes(closeSearch)) bkDel(closeSearch); }
-async function doSearch(q) {
-  const out = $('#sr'); if (!out) return; if (q.length < 2) { out.innerHTML = ''; return; }
-  let r; try { r = await api('/api/library', { q }); } catch (e) { out.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  const sec = (t, items) => items.length ? `<div class="h3" style="margin:14px 0 6px">${t}</div><div class="card">${items.join('')}</div>` : '';
+function closeSearch() {
+  ++searchSeq;
+  clearTimeout(searchTimer);
+  const e = $('#srch');
+  if (e) e.remove();
+  if (BK.includes(closeSearch)) bkDel(closeSearch);
+}
+async function doSearch(q, seq = ++searchSeq) {
+  const out = $('#sr');
+  if (!out || !$('#srch')) return;
+  if (q.length < 2) { out.innerHTML = '<div class="empty">اكتب حرفين على الأقل للبحث.</div>'; return; }
+  out.innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto 10px"></div>جاري البحث في الملازم والفصول والمدرّسين…</div>';
+  let r;
+  try { r = await api('/api/library', { q }); }
+  catch (e) {
+    if (seq !== searchSeq || !$('#sr')) return;
+    out.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    return;
+  }
+  if (seq !== searchSeq || !$('#sr')) return;
+  const materials = Array.isArray(r.materials) ? r.materials : [];
+  const chapters = Array.isArray(r.chapters) ? r.chapters : [];
+  const teachers = Array.isArray(r.teachers) ? r.teachers : [];
+  const books = Array.isArray(r.books) ? r.books : [];
+  const sec = (title, items) => items.length ? `<div class="h3" style="margin:14px 0 6px">${title}</div><div class="card">${items.join('')}</div>` : '';
+  const results = sec('ملازم', materials.map(m => `<div class="li"><span class="dot soft">${IC.doc}</span><div class="t">${esc(m.title)} <span class="muted small">${esc(m.subject)}${m.meta ? ' - ' + esc(m.meta) : ''}</span></div><button class="chip" data-act="link" data-u="${esc(m.url)}">${IC.ext}</button></div>`))
+    + sec('فصول', chapters.map(c => `<button class="li" style="width:100%;text-align:start" data-act="openChapter" data-k="${esc(c.subject)}" data-id="${c.id}"><span class="dot soft">${IC.book}</span><div class="t">${esc(c.title)} <span class="muted small">${esc(c.subject_name)}</span></div></button>`))
+    + sec('مدرّسون', teachers.map(t => `<div class="li"><span class="dot soft">${IC.video}</span><div class="t">${esc(t.name)} <span class="muted small">${esc(t.subject)}</span></div>${t.youtube ? `<button class="chip" data-act="link" data-u="${esc(t.youtube)}">${IC.ext}</button>` : ''}</div>`))
+    + sec('الكتب', books.map(book => `<div class="li"><span class="dot soft">${IC.book}</span><div class="t">${esc(book.title)} <span class="muted small">${esc(book.subject)}</span></div></div>`));
   out.innerHTML = `<button class="card row" style="width:100%;text-align:start" data-act="askSearch" data-q="${esc(q)}"><span class="dot">${IC.chat}</span><span class="grow h3">اسأل الأستاذ: «${esc(q)}»</span></button>`
-    + sec('ملازم', r.materials.map(m => `<div class="li"><span class="dot soft">${IC.doc}</span><div class="t">${esc(m.title)} <span class="muted small">${esc(m.subject)}${m.meta ? ' - ' + esc(m.meta) : ''}</span></div><button class="chip" data-act="link" data-u="${esc(m.url)}">${IC.ext}</button></div>`))
-    + sec('فصول', r.chapters.map(c => `<button class="li" style="width:100%;text-align:start" data-act="openChapter" data-k="${esc(c.subject)}"><span class="dot soft">${IC.book}</span><div class="t">${esc(c.title)} <span class="muted small">${esc(c.subject_name)}</span></div></button>`))
-    + sec('مدرّسون', r.teachers.map(t => `<div class="li"><span class="dot soft">${IC.video}</span><div class="t">${esc(t.name)} <span class="muted small">${esc(t.subject)}</span></div>${t.youtube ? `<button class="chip" data-act="link" data-u="${esc(t.youtube)}">${IC.ext}</button>` : ''}</div>`))
-    + sec('الكتب', r.books.map(b => `<div class="li"><span class="dot soft">${IC.book}</span><div class="t">${esc(b.title)} <span class="muted small">${esc(b.subject)}</span></div></div>`));
+    + (results || '<div class="empty">ما لگينا نتائج محفوظة. تگدر تسأل الأستاذ عن نفس الموضوع.</div>');
 }
 
 /* حسابي: بطاقات */
