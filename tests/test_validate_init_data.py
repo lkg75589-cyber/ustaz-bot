@@ -53,7 +53,7 @@ def signed_init_data(auth_date, user=None):
 class ValidateInitDataTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.validate = load_validator()
+        cls.validate = staticmethod(load_validator())
 
     def test_accepts_valid_current_signature(self):
         now = 1_800_000_000
