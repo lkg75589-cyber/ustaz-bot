@@ -7154,7 +7154,7 @@ def yt_teachers():
 
 def api_yt_home(uid, user, body):
     mode = "mine" if body.get("mode") == "mine" else "all"
-    q = ar_norm(str(body.get("q") or "")[:60]); subj = _subj(body)
+    q = ar_norm(str(body.get("q") or "")[:60]); channel_q = ar_norm(str(body.get("channel_q") or q)[:60]); subj = _subj(body)
     ts = yt_teachers()
     with db() as con: fol = {r["teacher_id"] for r in con.execute("SELECT teacher_id FROM yt_follow WHERE user_id=?", (int(uid),))}
     pool = [t for t in ts if (t["id"] in fol if mode == "mine" else True) and (not subj or subject_key(t["subject"]) == subj)]
@@ -7182,7 +7182,7 @@ def api_yt_home(uid, user, body):
     feed.sort(key=lambda v: v["published"], reverse=True)
     return {"teachers": [{"id": t["id"], "name": t["name"], "subject": subject_key(t["subject"]), "followed": t["id"] in fol, "cid": t.get("channel_id") or ""} for t in ts],
             "subs": subs, "feed": feed[:40], "followed": len(fol) + len(subs), "suggest": (yt_suggest(ts, q, subj) if mode == "all" else []),
-            "channel_suggest": (yt_channel_search(q, 8) if mode == "all" and len(q) >= 2 else []),
+            "channel_suggest": (yt_channel_search(channel_q, 8) if mode == "all" and len(channel_q) >= 2 else []),
             "api": bool(YT_KEY)}
 
 # ── اقتراحات تيوب عبر YouTube Data API (مفتاح YOUTUBE_API_KEY) ──
