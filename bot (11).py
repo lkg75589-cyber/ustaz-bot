@@ -392,6 +392,9 @@ def db_init():
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
             chat_id INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL, content TEXT NOT NULL,
             source TEXT NOT NULL DEFAULT 'telegram', created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS chat_titles(
+            user_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, title TEXT NOT NULL,
+            updated_at TEXT NOT NULL, PRIMARY KEY(user_id, chat_id));
         CREATE TABLE IF NOT EXISTS materials(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT,
             kind TEXT NOT NULL DEFAULT 'link', telegram_url TEXT NOT NULL, description TEXT DEFAULT '',
             added_by INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
@@ -6501,6 +6504,12 @@ def api_chat_list(uid, user, body):
             ).fetchone()
             title = (first["content"] if first else (last["content"] if last else "محادثة جديدة"))
             title = " ".join(str(title).replace("[صورة] ", "").split())[:52] or "محادثة جديدة"
+            custom = con.execute(
+                "SELECT title FROM chat_titles WHERE user_id=? AND chat_id=?",
+                (int(uid), int(row["chat_id"])),
+            ).fetchone()
+            if custom:
+                title = custom["title"]
             chats.append({"id": int(row["chat_id"]), "title": title, "updated_at": row["updated_at"]})
     return {"chats": chats}
 
@@ -6527,8 +6536,39 @@ def api_chat_delete(uid, user, body):
             "DELETE FROM messages WHERE user_id=? AND chat_id=? AND source='miniapp'",
             (int(uid), chat_id),
         )
+        con.execute("DELETE FROM chat_titles WHERE user_id=? AND chat_id=?", (int(uid), chat_id))
     db_event(uid, "chat_deleted", "miniapp")
     return {"ok": True, "chat_id": chat_id}
+
+
+def _normalize_chat_title(value):
+    if not isinstance(value, str):
+        return None
+    title = " ".join(value.split())
+    return title if 1 <= len(title) <= 52 else None
+
+
+def api_chat_rename(uid, user, body):
+    chat_id = _app_chat_id(body)
+    title = _normalize_chat_title(body.get("title"))
+    if chat_id is None:
+        return err("معرّف المحادثة غير صالح.")
+    if title is None:
+        return err("العنوان لازم يكون بين 1 و52 حرفاً.")
+    with db() as con:
+        exists = con.execute(
+            "SELECT 1 FROM messages WHERE user_id=? AND chat_id=? AND source='miniapp' LIMIT 1",
+            (int(uid), chat_id),
+        ).fetchone()
+        if not exists:
+            return err("المحادثة غير موجودة.", 404)
+        con.execute(
+            "INSERT INTO chat_titles(user_id,chat_id,title,updated_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(user_id,chat_id) DO UPDATE SET title=excluded.title,updated_at=excluded.updated_at",
+            (int(uid), chat_id, title, now_iso()),
+        )
+    db_event(uid, "chat_renamed", "miniapp")
+    return {"ok": True, "chat_id": chat_id, "title": title}
 
 
 def api_chat(uid, user, body):
@@ -6856,7 +6896,7 @@ def api_clear(uid, user, body):
     return {"ok": True}
 
 ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}

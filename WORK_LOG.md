@@ -131,3 +131,14 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI; no live device test performed.
 - **Deployment status:** Not deployed; awaiting CI and review.
+
+
+## 2026-11-28 — Add conversation renaming
+
+- **User-facing change:** Added a rename control beside each saved conversation in the chat drawer. The rename sheet pre-fills the current title and limits it to 52 characters; successful saves refresh the drawer immediately.
+- **Backend change:** Added an owner-scoped `chat_titles` metadata table and `/api/chat_rename` endpoint. Titles are stored separately from message rows, so renaming never edits or deletes the original conversation content. The API verifies that the conversation belongs to the authenticated user and exists in the Mini App history.
+- **Compatibility:** Existing conversations continue to derive their title from the first user message until the user renames them. Deleting a conversation also removes its custom title. The database table is created through the existing startup migration path.
+- **Regression tests:** Added isolated tests for title trimming, whitespace normalization, empty/non-string values, and the 52-character boundary.
+- **Files changed:** `index.html`, `bot (11).py`, `tests/test_chat_rename.py`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
+- **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
