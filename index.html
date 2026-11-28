@@ -1078,7 +1078,7 @@ function drawDrawerList() {
   }).join('');
 }
 async function refreshChats() {
-  try { S.chats = (await api('/api/chats')).chats || []; if (S.drawerOpen) drawDrawerList(); } catch (_) {}
+  try { S.chats = (await api('/api/chats', {})).chats || []; if (S.drawerOpen) drawDrawerList(); } catch (_) {}
 }
 async function toggleChatPin(id, pinned) {
   try {
@@ -2164,7 +2164,7 @@ const HOUSE_NAMES = {};
     S.chats = [];
     S.history = [];
     try {
-      const chats = await api('/api/chats');
+      const chats = await api('/api/chats', {});
       S.chats = Array.isArray(chats.chats) ? chats.chats : [];
       if (S.chats.length) {
         S.chatId = S.chats[0].id;
