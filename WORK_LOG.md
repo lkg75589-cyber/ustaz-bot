@@ -1,5 +1,15 @@
 # Work Log — Ustaz Bot
 
+## 2026-11-28 — Restore bottom navigation and constrain the mobile viewport
+
+- **Reported issue:** The bottom tabs were missing, and the home page scrolled as one oversized document instead of keeping the app shell stable within the phone viewport.
+- **Root causes found:** `render()` unconditionally set the bottom navigation element `#tabs` to hidden, despite the existing five-tab `TABS` configuration. The screen content had no dedicated bounded scrolling region.
+- **Changes made:** Render the five existing navigation tabs and mark the current tab active; hide them only on immersive views (chat, quiz, video watch, and world). Wrap page content in a flex child with independent vertical scrolling. Constrain the app shell to the dynamic viewport, keep the header fixed, and size the chat view to its available region.
+- **Files changed:** `index.html`.
+- **Validation performed:** Source inspection confirmed the unconditional tab hiding and absence of a bounded content region. GitHub Actions run was not yet visible when this entry was written; physical Android/Telegram testing remains pending.
+- **Deployment status:** PR #10 opened; not yet merged or deployed.
+- **Next steps:** Wait for CI, merge if successful, update the running bot, and verify on the user's Android device.
+ 
 This file records development work performed on the repository. Each entry distinguishes code changes from validation and deployment status.
 
 ## 2026-11-28 — Make optional startup requests non-fatal
