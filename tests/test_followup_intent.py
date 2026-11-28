@@ -12,7 +12,7 @@ def build_classifier():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted_functions = {"ar_norm", "_wre", "classify_intent"}
     wanted_assignments = {
-        "_TASHKEEL", "_AR_DIGITS", "_STOP_N", "_STUDY_CUES",
+        "_TASHKEEL", "_AR_DIGITS", "_STUDY_CUES",
         "_CHAT_RE", "_FOLLOW_RE", "_FOLLOW_FILL", "_QWORD", "_IDENT",
     }
     nodes = []
