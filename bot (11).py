@@ -6459,14 +6459,75 @@ def api_library(uid, user, body):
     out["chapters"] = [{"id": c["id"], "title": c["title"], "subject": c["subject"], "subject_name": subj_name(c["subject"])} for c in chs if has(c["title"])][:8]
     return out
 
+def _app_chat_id(body):
+    try:
+        value = int(body.get("chat_id") or 0)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 <= value <= 9_007_199_254_740_991 else None
+
+
+def api_chat_list(uid, user, body):
+    with db() as con:
+        rows = con.execute(
+            "SELECT chat_id,MAX(id) last_id,MAX(created_at) updated_at "
+            "FROM messages WHERE user_id=? AND source='miniapp' "
+            "GROUP BY chat_id ORDER BY last_id DESC LIMIT 80",
+            (int(uid),),
+        ).fetchall()
+        chats = []
+        for row in rows:
+            first = con.execute(
+                "SELECT content FROM messages WHERE user_id=? AND chat_id=? "
+                "AND source='miniapp' AND role='user' ORDER BY id ASC LIMIT 1",
+                (int(uid), int(row["chat_id"])),
+            ).fetchone()
+            last = con.execute(
+                "SELECT content FROM messages WHERE user_id=? AND chat_id=? "
+                "AND source='miniapp' ORDER BY id DESC LIMIT 1",
+                (int(uid), int(row["chat_id"])),
+            ).fetchone()
+            title = (first["content"] if first else (last["content"] if last else "محادثة جديدة"))
+            title = " ".join(str(title).replace("[صورة] ", "").split())[:52] or "محادثة جديدة"
+            chats.append({"id": int(row["chat_id"]), "title": title, "updated_at": row["updated_at"]})
+    return {"chats": chats}
+
+
+def api_chat_history(uid, user, body):
+    chat_id = _app_chat_id(body)
+    if chat_id is None:
+        return err("معرّف المحادثة غير صالح.")
+    with db() as con:
+        rows = con.execute(
+            "SELECT role,content,created_at FROM messages WHERE user_id=? AND chat_id=? "
+            "AND source='miniapp' ORDER BY id ASC LIMIT 120",
+            (int(uid), chat_id),
+        ).fetchall()
+    return {"chat_id": chat_id, "messages": [dict(r) for r in rows]}
+
+
+def api_chat_delete(uid, user, body):
+    chat_id = _app_chat_id(body)
+    if chat_id is None:
+        return err("معرّف المحادثة غير صالح.")
+    with db() as con:
+        con.execute(
+            "DELETE FROM messages WHERE user_id=? AND chat_id=? AND source='miniapp'",
+            (int(uid), chat_id),
+        )
+    db_event(uid, "chat_deleted", "miniapp")
+    return {"ok": True, "chat_id": chat_id}
+
+
 def api_chat(uid, user, body):
     msg = str(body.get("message") or "").strip()[:2000]
     if not msg: return err("اكتب سؤالك أولاً")
-    subject = _subj(body)
+    chat_id = _app_chat_id(body)
+    if chat_id is None: return err("معرّف المحادثة غير صالح.")
+    # لا نفرض مادة على المحادثة العامة؛ الأستاذ يستنتج موضوع السؤال من محتواه.
     def run():
-        ans, hits = ask_teacher(uid, msg, subject, 0, "app", (user.get("first_name") or ""))
+        ans, hits = ask_teacher(uid, msg, "", chat_id, "app", (user.get("first_name") or ""))
         STATS["requests"] += 1
-        if subject: set_ctx(uid, subject)
         return {"answer": ans, "sources": fmt_sources(hits)}
     return heavy_api(uid, run)
 
@@ -6590,6 +6651,8 @@ def api_ocr(uid, user, body):
     mime = _sniff_image(img)
     if not mime: return err("الصيغة المدعومة: JPG / PNG / WEBP")
     question = str(body.get("question") or "").strip()[:500]
+    chat_id = _app_chat_id(body)
+    if chat_id is None: return err("معرّف المحادثة غير صالح.")
     def run():
         try: text, _ = read_image(img, mime)
         except Exception as e:
@@ -6597,7 +6660,7 @@ def api_ocr(uid, user, body):
         if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.", 422)
         STATS["photos"] += 1
         q = (question + "\n" if question else "") + text[:6000]
-        ans, hits = ask_teacher(uid, q, _subj(body) or guess_subject(q) or "", 0, "app", user.get("first_name") or "", shown=("[صورة] " + question).strip(), from_image=True, max_tokens=1800)
+        ans, hits = ask_teacher(uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "", shown=("[صورة] " + question).strip(), from_image=True, max_tokens=1800)
         return {"answer": ans, "sources": fmt_sources(hits)}       # النص المقروء لا يُرجَع أبداً
     return heavy_api(uid, run)
 
@@ -6781,7 +6844,7 @@ def api_clear(uid, user, body):
     return {"ok": True}
 
 ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/quiz": api_quiz, "/api/review": api_review,
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/quiz": api_quiz, "/api/review": api_review,
                "/api/quiz_result": api_quiz_result, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/challenge": api_challenge,
                "/api/challenge_result": api_challenge_result, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
