@@ -392,6 +392,8 @@ def db_init():
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
             chat_id INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL, content TEXT NOT NULL,
             source TEXT NOT NULL DEFAULT 'telegram', created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_messages_user_chat_id ON messages(user_id,chat_id,id);
+        CREATE INDEX IF NOT EXISTS idx_messages_user_source_chat_id ON messages(user_id,source,chat_id,id);
         CREATE TABLE IF NOT EXISTS chat_titles(
             user_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, title TEXT NOT NULL,
             updated_at TEXT NOT NULL, PRIMARY KEY(user_id, chat_id));
@@ -522,6 +524,17 @@ def db_history(uid, chat_id=0, limit=12):
     with db() as con:
         rows = con.execute("SELECT role,content,source,created_at FROM messages WHERE user_id=? AND chat_id=? ORDER BY id DESC LIMIT ?",
                            (int(uid), int(chat_id), int(limit))).fetchall()
+    return list(reversed([dict(r) for r in rows]))
+
+
+def db_history_before(uid, chat_id, before_id, limit=12):
+    """سياق هذه المحادثة فقط، مقتصراً على الرسائل السابقة لرسالة محددة."""
+    with db() as con:
+        rows = con.execute(
+            "SELECT role,content,source,created_at FROM messages "
+            "WHERE user_id=? AND chat_id=? AND id<? ORDER BY id DESC LIMIT ?",
+            (int(uid), int(chat_id), int(before_id), int(limit)),
+        ).fetchall()
     return list(reversed([dict(r) for r in rows]))
 
 def db_clear_history(uid, chat_id=None):
@@ -2053,28 +2066,31 @@ def classify_intent(text):
         return "chat"
     return "study"
 
-def chat_reply(uid, text, channel="telegram", name="", chat_id=0, save=True):
+def chat_reply(uid, text, channel="telegram", name="", chat_id=0, save=True, history_before_id=None):
     system = SYSTEM_CHAT + (f"\nاسم الطالب: {name}" if name else "")
-    ans = llm(system, db_history(uid, chat_id, 4), text, max_tokens=320, temperature=0.7)
+    history = db_history_before(uid, chat_id, history_before_id, 4) if history_before_id is not None else db_history(uid, chat_id, 4)
+    ans = llm(system, history, text, max_tokens=320, temperature=0.7)
     if save:
         src = "miniapp" if channel == "app" else "telegram"
         db_save_message(uid, "user", text, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     return ans
 
-def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None):
+def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
     if not group and (from_image or classify_intent(question) != "chat"):
-        r = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown, from_image=from_image)
+        r = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
+                      from_image=from_image, nocache=nocache, history_before_id=history_before_id)
         if r: return r
-    return _ask_one(uid, question, subject, chat_id, channel, name, group, save, max_tokens, shown, from_image, on_delta=on_delta)
+    return _ask_one(uid, question, subject, chat_id, channel, name, group, save, max_tokens, shown, from_image,
+                    on_delta=on_delta, nocache=nocache, history_before_id=history_before_id)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
-def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, multi=None, nocache=False, on_delta=None):
+def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, multi=None, nocache=False, on_delta=None, history_before_id=None):
     """المسار الرئيسي: كاش ← بحث في الكتب (بفلتر صلة) ← ذاكرة هذا الطالب فقط ← النموذج. يرجع (answer, hits)."""
     hits = []
     intent = "study" if from_image else classify_intent(question)
     if intent == "chat":
-        a = chat_reply(uid, question, channel, name, chat_id, save)
+        a = chat_reply(uid, question, channel, name, chat_id, save, history_before_id=history_before_id)
         _META.v = {"kind": "chat", "q": question, "prov": getattr(_LAST, "v", "")}
         return a, []
     kind = None if (intent == "follow" or from_image) else q_kind(question)
@@ -2099,7 +2115,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
 
     squery = question
     if intent == "follow":
-        prev = [h for h in db_history(uid, chat_id, 6) if h.get("role") == "user"]
+        prior = db_history_before(uid, chat_id, history_before_id, 6) if history_before_id is not None else db_history(uid, chat_id, 6)
+        prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     qtype = question_type(question)
     try:
@@ -2110,7 +2127,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     generic = ck is not None and not db_student_summary(uid)      # جواب عام يصلح لكل الطلبة → يُخزَّن بالكاش
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
-    history = [] if (generic or nocache or intent != "follow") else db_history(uid, chat_id, MAX_HISTORY)
+    prior_history = db_history_before(uid, chat_id, history_before_id, MAX_HISTORY) if history_before_id is not None else db_history(uid, chat_id, MAX_HISTORY)
+    history = [] if (generic or nocache or intent != "follow") else prior_history
     label = "سؤال الطالب (نص مقروء من صورة أرسلها، حلّه أو اشرحه): " if from_image else "سؤال الطالب: "
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
@@ -5164,7 +5182,9 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
     answers, allhits, seen = [], [], set()
     per = 900 if len(qs) <= 3 else 700
     for i, q in enumerate(qs, 1):
-        a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None, kw.get("from_image", False), (i, len(qs)))
+        a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None,
+                        kw.get("from_image", False), (i, len(qs)), nocache=kw.get("nocache", False),
+                        history_before_id=kw.get("history_before_id"))
         answers.append(f"**❓ السؤال {i}:** {q[:140]}\n\n{a}")
         for x in h:
             if x["raw"] not in seen: seen.add(x["raw"]); allhits.append(x)
@@ -6535,7 +6555,7 @@ def api_chat_history(uid, user, body):
         return err("معرّف المحادثة غير صالح.")
     with db() as con:
         rows = con.execute(
-            "SELECT role,content,created_at FROM messages WHERE user_id=? AND chat_id=? "
+            "SELECT id,role,content,created_at FROM messages WHERE user_id=? AND chat_id=? "
             "AND source='miniapp' ORDER BY id ASC LIMIT 120",
             (int(uid), chat_id),
         ).fetchall()
@@ -6624,6 +6644,71 @@ def api_chat(uid, user, body):
         STATS["requests"] += 1
         return {"answer": ans, "sources": fmt_sources(hits)}
     return heavy_api(uid, run)
+
+
+def _rerun_last_chat_answer(uid, user, body, edited_message=None):
+    chat_id = _app_chat_id(body)
+    try:
+        message_id = int(body.get("message_id") or 0)
+    except (TypeError, ValueError):
+        message_id = 0
+    if chat_id is None or message_id <= 0:
+        return err("بيانات المحادثة غير صالحة.")
+    with db() as con:
+        latest = con.execute(
+            "SELECT id,content FROM messages WHERE user_id=? AND chat_id=? "
+            "AND source='miniapp' AND role='user' ORDER BY id DESC LIMIT 1",
+            (int(uid), chat_id),
+        ).fetchone()
+    if not latest:
+        return err("ما لكيت الرسالة المطلوبة.", 404)
+    if int(latest["id"]) != message_id:
+        return err("تگدر تعدّل أو تعيد جواب آخر سؤال فقط. حدّث المحادثة وجرب.", 409)
+    question = str(latest["content"] if edited_message is None else edited_message).strip()[:2000]
+    if not question:
+        return err("اكتب السؤال أولاً.")
+    if question.startswith("[صورة]"):
+        return err("تعديل أسئلة الصور غير متاح حالياً؛ اكتب السؤال كنص.", 400)
+
+    def run():
+        ans, hits = ask_teacher(
+            uid, question, "", chat_id, "app", (user.get("first_name") or ""),
+            save=False, shown=question, nocache=True, history_before_id=message_id,
+        )
+        with db() as con:
+            current = con.execute(
+                "SELECT MAX(id) last_user_id FROM messages WHERE user_id=? AND chat_id=? "
+                "AND source='miniapp' AND role='user'",
+                (int(uid), chat_id),
+            ).fetchone()
+            if not current or int(current["last_user_id"] or 0) != message_id:
+                return err("وصلت رسالة أحدث أثناء المعالجة؛ ما غيّرت المحادثة.", 409)
+            con.execute(
+                "UPDATE messages SET content=? WHERE id=? AND user_id=? AND chat_id=? AND source='miniapp' AND role='user'",
+                (question, message_id, int(uid), chat_id),
+            )
+            con.execute(
+                "DELETE FROM messages WHERE user_id=? AND chat_id=? AND source='miniapp' AND id>?",
+                (int(uid), chat_id, message_id),
+            )
+            con.execute(
+                "INSERT INTO messages(user_id,chat_id,role,content,source,created_at) VALUES(?,?,?,?,?,?)",
+                (int(uid), chat_id, "assistant", str(ans)[:12000], "miniapp", now_iso()),
+            )
+        STATS["requests"] += 1
+        return {"answer": ans, "sources": fmt_sources(hits), "edited": edited_message is not None}
+    return heavy_api(uid, run)
+
+
+def api_chat_edit(uid, user, body):
+    message = body.get("message")
+    if not isinstance(message, str):
+        return err("نص الرسالة غير صالح.")
+    return _rerun_last_chat_answer(uid, user, body, message)
+
+
+def api_chat_regenerate(uid, user, body):
+    return _rerun_last_chat_answer(uid, user, body)
 
 def api_quiz(uid, user, body):
     """اختبارات من بنك الأسئلة المعتمد فقط؛ لا نولّد أسئلة غير مراجعة عند الطلب."""
@@ -6938,7 +7023,7 @@ def api_clear(uid, user, body):
     return {"ok": True}
 
 ROUTES_GET = {"/api/init": api_init, "/api/board": api_board}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}
