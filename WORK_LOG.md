@@ -142,3 +142,14 @@ This file records development work performed on the repository. Each entry disti
 - **Files changed:** `index.html`, `bot (11).py`, `tests/test_chat_rename.py`, `WORK_LOG.md`.
 - **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
 - **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
+
+
+## 2026-11-28 — Pin important conversations
+
+- **User-facing change:** Added a star control beside each saved chat. Pinned conversations appear in a dedicated section above the date-based history groups; the control toggles pin/unpin and updates the drawer immediately.
+- **Backend change:** Added an owner-scoped `chat_pins` metadata table and `/api/chat_pin` endpoint. The endpoint accepts only an actual boolean, checks that the conversation belongs to the authenticated user's Mini App history, and supports idempotent pinning.
+- **Data safety:** Pin state is separate from messages and custom titles. Deleting a conversation also removes its pin metadata.
+- **Regression tests:** Added validation tests for boolean pin values and rejected string/integer substitutes.
+- **Files changed:** `index.html`, `bot (11).py`, `tests/test_chat_pin.py`, `WORK_LOG.md`.
+- **Validation status:** Awaiting GitHub Actions CI. No live Android/device or production database test performed.
+- **Deployment status:** Not deployed; changes are on a feature branch pending CI and review.
