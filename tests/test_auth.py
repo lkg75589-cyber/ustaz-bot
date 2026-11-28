@@ -51,7 +51,7 @@ def signed_init_data(auth_date, user=None):
 class TelegramInitDataTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.validate = load_validator()
+        cls.validate = staticmethod(load_validator())
 
     def test_accepts_valid_signed_user(self):
         now = int(time.time())
