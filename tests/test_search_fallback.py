@@ -1,0 +1,102 @@
+import ast
+import contextlib
+import re
+import sqlite3
+import unittest
+from pathlib import Path
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "bot (11).py"
+
+
+def load_search_chunks(connection):
+    """Load the real search_chunks function against a tiny in-memory SQLite fixture."""
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+    fn = next(
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "search_chunks"
+    )
+    hit_cols = next(
+        item for item in tree.body
+        if isinstance(item, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "_HIT_COLS" for target in item.targets)
+    )
+    module = ast.Module(body=[hit_cols, fn], type_ignores=[])
+
+    @contextlib.contextmanager
+    def db():
+        yield connection
+
+    class Log:
+        @staticmethod
+        def warning(*args, **kwargs):
+            pass
+
+    namespace = {
+        "sqlite3": sqlite3,
+        "log": Log(),
+        "db": db,
+        "tokens": lambda value: re.findall(r"\w+", (value or "").lower()),
+        "HAS_FTS": False,
+        "HIDDEN_KINDS": set(),
+        "_CM": {"ok": False},
+        "SUBJECTS": {},
+    }
+    exec(compile(module, str(SOURCE), "exec"), namespace)
+    return namespace["search_chunks"]
+
+
+class SearchFallbackRankingTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        self.connection.executescript("""
+            CREATE TABLE sources (
+                id INTEGER PRIMARY KEY,
+                title TEXT,
+                kind TEXT,
+                year INTEGER,
+                round TEXT
+            );
+            CREATE TABLE chunks (
+                raw TEXT,
+                norm TEXT,
+                page INTEGER,
+                subject TEXT,
+                source_id INTEGER
+            );
+            INSERT INTO sources(id, title, kind, year, round)
+            VALUES (1, 'كتاب الأحياء', 'book', 2025, '');
+        """)
+        # أول 400 مقطع تحتوي كلمة عامة واحدة فقط؛ المقطع الأشد صلة يأتي بعدها.
+        self.connection.executemany(
+            "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
+            [
+                (f"نص عام {i}", "common", i, "biology", 1)
+                for i in range(400)
+            ] + [
+                ("النص الأكثر صلة", "common specific", 401, "biology", 1)
+            ],
+        )
+        self.search = load_search_chunks(self.connection)
+
+    def tearDown(self):
+        self.connection.close()
+
+    def test_fallback_ranks_stronger_matches_before_limit(self):
+        hits = self.search("common specific", limit=5)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["page"], 401)
+        self.assertEqual(hits[0]["cov"], 2)
+
+    def test_fallback_still_respects_requested_subject(self):
+        self.connection.execute(
+            "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
+            ("مقطع خارج المادة", "common specific", 999, "physics", 1),
+        )
+        hits = self.search("common specific", subject="biology", limit=5)
+        self.assertNotIn(999, [hit["page"] for hit in hits])
+
+
+if __name__ == "__main__":
+    unittest.main()
