@@ -640,11 +640,11 @@ const S = { fmins: 25, fsub: '', fst: null, fstAt: 0, botUser: '', view: 'home',
 const isAdm = () => S.role === 'owner' || S.role === 'admin';
 function go(view, params = {}) { hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = view; S.params = params; render(); }
 function back() { closeSheet(); const p = S.stack.pop(); if (p) { S.view = p.view; S.params = p.params; } else { S.view = 'home'; S.params = {}; } render(); setTimeout(bkSync, 0); }
-function tab(v) { closeSheet(); S.stack = []; S.view = v; S.params = {}; render(); bkSync(); }
+function tab(v) { closeSheet(); if (v === 'chat') { newChat(); bkSync(); return; } S.stack = []; S.view = v; S.params = {}; render(); bkSync(); }
 if (tg && tg.BackButton) tg.BackButton.onClick(() => ACT.back());
 
 Object.assign(IC, { eye: ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'), eyeoff: ic('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.7C3.8 8.5 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1"/>'), full: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), note: ic('<path d="M4 6h12M4 12h8M4 18h6"/><path d="M15 17l5-5 1.5 1.5-5 5H15z"/>'), yt: ic('<rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'), farm: ic('<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z"/><path d="M6 21h12"/>'), store: ic('<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>'), lockk: ic('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'), plus: ic('<path d="M12 5v14M5 12h14"/>'), tick: ic('<path d="M5 12l5 5 9-10"/>'), starf: ic('<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="1.6"/><path d="M12 8.6v6.8M9.8 10.4h3.4a1.3 1.3 0 0 1 0 2.6h-2.6a1.3 1.3 0 0 0 0 2.6h3.4" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/>') });
-const TABS = [['home', 'الرئيسية', IC.home], ['subjects', 'المواد', IC.book], ['yt', 'تيوب', IC.yt], ['focus', 'التركيز', IC.timer], ['me', 'حسابي', IC.user]];
+const TABS = [['home', 'الرئيسية', IC.home], ['chat', 'محادثة', IC.chat], ['yt', 'تيوب', IC.yt], ['focus', 'التركيز', IC.timer], ['me', 'حسابي', IC.user]];
 function render() {
   const v = S.view;
   if (v !== 'focus' && v !== 'farm') clearInterval(ftick);
@@ -668,19 +668,15 @@ const TILE_UI = {
 const tileOn = k => { const t = (S.tiles || []).find(x => x.key === k); return !t || !t.hidden; };
 const tileLab = k => { const t = (S.tiles || []).find(x => x.key === k); return t ? t.label : k; };
 function tilesHtml(g) {
-  const list = (S.tiles && S.tiles.length ? S.tiles : Object.keys(TILE_UI).map(k => ({ key: k, label: k, group: k === 'lb' || k === 'rooms' || k === 'yt' ? 3 : 1, hidden: false }))).filter(t => t.group === g && !t.hidden && TILE_UI[t.key]);
+  const list = (S.tiles && S.tiles.length ? S.tiles : Object.keys(TILE_UI).map(k => ({ key: k, label: k, group: k === 'lb' || k === 'rooms' || k === 'yt' ? 3 : 1, hidden: false }))).filter(t => t.group === g && !t.hidden && !['quiz', 'challenge', 'tests'].includes(t.key) && TILE_UI[t.key]);
   return list.map(t => `<button class="qt" data-act="${t.key === 'yt' ? 'tab' : t.key}"${t.key === 'yt' ? ' data-v="yt"' : ''}>${TILE_UI[t.key]().replace('@L', esc(t.label))}</button>`).join('');
 }
 function vHome() {
   const s = S.stats, u = S.user, r = S.resume, f = focusActive(), coins = (S.game || {}).stars || 0, st = s.streak || 0, hr = new Date().getHours();
   const gr = hr < 5 ? 'سهران؟ الله يعينك' : hr < 12 ? 'صباح الخير' : hr < 18 ? 'مساء النور' : 'مساء الخير';
-  const resumeSubject = r && r.subject ? (S.subjects.find(x => x.key === r.subject) || { name: r.subject }).name : '';
   return `<div class="top"><div><div class="muted">${gr}</div><div class="h1">${esc(u.name || 'يا بطل')}</div></div>
     <div class="ico-row"><button class="starbadge" data-act="farm" aria-label="مزرعتي">${IC.starf}${coins}</button><button class="ibtn" data-act="search" aria-label="بحث">${IC.search}</button></div></div>
-  ${r && r.subject ? `<button class="resume-card" data-act="resume"><span class="resume-ico">${IC.book}</span><span class="resume-copy"><b>واصل من حيث توقفت</b><small>${esc(resumeSubject)}${r.title ? ' · ' + esc(r.title) : ''}</small></span><span>${IC.chev}</span></button>` : ''}
-  <div class="home-subjects-head"><div class="h2" style="margin:0">مواد الدراسة</div><button class="chip" data-act="tab" data-v="subjects">كل المواد</button></div>
-  <div class="hscroll" style="margin-top:10px">${S.subjects.map(x => `<button class="scard" data-act="openSubject" data-k="${esc(x.key)}"><div class="em" style="background:${SUBJ_COLOR[x.key] || '#27ae7a'}26;color:${SUBJ_COLOR[x.key] || '#27ae7a'}">${sIcon(x.key, 30)}</div>${esc(x.name)}</button>`).join('')}</div>
-  <div class="study-shortcuts"><button class="btn" style="width:100%" data-act="chat">${IC.chat} اسأل الأستاذ</button></div>
+  <div class="card chat-home-card"><div class="row between"><div><div class="h2" style="margin:0">محادثاتك</div><div class="muted small">كل أسئلتك ودروسك بمكان واحد</div></div><span class="dot soft">${IC.chat}</span></div><button class="btn block" style="margin-top:14px" data-act="chat">${IC.plus} محادثة جديدة</button><button class="btn ghost block" style="margin-top:8px" data-act="drawer">${IC.menu} عرض كل الدردشات</button></div>
   <section class="hero"><div class="hero-txt"><div class="hero-k">${f ? 'جلسة جارية الآن' : 'ابدأ يومك'}</div><div class="hero-t">${f ? 'كمّل جلسة التركيز' : 'جلسة تركيز'}</div>
     <div class="hero-s">${st > 0 ? `<span class="hf">${IC.flame}</span> ${st} يوم متتالي` : 'ركّز على هدف صغير وأنجزه اليوم'}</div>
     <button class="btn gold" data-act="focus">${IC.play} ${f ? 'افتح' : 'ابدأ الآن'}</button></div><img class="hero-art" src="${ART.barn}" alt=""></section>
