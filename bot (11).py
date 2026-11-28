@@ -6678,6 +6678,13 @@ def _rerun_last_chat_answer(uid, user, body, edited_message=None):
     if chat_id is None or message_id <= 0:
         return err("بيانات المحادثة غير صالحة.")
     with db() as con:
+        target = con.execute(
+            "SELECT id FROM messages WHERE id=? AND user_id=? AND chat_id=? "
+            "AND source='miniapp' AND role='user'",
+            (message_id, int(uid), chat_id),
+        ).fetchone()
+        if not target:
+            return err("الرسالة غير موجودة.", 404)
         latest = con.execute(
             "SELECT id,content FROM messages WHERE user_id=? AND chat_id=? "
             "AND source='miniapp' AND role='user' ORDER BY id DESC LIMIT 1",
