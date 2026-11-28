@@ -112,7 +112,7 @@ class ChatPersistenceTests(unittest.TestCase):
     def test_image_prompt_is_saved_before_ocr_and_generation_is_not_double_saved(self):
         source = SOURCE.read_text(encoding="utf-8")
         start = source.index("def api_ocr(")
-        end = source.index("\\ndef api_opinion(", start)
+        end = source.index("\ndef api_opinion(", start)
         body = source[start:end]
         self.assertLess(body.index('db_save_message(uid, "user"'), body.index("read_image(img, mime)"))
         self.assertIn("save=False", body)
