@@ -88,6 +88,7 @@ WHISPER_MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"]
 
 GEMINI_KEYS = _keys("GEMINI_API_KEY", _env("GEMINI_API_KEY"))
 GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_VISION_MODEL = _env("GEMINI_VISION_MODEL", GEMINI_MODEL)
 
 OPENROUTER_KEYS = _keys("OPENROUTER_API_KEY", _env("OPENROUTER_API_KEY"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
@@ -140,6 +141,8 @@ DAILY_MAX = _int("DAILY_MAX", 200)             # أقصى حد يصله الطا
 PUBLISH_CHANNEL = _env("PUBLISH_CHANNEL")      # قناة نشر مساهمات الطلاب (اختياري؛ وإلا أول قناة معتمدة)
 BOT_USERNAME = ""
 LLM_BUDGET = 70                      # أقصى زمن كلي (ثانية) لمحاولة الإجابة عبر كل المزودين
+IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)       # مهلة قراءة الصورة عبر مزودي الرؤية
+IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # مهلة حل نص الصورة بعد قراءته
 LLM_CONCURRENCY = _int("LLM_CONCURRENCY", 6)
 JOB_WORKERS = _int("JOB_WORKERS", 8)
 JOB_QUEUE_MAX = _int("JOB_QUEUE_MAX", 60)
@@ -1575,7 +1578,7 @@ def _gemini_candidates(key):
     return _GM_LIST[key]
 
 _GEM_NO_THINK = [False]
-def gemini_call(key, payload, timeout, on_delta=None, deadline=None):
+def gemini_call(key, payload, timeout, on_delta=None, deadline=None, fallback_limit=5, fallback_on_429=True):
     def post(model):
         if on_delta:
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse",
@@ -1585,9 +1588,9 @@ def gemini_call(key, payload, timeout, on_delta=None, deadline=None):
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=payload, timeout=timeout)
     first = _GM.get(key, GEMINI_MODEL)
     r = post(first)
-    if r.status_code in (404, 429):
+    if r.status_code == 404 or (fallback_on_429 and r.status_code == 429):
         tried = {first}
-        for m in _gemini_candidates(key)[:5]:
+        for m in _gemini_candidates(key)[:max(0, int(fallback_limit))]:
             if m in tried: continue
             tried.add(m)
             r2 = post(m)
@@ -1604,10 +1607,10 @@ def _gem_text(r):
 def _clean_ans(s):
     return re.sub(r"<think>.*?</think>", "", s or "", flags=re.S).strip()
 
-def llm(system, history, user, max_tokens=2200, temperature=0.3, order=None, on_delta=None, think=None):
+def llm(system, history, user, max_tokens=2200, temperature=0.3, order=None, on_delta=None, think=None, budget=None):
     """Groq ثم Gemini ضمن ميزانية زمنية وحدّ تزامن، مع قواطع تتجاوز المزوّد المزدحم فوراً. order: ترتيب المزوّدين (اختياري)."""
     with llm_slot():
-        return _llm(system, history, user, max_tokens, temperature, order, on_delta, think)
+        return _llm(system, history, user, max_tokens, temperature, order, on_delta, think, budget)
 
 _RR = itertools.count()
 _PROV = defaultdict(int)          # عدّاد من أجاب منذ التشغيل (للتشخيص)
@@ -1715,9 +1718,10 @@ def _consume_gem_stream(r, on_delta, deadline):
         except Exception: pass
     return _SR({"candidates": [{"content": {"parts": [{"text": "".join(acc)}]}}]})
 
-def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=None, think=None):
+def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=None, think=None, budget=None):
     """الترتيب الافتراضي: Groq ← Gemini ← Mistral ← OpenRouter (مجاني). للإجابات: حسب answer_order(). تدوير على المفاتيح، قواطع، وميزانية زمنية."""
-    errors, deadline, state = [], time.time() + LLM_BUDGET, {"skipped": 0}
+    total_budget = LLM_BUDGET if budget is None else max(5, min(LLM_BUDGET, float(budget)))
+    errors, deadline, state = [], time.time() + total_budget, {"skipped": 0}
     hist = [{"role": h["role"], "content": h["content"][:1500]} for h in history if h["role"] in ("user", "assistant")]
     msgs = [{"role": "system", "content": system}] + hist + [{"role": "user", "content": user}]
 
@@ -1802,78 +1806,109 @@ def ai_whisper(audio, filename="audio.ogg"):
                     errors.append(f"{model}: {str(e)[:60]}")
     raise RuntimeError("فشل تحويل الصوت: " + " | ".join(errors[:4]))
 
-def gemini_vision(image, prompt, mime="image/jpeg"):
+def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
+    """قراءة صورة بمهلة مشتركة، ومن دون فحص نماذج كثيرة عند كل طلب."""
+    deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
     last = None
-    with llm_slot():
+    wait = max(1, min(8, deadline - time.time()))
+    with llm_slot(wait=wait):
         for idx, key in enumerate(GEMINI_KEYS, 1):
+            left = deadline - time.time()
+            if left < 4: break
             if _brk_open(f"gem{idx}"): continue
             try:
                 body = {"contents": [{"role": "user", "parts": [{"text": prompt}, {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}],
-                        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2500, "thinkingConfig": {"thinkingBudget": 0}}}
-                r = gemini_call(key, body, 45)
-                if r.status_code == 400:                       # بعض النماذج ما تقبل إيقاف التفكير
-                    body["generationConfig"].pop("thinkingConfig", None); r = gemini_call(key, body, 45)
+                        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2200}}
+                # لا نرسل thinkingConfig هنا: استخراج نص الصورة لا يحتاج ميزانية تفكير منفصلة.
+                r = gemini_call(key, body, min(22, left), fallback_limit=1, fallback_on_429=False)
                 if r.status_code == 200:
                     t = _gem_text(r)
                     if t: return t
-                elif r.status_code == 429: _brk_trip(f"gem{idx}", _retry_after(r))
-                last = f"HTTP {r.status_code}"
+                    last = "رد فارغ"
+                else:
+                    last = f"HTTP {r.status_code} {_err_msg(r)}"
+                    if r.status_code == 429: _brk_trip(f"gem{idx}", _retry_after(r))
+                    elif r.status_code in (401, 403): _brk_trip(f"gem{idx}", 900)
+                    elif r.status_code >= 500: _brk_trip(f"gem{idx}", 15)
             except Exception as e:
-                last = str(e)[:60]
-    raise RuntimeError(f"Gemini vision: {last or 'مشغول'}")
+                last = str(e)[:80]
+    raise RuntimeError(f"Gemini vision: {last or 'انتهت مهلة القراءة أو الخدمة مشغولة'}")
 
-def ocr_space(image):
+def ocr_space(image, deadline=None):
     if not OCR_KEY: raise RuntimeError("OCR_API_KEY غير مضبوط")
+    deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
+    last = None
     for engine in ("2", "3"):
+        left = deadline - time.time()
+        if left < 4: break
         try:
             r = requests.post(OCR_URL, data={"apikey": OCR_KEY, "language": "auto" if engine == "2" else "ara", "OCREngine": engine,
                                              "scale": "true", "detectOrientation": "true"},
-                              files={"file": ("image.jpg", image, "image/jpeg")}, timeout=60)
+                              files={"file": ("image.jpg", image, "image/jpeg")}, timeout=min(20, left))
             d = r.json()
             if r.status_code == 200 and not d.get("IsErroredOnProcessing"):
                 t = "\n".join(p.get("ParsedText", "") for p in (d.get("ParsedResults") or [])).strip()
                 if len(t) > 15: return re.sub(r"\n{3,}", "\n\n", t)
+                last = "لم يستخرج OCR نصاً كافياً"
+            else:
+                last = f"HTTP {r.status_code}"
         except Exception as e:
-            log.warning("OCR-%s: %s", engine, e)
-    raise RuntimeError("فشل OCR")
+            last = str(e)[:80]
+            log.warning("OCR-%s: %s", engine, last)
+    raise RuntimeError(f"فشل OCR: {last or 'انتهت مهلة الخدمة'}")
 
 VISION_PROMPT = ("استخرج كل النص الظاهر في الصورة حرفياً كما هو (عربي أو إنكليزي). اكتب المعادلات بصيغة LaTeX داخل $...$. "
                  "إن كان فيها رسم أو شكل علمي أو جدول فصِفه باختصار بعد النص تحت عنوان [وصف الشكل]. لا تضف أي شرح آخر.")
 
-def mistral_vision(image, prompt, mime="image/jpeg"):
-    """قراءة الصور عبر Mistral (احتياط بعد Gemini)."""
+def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
+    """قراءة الصور عبر Mistral ضمن المهلة المتبقية من مسار الصورة."""
     if not MISTRAL_KEYS: raise RuntimeError("لا مفاتيح Mistral")
+    deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
     b64 = base64.b64encode(image).decode(); last = None
-    with llm_slot():
+    wait = max(1, min(8, deadline - time.time()))
+    with llm_slot(wait=wait):
         n = len(MISTRAL_KEYS); start = next(_RR) % n
         for j in range(n):
+            left = deadline - time.time()
+            if left < 4: break
             ki = (start + j) % n; bk = f"mistralv:{ki}"
             if _brk_open(bk): continue
             try:
                 r = requests.post(f"{MISTRAL_BASE}/chat/completions", headers={"Authorization": f"Bearer {MISTRAL_KEYS[ki]}"},
-                                  json={"model": MISTRAL_VISION_MODEL, "temperature": 0.1, "max_tokens": 2500,
-                                        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": f"data:{mime};base64,{b64}"}]}]}, timeout=60)
+                                  json={"model": MISTRAL_VISION_MODEL, "temperature": 0.1, "max_tokens": 2200,
+                                        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": f"data:{mime};base64,{b64}"}]}]}, timeout=min(22, left))
                 if r.status_code == 200:
                     t = _clean_ans(r.json()["choices"][0]["message"].get("content") or "")
                     if t: return t
-                elif r.status_code == 429: _brk_trip(bk, _retry_after(r))
-                elif r.status_code in (401, 403): _brk_trip(bk, 900)
-                last = f"HTTP {r.status_code}"
+                    last = "رد فارغ"
+                else:
+                    last = f"HTTP {r.status_code} {_err_msg(r)}"
+                    if r.status_code == 429: _brk_trip(bk, _retry_after(r))
+                    elif r.status_code in (401, 403): _brk_trip(bk, 900)
+                    elif r.status_code >= 500: _brk_trip(bk, 15)
             except Exception as e:
-                last = str(e)[:60]
-    raise RuntimeError(f"Mistral vision: {last or 'مشغول'}")
+                last = str(e)[:80]
+    raise RuntimeError(f"Mistral vision: {last or 'انتهت مهلة القراءة أو الخدمة مشغولة'}")
 
 def read_image(image, mime="image/jpeg"):
-    """يقرأ نص الصورة: Gemini ثم Mistral ثم OCR.space. يرجع (text, engine)."""
+    """يقرأ الصورة بمهلة كلية: Gemini ثم Mistral ثم OCR.space."""
+    deadline = time.time() + IMAGE_READ_BUDGET
+    errors = []
     if GEMINI_KEYS:
-        try: return gemini_vision(image, VISION_PROMPT, mime), "رؤية ذكية"
-        except Exception as e: log.warning("gemini vision: %s", e)
-    if MISTRAL_KEYS:
-        try: return mistral_vision(image, VISION_PROMPT, mime), "رؤية ذكية"
-        except Exception as e: log.warning("mistral vision: %s", e)
-    if OCR_KEY:
-        return ocr_space(image), "OCR"
-    raise RuntimeError("لا توجد خدمة لقراءة الصور (أضف GEMINI_API_KEY_1 أو MISTRAL_API_KEY_1 أو OCR_API_KEY)")
+        try: return gemini_vision(image, VISION_PROMPT, mime, deadline), "رؤية ذكية"
+        except Exception as e:
+            errors.append("Gemini: " + str(e)[:100]); log.warning("gemini vision: %s", e)
+    if time.time() < deadline and MISTRAL_KEYS:
+        try: return mistral_vision(image, VISION_PROMPT, mime, deadline), "رؤية ذكية"
+        except Exception as e:
+            errors.append("Mistral: " + str(e)[:100]); log.warning("mistral vision: %s", e)
+    if time.time() < deadline and OCR_KEY:
+        try: return ocr_space(image, deadline), "OCR"
+        except Exception as e:
+            errors.append("OCR: " + str(e)[:100]); log.warning("ocr image: %s", e)
+    if not (GEMINI_KEYS or MISTRAL_KEYS or OCR_KEY):
+        raise RuntimeError("لا توجد خدمة لقراءة الصور؛ أضف GEMINI_API_KEY أو MISTRAL_API_KEY أو OCR_API_KEY")
+    raise RuntimeError("انتهت مهلة قراءة الصورة أو فشلت خدمات الرؤية: " + " | ".join(errors[:3]))
 
 
 # ── رأي صريح من السوشيال ميديا (ملازم / مدرّسون) ──
@@ -2097,7 +2132,7 @@ def chat_reply(uid, text, channel="telegram", name="", chat_id=0, save=True, his
     return ans
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    if not group and (from_image or classify_intent(question) != "chat"):
+    if not group and not from_image and classify_intent(question) != "chat":
         r = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
                       from_image=from_image, nocache=nocache, history_before_id=history_before_id)
         if r: return r
@@ -2154,7 +2189,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if intent == "follow" and not generic and (not nocache or history_before_id is not None):
         history = (db_history_before(uid, chat_id, history_before_id, MAX_HISTORY, source=chat_source)
                    if history_before_id is not None else db_history(uid, chat_id, MAX_HISTORY, source=chat_source))
-    label = "سؤال الطالب (نص مقروء من صورة أرسلها، حلّه أو اشرحه): " if from_image else "سؤال الطالب: "
+    label = "سؤال/أسئلة الطالب (نص مقروء من صورة أرسلها، حلّها أو اشرحها بترتيب واضح): " if from_image else "سؤال الطالب: "
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
     if kind in ANS_SHAPES: user_msg += f"\n(شكل الجواب: {ANS_SHAPES[kind]})"
@@ -2166,7 +2201,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     t0 = time.time()
     try:
         ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
-                  think="low" if kind == "problem" else "none")
+                  think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
         if not sim: raise
@@ -5905,7 +5940,8 @@ def ai_status():
          "كاش الأسئلة: <b>" + cache_s + "</b> (" + str(cnt) + " جواب، استُخدم " + str(hit) + " مرة)",
          "قواعد إضافية: <b>" + str(len(ai_rules())) + "</b> · البرومبت: <b>" + custom + "</b>",
          "قواطع مفتوحة الآن: <b>" + str(brk) + "</b> · " + gov_line(),
-         "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>"]
+         "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>",
+         "قراءة الصور: Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · مهلة القراءة <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
     if _LAST_ERR["t"]: t.append("آخر فشل كامل (قبل " + str(int((time.time() - _LAST_ERR["t"]) // 60)) + " د):\n<code>" + esc(_LAST_ERR["msg"][:700]) + "</code>")
     empty = [n for n, k in (("Groq", GROQ_KEYS), ("Gemini", GEMINI_KEYS), ("Mistral", MISTRAL_KEYS), ("OpenRouter", OPENROUTER_KEYS)) if not k]
     if empty: t.append("⚠️ ما اكو مفاتيح لـ: " + "، ".join(empty) + " (أضفها بـ env.txt على السيرفر)")
@@ -6106,17 +6142,31 @@ def on_photo(m):
     cid = m.chat.id if group else 0
     def job():
         wait = reply(m, "🔎 أقرأ الصورة وأحلّها...")
+        stage = "download"
         try:
-            text, _ = read_image(download(m.photo[-1].file_id))
+            image = download(m.photo[-1].file_id)
+            stage = "read"
+            text, _ = read_image(image)
             if len(text.strip()) < 8: raise RuntimeError("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.")
             STATS["photos"] += 1
             q = (caption + "\n" if caption else "") + text[:6000]
+            stage = "solve"
             ans, hits = ask_teacher(uid, q, guess_subject(q) or "", cid, "telegram", display_name(m.from_user), group, shown=("[صورة] " + caption).strip(), from_image=True, max_tokens=1800)
             del_msg(wait)
             send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb_for(uid, q, ans, group))     # النص المقروء لا يُعرض؛ الجواب فقط
         except Exception as e:
-            STATS["errors"] += 1; refund_daily(uid); log.warning("photo: %s", e)
-            edit_msg(wait.chat.id, wait.message_id, err_text(e, uid) if isinstance(e, (Busy, RuntimeError)) and (is_owner(uid) or "صورة" in str(e) or isinstance(e, Busy)) else "❌ ما كدرت أقرأ الصورة، جرّب صورة أوضح.")
+            STATS["errors"] += 1; refund_daily(uid); log.warning("photo %s failed: %s", stage, e)
+            if stage == "download":
+                msg = "❌ تعذّر تنزيل الصورة من تيليجرام. جرّب إرسالها مرة ثانية."
+            elif stage == "read":
+                msg = "❌ ما كدرت أقرأ نص الصورة. جرّب صورة أوضح، أو قصّ السؤال وخلي الكتابة أقرب."
+            elif isinstance(e, Busy):
+                msg = "⏳ قريت الصورة، بس خدمات الحل مزدحمة حالياً. أعد إرسال السؤال بعد لحظات."
+            elif isinstance(e, AllFailed):
+                msg = "⏳ قريت الصورة، بس مزوّدي الذكاء ما قدروا يحلونها هسه. حاول بعد دقيقة."
+            else:
+                msg = err_text(e, uid) if is_owner(uid) else "❌ قريت الصورة، لكن صار خطأ أثناء حل السؤال. جرّب بعد قليل."
+            edit_msg(wait.chat.id, wait.message_id, msg)
     STATS["requests"] += 1
     run_heavy(m, job, group=group)
 
