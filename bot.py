@@ -3055,7 +3055,7 @@ def qb_delete(codes):
     return n
 
 def qb_panel_text():
-    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "100") or 300); chan = qcfg("chan")
+    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "100") or 100); chan = qcfg("chan")
     chname = "غير مربوطة"
     if chan:
         try: chname = esc(bot.get_chat(int(chan)).title or chan)
@@ -3112,7 +3112,7 @@ def qb_callback(c, d, ed, chat_id, uid):
         return ed("📢 <b>ربط قناة الأسئلة</b>\n\n1) أضف البوت أدمن بالقناة (صلاحية نشر الرسائل).\n2) حوّل لي أي رسالة من القناة، أو أرسل معرّفها <code>@username</code> أو <code>-100…</code>.\n\nللإلغاء: /cancel",
                   types.InlineKeyboardMarkup([[types.InlineKeyboardButton("⬅️ رجوع", callback_data="qb:home")]]))
     elif a == "nochan": qcfg_set("chan", "")
-    elif a == "tgt": qcfg_set("target", max(50, min(20000, int(qcfg("target", "300") or 300) + int(p[2]))))
+    elif a == "tgt": qcfg_set("target", max(50, min(20000, int(qcfg("target", "100") or 100) + int(p[2]))))
     elif a == "gap": qcfg_set("gap", p[2])
     elif a == "idx":
         t, kb = qb_index_view(p[2] if len(p) > 2 else "all", int(p[3]) if len(p) > 3 else 0); return ed(t, kb)
@@ -5191,12 +5191,12 @@ def _book_audit_choice(answer_text, options):
         if len(winners) == 1:
             return next(iter(winners))
     match = re.search(
-        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：-]?\s*([أبجدABCD])",
+        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：-]?\s*([ابجدABCD])",
         answer, re.I
     )
     if match:
         letter = match.group(1).upper()
-        return {"أ": 0, "ب": 1, "ج": 2, "د": 3, "A": 0, "B": 1, "C": 2, "D": 3}.get(letter)
+        return {"ا": 0, "ب": 1, "ج": 2, "د": 3, "A": 0, "B": 1, "C": 2, "D": 3}.get(letter)
     return None
 
 
