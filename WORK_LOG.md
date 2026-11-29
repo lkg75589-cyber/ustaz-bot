@@ -255,3 +255,11 @@ This file records development work performed on the repository. Each entry disti
 - **Deployment status:** PR #43 remains open and is not deployed. Do not run the production `/update` command until CI passes and the change is merged. A live Telegram delivery of the revised HTML report is still pending.
 - **Next steps:** Re-run/inspect CI on this commit; merge PR #43 only after all checks pass; then request one production `/update` and verify that the owner receives the detailed HTML report.
 
+## 2026-11-29 — Merge detailed HTML update report after successful CI
+
+- **Pull request:** PR #43 (`Expand HTML update report with full audit details`) was squash-merged into `main` as commit `7b22057eec785d0d326ac1e15efc6a0d6f733447`.
+- **Final CI result:** Run #183 (`46235905945`) passed. Python compilation, all 114 discovered unit tests, JavaScript syntax validation, extracted PWA JavaScript validation, and JSON asset validation completed successfully.
+- **Post-merge repository check:** Confirmed that `main/bot.py` contains the detailed HTML report implementation and that `main/WORK_LOG.md` contains the development history for this change.
+- **Deployment status:** Merged to GitHub `main`, but the running Wispbyte instance has not yet been updated or verified. The revised HTML report has not yet been confirmed delivered to Telegram.
+- **Next step:** The owner must send `/update` to the running bot. After the host downloads the merged files and restarts, verify the update result and confirm receipt of the expanded owner-only HTML report.
+
