@@ -307,3 +307,5 @@ This file records development work performed on the repository. Each entry disti
 - **Bounded requests and breakers:** Use separate connect/read timeouts for Mistral Vision and OpenRouter. When all model/key combinations are temporarily blocked, report the nearest breaker cooldown rather than a generic timeout.
 - **Configuration and regression tests:** Align `.env.example` with the code defaults; add a regression scenario for Nemotron returning empty content, a missing model, and a later successful model. Assert that Nemotron reasoning is disabled and provider requests have bounded timeouts.
 - **Validation status:** Pending CI on this rebased branch. No Wispbyte secrets or settings were changed. Production behavior remains unverified until the owner updates the host and tests a new Mini App image.
+
+- **CI trigger branch:** This exact integrated source is mirrored on the CI-enabled branch so the repository workflow validates the same code proposed for merge.
