@@ -3005,12 +3005,19 @@ def qb_worker():
 def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False):
     """يسحب أسئلة جاهزة ومتحققاً منها لم يرها الطالب."""
     sub = subject if subject in SUBJECTS and subject != "general" else ""
-    sql = "SELECT * FROM qbank WHERE status='live' AND q!='—'"; p = []
-    if sub: sql += " AND subject=?"; p.append(sub)
-    if source_id: sql += " AND source_id=?"; p.append(int(source_id))
-    if uid: sql += " AND id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
+    sql = ("SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+           "FROM qbank q JOIN sources s ON s.id=q.source_id "
+           "WHERE q.status='live' AND q.q!='—'"); p = []
+    if sub: sql += " AND q.subject=?"; p.append(sub)
+    if source_id: sql += " AND q.source_id=?"; p.append(int(source_id))
+    if uid: sql += " AND q.id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
     sql += " ORDER BY random() LIMIT 500"
     with db() as con: rows = [dict(r) for r in con.execute(sql, p)]
+    rows = [
+        r for r in rows
+        if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
+        and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+    ]
     toks = [t for t in tokens(topic or "") if len(t) >= 3][:8]
     if toks:
         pref = [r for r in rows if any(t in ar_norm(r["q"] + " " + r["explain"]) for t in toks)]
