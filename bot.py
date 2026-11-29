@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, date
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import parse_qsl, urlparse, unquote
+from urllib.parse import parse_qsl, urlparse, unquote, urljoin
+from html.parser import HTMLParser
 
 def _load_env_files():
     """يقرأ .env أو env.txt (الهاتف لا يعرض الملفات التي تبدأ بنقطة، فيمكن رفعه باسم env.txt)."""
@@ -1245,11 +1246,12 @@ def is_student_textbook_source(hit):
     """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
     if not is_student_book_title(hit):
         return False
-    year = hit.get("year")
-    if year not in (None, ""):
-        return str(year).strip() == "2027"
+    year = str(hit.get("year") or "").strip()
     title = ar_norm(hit.get("title") or "")
-    return bool(re.search(r"(?<!\d)2027(?!\d)", title))
+    edition_text = ar_norm(year + " " + title).replace("–", "-").replace("—", "-")
+    if year and not re.search(r"(?<!\d)2027(?!\d)", year):
+        return False  # بيانات سنة قديمة تتقدم على أي رقم ورد في العنوان.
+    return bool(re.search(r"(?<!\d)2027(?!\d)", edition_text))
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
@@ -4342,12 +4344,197 @@ def _books_notify(txt):
         try: say(oid, txt, disable_web_page_preview=True)
         except Exception: pass
 
+_OFFICIAL_SIXTH_BOOKS_INDEX = "https://manahj.edu.iq/index.php?name=Pages&op=page&pid=151"
+_OFFICIAL_BOOK_HOSTS = {
+    "manahj.edu.iq", "www.manahj.edu.iq", "epedu.gov.iq", "www.epedu.gov.iq",
+    "drive.google.com", "drive.usercontent.google.com", "docs.google.com",
+}
+_OFFICIAL_BOOK_MAX_BYTES = 45 * 1024 * 1024
+
+
+class _OfficialBookAnchorParser(HTMLParser):
+    """استخراج روابط الكتب من فهرس الوزارة دون تنفيذ JavaScript أو اتباع روابط عشوائية."""
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self._href = None
+        self._text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            attrs = dict(attrs)
+            self._href = attrs.get("href")
+            self._text = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._href is not None:
+            label = re.sub(r"\s+", " ", html.unescape(" ".join(self._text))).strip()
+            href = self._href.strip()
+            if label and href:
+                self.items.append((label, href))
+            self._href = None
+            self._text = []
+
+
+def official_student_book_spec(label, href, page_is_2027=False):
+    """يرجع وصف كتاب طالب سادس علمي فقط؛ يرفض الأدلة والمتميزين والملازم والسنوات القديمة."""
+    combined = ar_norm(html.unescape((label or "") + " " + (href or "")))
+    banned = ("دليل مدرس", "دليل المعلم", "المتميزين", "ملزمه", "ملزمة",
+              "مؤشر", "مراجعه", "وزاري", "واجبات")
+    if any(x in combined for x in banned):
+        return None
+    if "السادس" not in combined and "sixth" not in combined:
+        return None
+    if "الادبي فقط" in combined or ("السادس الادبي" in combined and "العلمي" not in combined):
+        return None
+    has_year = bool(re.search(r"(?<!\d)2027(?!\d)", combined)) or bool(page_is_2027)
+    if not has_year:
+        return None
+
+    specs = (
+        ("math", ("الرياضيات", "رياضيات", "math"), "كتاب الرياضيات السادس العلمي 2027"),
+        ("physics", ("الفيزياء", "فيزياء", "physics"), "كتاب الفيزياء السادس العلمي 2027"),
+        ("chemistry", ("الكيمياء", "كيمياء", "chemistry"), "كتاب الكيمياء السادس العلمي 2027"),
+        ("biology", ("الاحياء", "احياء", "biology"), "كتاب الاحياء السادس العلمي 2027"),
+        ("arabic", ("العربي", "اللغة العربية", "arabic"), "كتاب العربي السادس الاعدادي 2027"),
+        ("islamic", ("الاسلامية", "التربية الاسلامية", "القران الكريم", "islamic"), "كتاب الاسلامية السادس الاعدادي 2027"),
+        ("english", ("الانكليزي", "الانجليزية", "اللغة الانكليزية", "english"), "كتاب الانكليزي السادس الاعدادي 2027"),
+    )
+    for subject, markers, title in specs:
+        if any(marker in combined for marker in markers):
+            if subject == "english" and ("نشاط" in combined or "activity" in combined):
+                title = "كتاب نشاط الانكليزي السادس الاعدادي 2027"
+            elif subject == "arabic":
+                if re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الثاني|2)", combined):
+                    title = "كتاب العربي الجزء الثاني السادس الاعدادي 2027"
+                elif re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الاول|1)", combined):
+                    title = "كتاب العربي الجزء الاول السادس الاعدادي 2027"
+                else:
+                    return None  # لا ندمج جزأي العربي في مصدر واحد بالخطأ.
+            return {"subject": subject, "title": title, "year": 2027, "url": href, "label": label}
+    return None
+
+
+def _official_book_url(url, base_url):
+    absolute = urljoin(base_url, url)
+    parsed = urlparse(absolute)
+    host = (parsed.hostname or "").lower()
+    if host not in _OFFICIAL_BOOK_HOSTS or parsed.scheme != "https":
+        raise RuntimeError("رابط خارج بوابة الوزارة أو Google Drive المسموح.")
+    # تحويل رابط معاينة Google Drive إلى رابط تنزيل مباشر.
+    match = re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
+    if host in ("drive.google.com", "docs.google.com") and match:
+        return "https://drive.google.com/uc?export=download&id=" + match.group(1)
+    return absolute
+
+
+def _download_official_book(url):
+    url = _official_book_url(url, _OFFICIAL_SIXTH_BOOKS_INDEX)
+    response = requests.get(url, timeout=(12, 60), allow_redirects=True,
+                            headers={"User-Agent": "UstazCurriculumSync/1.0"})
+    try:
+        final_host = (urlparse(response.url).hostname or "").lower()
+        if final_host not in _OFFICIAL_BOOK_HOSTS:
+            raise RuntimeError("تحويل التنزيل خرج إلى نطاق غير مسموح.")
+        response.raise_for_status()
+        data = response.content
+        if len(data) > _OFFICIAL_BOOK_MAX_BYTES:
+            raise RuntimeError("حجم الكتاب يتجاوز 45MB.")
+        if not data.startswith(b"%PDF-"):
+            raise RuntimeError("الرابط لم يرجع ملف PDF صالحاً؛ لم تتم فهرسته.")
+        return data
+    finally:
+        response.close()
+
+
+def sync_official_sixth_books(chat_id, import_books=False):
+    """يقرأ فهرس المديرية الرسمية، ويستورد فقط روابط كتب الطالب ذات علامة طبعة 2027."""
+    try:
+        response = requests.get(_OFFICIAL_SIXTH_BOOKS_INDEX, timeout=(12, 25),
+                                headers={"User-Agent": "UstazCurriculumSync/1.0"})
+        response.raise_for_status()
+        page = response.text[:5 * 1024 * 1024]
+        page_is_2027 = bool(re.search(r"العام الدراسي.{0,80}2026\s*[-–/]\s*2027", ar_norm(page)))
+    except Exception as e:
+        return say(chat_id, "❌ ما كدرت أوصل إلى فهرس المديرية العامة للمناهج: " + esc(str(e)[:180])
+                   + "\nما راح أستعمل مواقع إعادة رفع غير رسمية بدلاً عنه.")
+
+    parser = _OfficialBookAnchorParser()
+    parser.feed(page)
+    candidates, seen = [], set()
+    for label, href in parser.items:
+        spec = official_student_book_spec(label, href, page_is_2027)
+        if not spec:
+            continue
+        try:
+            spec["url"] = _official_book_url(spec["url"], _OFFICIAL_SIXTH_BOOKS_INDEX)
+        except Exception:
+            continue
+        key = (spec["subject"], spec["title"])
+        if key not in seen:
+            seen.add(key); candidates.append(spec)
+
+    if not candidates:
+        return say(chat_id,
+                   "⚠️ فهرس الوزارة المتاح حالياً ما أظهر روابط مباشرة ومثبتة لكتب الطالب للسادس العلمي بطبعة 2026–2027. "
+                   "ما استوردت أي نسخة قديمة أو من موقع ملازم. "
+                   "أبقيت مكتبة الأستاذ بدون تغيير إلى أن تظهر ملفات الطبعة المطلوبة.")
+
+    if not import_books:
+        lines = ["📚 <b>روابط كتب الطالب التي تم التحقق من عنوانها في فهرس الوزارة</b>"]
+        lines += [f"{i}. {esc(x['title'])} · {esc(subj_name(x['subject']))}" for i, x in enumerate(candidates, 1)]
+        lines.append("\nللاستيراد من بوابة الوزارة فقط: <code>/syncbooks import</code>")
+        return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
+
+    results = []
+    for item in candidates:
+        try:
+            with db() as con:
+                old = con.execute("SELECT id,year FROM sources WHERE title=? AND subject=? AND kind='book'",
+                                  (item["title"], item["subject"])).fetchone()
+            if old and str(old["year"] or "") == "2027":
+                results.append("↩️ موجود: " + item["title"]); continue
+            raw = _download_official_book(item["url"])
+            res = ingest_bytes(raw, item["title"].replace("/", "-") + ".pdf",
+                               item["title"], item["subject"], "book", 0, year=2027)
+            del raw
+            results.append(f"✅ {item['title']} · {res['pages']} صفحة · {res['chunks']} مقطع")
+            gc.collect()
+        except Exception as e:
+            results.append("❌ " + item["title"] + ": " + str(e)[:130])
+    out = ["📚 <b>نتيجة مزامنة كتب الوزارة</b>"] + results
+    out.append("\nراجع القائمة النهائية بالأمر <code>/books</code>.")
+    say(chat_id, "\n".join(out), disable_web_page_preview=True)
+
+
+@bot.message_handler(commands=["syncbooks"])
+@owner_only
+@safe
+def cmd_syncbooks(m):
+    mode = (_arg(m) or "").strip().lower()
+    if mode == "import":
+        reply(m, "⏳ بدأت مزامنة كتب الطالب من بوابة وزارة التربية الرسمية فقط.")
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
+    else:
+        reply(m, "أفحص فهرس الوزارة عن روابط كتب الطالب بطبعة 2026–2027...")
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
+
+
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
     """يتحقق من JSON الكتاب. يرجع (clean, "") أو (None, سبب الرفض)."""
     if not isinstance(d, dict) or d.get("v") != 1: return None, "صيغة غير مدعومة (الحقل v لازم يكون 1)"
     title = re.sub(r"\s+", " ", str(d.get("title") or "")).strip()
     if not 2 <= len(title) <= 120: return None, "العنوان مفقود أو طوله غير مقبول"
+    year = str(d.get("year") or "").strip()
+    if year and year not in ("2027", "2026-2027", "2026–2027"):
+        return None, "سنة الكتاب غير مقبولة؛ المطلوب طبعة 2026–2027"
+    if not year and not re.search(r"(?<!\d)2027(?!\d)", title):
+        return None, "لا توجد علامة تثبت أن هذا كتاب طبعة 2027"
     subject = subject_key(str(d.get("subject") or ""))
     if subject == "general": return None, "المادة غير معروفة: " + str(d.get("subject") or "")[:40]
     bid = str(d.get("book_id") or "")
@@ -4367,7 +4554,7 @@ def books_validate(d):
         if not 1 <= p <= 5000 or len(t) < 20: skipped += 1; continue
         pages.append((p, t))
     if not pages: return None, "كل الصفحات فارغة أو غير صالحة"
-    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace"))}, ""
+    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": 2027}, ""
 
 def books_process(m):
     """يستقبل ملف JSON موقّعاً من قناة الكتب: توقيع ← تحقق ← عدم تكرار ← فهرسة ← تقرير للمالك."""
@@ -4396,10 +4583,10 @@ def books_process(m):
             if dup: return rej(f"مكرر: «{title}» الجزء {part} مستورد سابقاً")
             if part == 1:
                 if same and not c["replace"]: return rej(f"يوجد كتاب بنفس العنوان والمادة (رقم {same['id']}). أعد الإرسال مع replace=true للاستبدال")
-                res = source_add(title, subject, "book", c["pages"], 0)
+                res = source_add(title, subject, "book", c["pages"], 0, year=c["year"])
             else:
                 if not first: return rej(f"الجزء {part} وصل قبل الجزء 1 (أرسل الأجزاء بالترتيب)")
-                res = source_add(title, subject, "book", c["pages"], 0, append_to=first["source_id"])
+                res = source_add(title, subject, "book", c["pages"], 0, year=c["year"], append_to=first["source_id"])
             with db() as con:
                 con.execute("INSERT INTO book_imports(book_id,part,source_id,pages,chunks,at) VALUES(?,?,?,?,?,?)", (bid, part, res["id"], res["pages"], res["chunks"], now_iso()))
             db_event(0, "book_imported", f"{res['id']}:{title}:{part}/{c['parts']}")
