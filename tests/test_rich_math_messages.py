@@ -125,3 +125,21 @@ class RichMathMessageTests(unittest.TestCase):
         })
         rendered = fn(r"\[\frac{a}{b}\]")
         self.assertEqual(rendered.strip(), r"<tg-math-block>\frac{a}{b}</tg-math-block>")
+
+    def test_nested_fraction_and_quadratic_formula_keep_full_structure(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        nested = r"\frac{\frac{a}{b}+\frac{c}{d}}{\sqrt{x^2+1}}"
+        rendered = fn("$" + nested + "$")
+        self.assertEqual(rendered.strip(), "<tg-math-block>" + nested + "</tg-math-block>")
+        quadratic = r"x_1=\frac{-b\pm\sqrt{b^2-4ac}}{2a}"
+        rendered = fn("$" + quadratic + "$")
+        self.assertEqual(rendered.strip(), "<tg-math-block>" + quadratic + "</tg-math-block>")
+
+    def test_inline_math_does_not_consume_adjacent_arabic_text(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        rendered = fn("القانون هو $F=ma$ ثم نعوض بالقيم.")
+        self.assertEqual(rendered, "القانون هو <tg-math>F=ma</tg-math> ثم نعوض بالقيم.")
