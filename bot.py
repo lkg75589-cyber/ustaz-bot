@@ -4620,10 +4620,22 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 try: path.unlink(missing_ok=True)
                 except Exception: pass
 
+    # بعد اكتمال الاستيراد، فعّل بناء بنك أسئلة مستند حصراً إلى كتب الطالب المقبولة.
+    with db() as con:
+        available = [dict(r) for r in con.execute(
+            "SELECT subject,title,kind,year,chunks FROM sources WHERE kind='book' AND chunks>0"
+        ).fetchall()]
+    available = [r for r in available if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
     out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي</b>"] + results
     out += ["", "⏸ لم تُستورد الكتب الإضافية التي لا تملك رابط PDF مباشر موثوقاً بعد."]
+    if available:
+        qcfg_set("on", "1")
+        out.append(f"🧠 فُهرست {len(available)} كتب/أجزاء صالحة؛ شغّلت توليد بنك الأسئلة منها فقط (الهدف الافتراضي 100 سؤال لكل مادة).")
+        out.append("افحص التقدم بالأمر <code>/qs</code>، ودقّق إجابات الأستاذ بالأمر <code>/bookaudit 20</code>.")
+    else:
+        out.append("لم أفعّل بنك الأسئلة؛ لا توجد كتب طالب 2027 مفهرسة يمكن الاعتماد عليها.")
     out.append("راجع الفهرس النهائي بالأمر <code>/books</code>.")
-    say(chat_id, "\n".join(out), disable_web_page_preview=True)
+    say(chat_id, "\\n".join(out), disable_web_page_preview=True)
 
 
 @bot.message_handler(commands=["syncbooks"])
