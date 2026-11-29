@@ -160,7 +160,7 @@ JOB_QUEUE_MAX = _int("JOB_QUEUE_MAX", 60)
 HTTP_WORKERS = _int("HTTP_WORKERS", 48)
 OCR_MAX_PAGES = _int("OCR_MAX_PAGES", 600)
 OCR_WORKERS = _int("OCR_WORKERS", 2, 1, 6)
-BOOK_SYNC_BATCH_PAGES = _int("BOOK_SYNC_BATCH_PAGES", 4, 1, 8)
+BOOK_SYNC_BATCH_PAGES = _int("BOOK_SYNC_BATCH_PAGES", 2, 1, 8)
 _FITZ_LOCK = threading.Lock()
 MAX_UPLOAD = _int("MAX_UPLOAD_MB", 40, 1, 200) * 1024 * 1024     # رفع الكتب من التطبيق
 UPLOAD_DEADLINE = 300
@@ -3722,7 +3722,31 @@ def notify_owner(key, text, cooldown=1800):
     return True
 
 # ── حاكم الذاكرة ────────────────────────────────────────────────
-MEM_LIMIT_MB = float(os.environ.get("MEM_LIMIT_MB", "512") or 512)
+def _detect_mem_limit_mb():
+    """استخدم حد الحاوية الفعلي من cgroup؛ لا تفترض 512MB إذا كانت الاستضافة أصغر."""
+    configured = os.environ.get("MEM_LIMIT_MB", "").strip()
+    if configured:
+        try:
+            value = float(configured)
+            if value > 0: return value
+        except (TypeError, ValueError):
+            log.warning("MEM_LIMIT_MB غير صالح؛ سأكتشف حد الذاكرة من النظام.")
+    for path in (
+        "/sys/fs/cgroup/memory.max",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+    ):
+        try:
+            raw = open(path, encoding="ascii").read().strip()
+            if raw.isdigit():
+                value = int(raw)
+                if 96 * 1024 * 1024 <= value < (1 << 60):
+                    return value / 1048576
+        except Exception:
+            pass
+    return 512.0
+
+
+MEM_LIMIT_MB = _detect_mem_limit_mb()
 GOV = {"mb": 0.0, "state": "ok", "peak": 0.0}
 
 def _read_txt(p):
