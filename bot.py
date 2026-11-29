@@ -20,8 +20,7 @@ from datetime import datetime, timedelta, date
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import parse_qsl, urlparse, unquote, urljoin
-from html.parser import HTMLParser
+from urllib.parse import parse_qsl, urlparse, unquote
 
 def _load_env_files():
     """يقرأ .env أو env.txt (الهاتف لا يعرض الملفات التي تبدأ بنقطة، فيمكن رفعه باسم env.txt)."""
@@ -191,6 +190,7 @@ SUBJECTS = {
     "english":   {"name": "الإنكليزي", "emoji": "🔤"},
     "arabic":    {"name": "العربي",    "emoji": "📖"},
     "islamic":   {"name": "الإسلامية", "emoji": "🕌"},
+    "french":    {"name": "الفرنسي",   "emoji": "🇫🇷"},
     "history":   {"name": "التاريخ",   "emoji": "🏛️"},
     "geography": {"name": "الجغرافية", "emoji": "🌍"},
     "general":   {"name": "عام",       "emoji": "📚"},
@@ -204,6 +204,7 @@ SUBJECT_PROMPTS = {
     "arabic":    "المادة الآن: اللغة العربية (نحو، صرف، بلاغة، أدب).",
     "english":   "المادة الآن: الإنكليزية. اشرح بالعربي وأعطِ أمثلة إنكليزية.",
     "islamic":   "المادة الآن: التربية الإسلامية. التزم بالدقة ولا تُفتِ بما لا تعلم.",
+    "french":    "المادة الآن: اللغة الفرنسية. اشرح القواعد والمفردات بالعربية مع الأمثلة الفرنسية الموجودة في الكتاب فقط.",
     "history":   "المادة الآن: التاريخ. رتّب الأحداث زمنياً.",
     "geography": "المادة الآن: الجغرافية.",
 }
@@ -254,6 +255,7 @@ _SUBJ_KW = [
     ("arabic", ["عربي", "نحو", "قواعد", "ادب", "بلاغه"]),
     ("english", ["انكليزي", "انجليزي", "english"]),
     ("islamic", ["اسلاميه", "اسلامي", "فقه", "قران", "حديث"]),
+    ("french", ["فرنسي", "فرنساوي", "french", "francais"]),
     ("history", ["تاريخ", "history"]),
     ("geography", ["جغرافيه", "جغرافية", "geography"]),
 ]
@@ -1223,7 +1225,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
     return good[:limit]
 
 SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
-    "math", "physics", "chemistry", "biology", "english", "arabic", "islamic"
+    "math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"
 ))
 
 
@@ -4344,175 +4346,239 @@ def _books_notify(txt):
         try: say(oid, txt, disable_web_page_preview=True)
         except Exception: pass
 
-_OFFICIAL_SIXTH_BOOKS_INDEX = "https://manahj.edu.iq/index.php?name=Pages&op=page&pid=151"
-_OFFICIAL_BOOK_HOSTS = {
-    "manahj.edu.iq", "www.manahj.edu.iq", "epedu.gov.iq", "www.epedu.gov.iq",
-    "drive.google.com", "drive.usercontent.google.com", "docs.google.com",
-}
-_OFFICIAL_BOOK_MAX_BYTES = 45 * 1024 * 1024
+# روابط ملفات الكتب المنشورة للطبعة 2026–2027. الروابط من مرآة تعليمية عامة
+# تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
+# لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
+SIXTH_2027_BOOKS = (
+    {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
+     "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
+     "source_page": "https://eduiiq.com/book/a65/"},
+    {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
+     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
+     "source_page": "https://eduiiq.com/book/a588/"},
+    {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
+     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
+     "source_page": "https://eduiiq.com/book/a67/"},
+    {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
+     "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
+     "source_page": "https://eduiiq.com/book/a69/"},
+    {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
+     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
+     "source_page": "https://eduiiq.com/book/a61/"},
+    {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
+     "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
+     "source_page": "https://eduiiq.com/book/a64/"},
+    {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
+     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
+     "source_page": "https://eduiiq.com/book/a62/"},
+    {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
+     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
+     "source_page": "https://eduiiq.com/book/a62/"},
+    {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
+     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
+     "source_page": "https://eduiiq.com/book/a6a/"},
+)
+
+# هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
+# يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
+SIXTH_2027_BOOKS_PENDING = (
+    {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
+     "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
+    {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
+     "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+    {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
+     "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+)
+
+_OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
+_OFFICIAL_BOOK_MIN_BYTES = 100 * 1024
 
 
-class _OfficialBookAnchorParser(HTMLParser):
-    """استخراج روابط الكتب من فهرس الوزارة دون تنفيذ JavaScript أو اتباع روابط عشوائية."""
-    def __init__(self):
-        super().__init__()
-        self.items = []
-        self._href = None
-        self._text = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag.lower() == "a":
-            attrs = dict(attrs)
-            self._href = attrs.get("href")
-            self._text = []
-
-    def handle_data(self, data):
-        if self._href is not None:
-            self._text.append(data)
-
-    def handle_endtag(self, tag):
-        if tag.lower() == "a" and self._href is not None:
-            label = re.sub(r"\s+", " ", html.unescape(" ".join(self._text))).strip()
-            href = self._href.strip()
-            if label and href:
-                self.items.append((label, href))
-            self._href = None
-            self._text = []
+def _allowed_drive_host(host):
+    host = (host or "").lower().rstrip(".")
+    return host in ("drive.google.com", "drive.usercontent.google.com",
+                    "docs.google.com") or host.endswith(".googleusercontent.com")
 
 
-def official_student_book_spec(label, href):
-    """يرجع وصف كتاب طالب سادس علمي فقط؛ سنة الطبعة يجب أن تكون مثبتة في رابط هذا الكتاب نفسه."""
-    combined = ar_norm(html.unescape((label or "") + " " + (href or "")))
-    banned = ("دليل مدرس", "دليل المعلم", "المتميزين", "ملزمه", "ملزمة",
-              "مؤشر", "مراجعه", "وزاري", "واجبات")
-    if any(x in combined for x in banned):
-        return None
-    if "السادس" not in combined and "sixth" not in combined:
-        return None
-    if "الادبي فقط" in combined or ("السادس الادبي" in combined and "العلمي" not in combined):
-        return None
-    # لا نرث سنة الصفحة العامة: قد تجمع الصفحة روابط طبعات قديمة وجديدة معاً.
-    if not re.search(r"(?<!\d)2027(?!\d)", combined):
-        return None
-
-    specs = (
-        ("math", ("الرياضيات", "رياضيات", "math"), "كتاب الرياضيات السادس العلمي 2027"),
-        ("physics", ("الفيزياء", "فيزياء", "physics"), "كتاب الفيزياء السادس العلمي 2027"),
-        ("chemistry", ("الكيمياء", "كيمياء", "chemistry"), "كتاب الكيمياء السادس العلمي 2027"),
-        ("biology", ("الاحياء", "احياء", "biology"), "كتاب الاحياء السادس العلمي 2027"),
-        ("arabic", ("العربي", "اللغة العربية", "arabic"), "كتاب العربي السادس الاعدادي 2027"),
-        ("islamic", ("الاسلامية", "التربية الاسلامية", "القران الكريم", "islamic"), "كتاب الاسلامية السادس الاعدادي 2027"),
-        ("english", ("الانكليزي", "الانجليزية", "اللغة الانكليزية", "english"), "كتاب الانكليزي السادس الاعدادي 2027"),
-    )
-    for subject, markers, title in specs:
-        if any(marker in combined for marker in markers):
-            if subject == "english" and ("نشاط" in combined or "activity" in combined):
-                title = "كتاب نشاط الانكليزي السادس الاعدادي 2027"
-            elif subject == "arabic":
-                part_two = any(marker in combined for marker in (
-                    "الجزء الثاني", "جزء ثاني", "part2", "part 2", "part-2", "part_2"
-                ))
-                part_one = any(marker in combined for marker in (
-                    "الجزء الاول", "جزء اول", "part1", "part 1", "part-1", "part_1"
-                ))
-                if part_two and not part_one:
-                    title = "كتاب العربي الجزء الثاني السادس الاعدادي 2027"
-                elif part_one and not part_two:
-                    title = "كتاب العربي الجزء الاول السادس الاعدادي 2027"
-                else:
-                    return None
-            return {"subject": subject, "title": title, "year": 2027, "url": href, "label": label}
-    return None
+def _drive_download_url(file_id, confirm=None):
+    url = "https://drive.google.com/uc?export=download&id=" + quote(str(file_id))
+    if confirm:
+        url += "&confirm=" + quote(str(confirm))
+    return url
 
 
-def _official_book_url(url, base_url):
-    absolute = urljoin(base_url, url)
-    parsed = urlparse(absolute)
-    host = (parsed.hostname or "").lower()
-    if host not in _OFFICIAL_BOOK_HOSTS or parsed.scheme != "https":
-        raise RuntimeError("رابط خارج بوابة الوزارة أو Google Drive المسموح.")
-    # تحويل رابط معاينة Google Drive إلى رابط تنزيل مباشر.
-    match = re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
-    if host in ("drive.google.com", "docs.google.com") and match:
-        return "https://drive.google.com/uc?export=download&id=" + match.group(1)
-    return absolute
-
-
-def _download_official_book(url):
-    url = _official_book_url(url, _OFFICIAL_SIXTH_BOOKS_INDEX)
-    response = requests.get(url, timeout=(12, 60), allow_redirects=True,
-                            headers={"User-Agent": "UstazCurriculumSync/1.0"})
+def _download_official_book_to_temp(book):
+    """جلب PDF من Google Drive بالتدفق إلى القرص حتى لا نخزن الكتب الكبيرة بالذاكرة."""
+    file_id = str(book.get("drive_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{15,80}", file_id):
+        raise RuntimeError("معرّف Google Drive غير صالح.")
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0 UstazCurriculumSync/1.0"})
+    response = None
+    temp_path = None
     try:
-        final_host = (urlparse(response.url).hostname or "").lower()
-        if final_host not in _OFFICIAL_BOOK_HOSTS:
-            raise RuntimeError("تحويل التنزيل خرج إلى نطاق غير مسموح.")
-        response.raise_for_status()
-        data = response.content
-        if len(data) > _OFFICIAL_BOOK_MAX_BYTES:
-            raise RuntimeError("حجم الكتاب يتجاوز 45MB.")
-        if not data.startswith(b"%PDF-"):
-            raise RuntimeError("الرابط لم يرجع ملف PDF صالحاً؛ لم تتم فهرسته.")
-        return data
+        url = _drive_download_url(file_id)
+        for attempt in range(2):
+            response = session.get(url, stream=True, allow_redirects=True, timeout=(20, 120))
+            host = (urlparse(response.url).hostname or "").lower()
+            if not _allowed_drive_host(host):
+                raise RuntimeError("تحويل التنزيل خرج إلى نطاق غير مسموح.")
+            response.raise_for_status()
+            length = response.headers.get("Content-Length")
+            if length and length.isdigit() and int(length) > _OFFICIAL_BOOK_MAX_BYTES:
+                raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+            iterator = response.iter_content(chunk_size=1024 * 1024)
+            first = next(iterator, b"")
+            if not first.startswith(b"%PDF-"):
+                # Google Drive قد يعرض صفحة تأكيد فحص الفيروسات للملفات الكبيرة.
+                html_parts = [first]
+                html_size = len(first)
+                for part in iterator:
+                    html_parts.append(part)
+                    html_size += len(part)
+                    if html_size >= 3 * 1024 * 1024:
+                        break
+                html_text = b"".join(html_parts).decode("utf-8", errors="ignore")
+                token = ""
+                for cookie in session.cookies:
+                    if cookie.name.startswith("download_warning"):
+                        token = cookie.value
+                        break
+                if not token:
+                    match = re.search(r"""name=["']confirm["']\s+value=["']([^"']+)""", html_text)
+                    if not match:
+                        match = re.search(r"[?&]confirm=([A-Za-z0-9_-]+)", html_text)
+                    if match:
+                        token = match.group(1)
+                response.close()
+                response = None
+                if not token or attempt:
+                    raise RuntimeError("Google Drive لم يعِد PDF مباشراً ولم يوفر رمز تأكيد تنزيل صالحاً.")
+                url = _drive_download_url(file_id, token)
+                continue
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf", dir=APP_DIR) as output:
+                temp_path = Path(output.name)
+                size = 0
+                for part in (first, *()):
+                    if part:
+                        size += len(part)
+                        if size > _OFFICIAL_BOOK_MAX_BYTES:
+                            raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+                        output.write(part)
+                for part in iterator:
+                    if not part:
+                        continue
+                    size += len(part)
+                    if size > _OFFICIAL_BOOK_MAX_BYTES:
+                        raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+                    output.write(part)
+            response.close()
+            response = None
+            if size < _OFFICIAL_BOOK_MIN_BYTES:
+                raise RuntimeError("حجم الملف أصغر من المتوقع لكتاب مدرسي.")
+            with open(temp_path, "rb") as check:
+                if check.read(5) != b"%PDF-":
+                    raise RuntimeError("الملف الذي تم تنزيله ليس PDF صالحاً.")
+            return temp_path
+        raise RuntimeError("تعذر تنزيل الملف من Google Drive.")
+    except Exception:
+        if temp_path:
+            try: temp_path.unlink(missing_ok=True)
+            except Exception: pass
+        raise
     finally:
-        response.close()
+        if response is not None:
+            try: response.close()
+            except Exception: pass
+        session.close()
+
+
+_BOOK_MARKERS = {
+    "math": ("رياضيات", "mathematics", "math"),
+    "physics": ("فيزياء", "physics"),
+    "chemistry": ("كيمياء", "chemistry"),
+    "biology": ("احياء", "biology"),
+    "islamic": ("اسلاميه", "islamic", "تربيه اسلاميه"),
+    "english": ("english", "انكليزي", "اللغة الانكليزية"),
+    "arabic": ("عربي", "arabic", "اللغة العربية"),
+    "french": ("فرنسي", "francais", "français"),
+}
+
+
+def _validate_official_book_pdf(path, book):
+    """يرفض ملفاً بصفحات مختلفة أو غلاف نصي لا يطابق المادة قبل إدخاله."""
+    if fitz is None:
+        raise RuntimeError("التحقق من عدد صفحات PDF يحتاج PyMuPDF.")
+    try:
+        doc = fitz.open(str(path))
+    except Exception as e:
+        raise RuntimeError("PDF تالف أو غير قابل للفتح: " + str(e)[:100])
+    try:
+        actual = len(doc)
+        expected = int(book["pages"])
+        if abs(actual - expected) > 2:
+            raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
+        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
+        normal = ar_norm(sample)
+        markers = _BOOK_MARKERS.get(book["subject"], ())
+        if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
+            raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
+        return actual, bool(normal.strip())
+    finally:
+        doc.close()
 
 
 def sync_official_sixth_books(chat_id, import_books=False):
-    """يقرأ فهرس المديرية الرسمية، ويستورد فقط روابط كتب الطالب ذات علامة طبعة 2027."""
-    try:
-        response = requests.get(_OFFICIAL_SIXTH_BOOKS_INDEX, timeout=(12, 25),
-                                headers={"User-Agent": "UstazCurriculumSync/1.0"})
-        response.raise_for_status()
-        page = response.text[:5 * 1024 * 1024]
-    except Exception as e:
-        return say(chat_id, "❌ ما كدرت أوصل إلى فهرس المديرية العامة للمناهج: " + esc(str(e)[:180])
-                   + "\nما راح أستعمل مواقع إعادة رفع غير رسمية بدلاً عنه.")
-
-    parser = _OfficialBookAnchorParser()
-    parser.feed(page)
-    candidates, seen = [], set()
-    for label, href in parser.items:
-        spec = official_student_book_spec(label, href)
-        if not spec:
-            continue
-        try:
-            spec["url"] = _official_book_url(spec["url"], _OFFICIAL_SIXTH_BOOKS_INDEX)
-        except Exception:
-            continue
-        key = (spec["subject"], spec["title"])
-        if key not in seen:
-            seen.add(key); candidates.append(spec)
-
-    if not candidates:
-        return say(chat_id,
-                   "⚠️ فهرس الوزارة المتاح حالياً ما أظهر روابط مباشرة ومثبتة لكتب الطالب للسادس العلمي بطبعة 2026–2027. "
-                   "ما استوردت أي نسخة قديمة أو من موقع ملازم. "
-                   "أبقيت مكتبة الأستاذ بدون تغيير إلى أن تظهر ملفات الطبعة المطلوبة.")
-
+    """يعرض ثم يستورد الكتب ذات روابط Drive المعروفة، بعد فحص PDF وعدد الصفحات."""
     if not import_books:
-        lines = ["📚 <b>روابط كتب الطالب التي تم التحقق من عنوانها في فهرس الوزارة</b>"]
-        lines += [f"{i}. {esc(x['title'])} · {esc(subj_name(x['subject']))}" for i, x in enumerate(candidates, 1)]
-        lines.append("\nللاستيراد من بوابة الوزارة فقط: <code>/syncbooks import</code>")
+        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines.append("")
+        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
+        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
+                  for x in SIXTH_2027_BOOKS_PENDING]
+        lines.append("")
+        lines.append("للتنزيل والفهرسة داخل مكتبة الأستاذ: <code>/syncbooks import</code>")
+        lines.append("المصادر روابط منشورة على مرآة تعليمية؛ يتم فحص الملف وعدد صفحاته قبل قبوله.")
         return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
 
     results = []
-    for item in candidates:
+    for item in SIXTH_2027_BOOKS:
+        path = None
         try:
             with db() as con:
-                old = con.execute("SELECT id,year FROM sources WHERE title=? AND subject=? AND kind='book'",
-                                  (item["title"], item["subject"])).fetchone()
-            if old and str(old["year"] or "") == "2027":
-                results.append("↩️ موجود: " + item["title"]); continue
-            raw = _download_official_book(item["url"])
-            res = ingest_bytes(raw, item["title"].replace("/", "-") + ".pdf",
-                               item["title"], item["subject"], "book", 0, year=2027)
-            del raw
-            results.append(f"✅ {item['title']} · {res['pages']} صفحة · {res['chunks']} مقطع")
+                existing = con.execute(
+                    "SELECT id,pages,year FROM sources WHERE title=? AND subject=? AND kind='book'",
+                    (item["title"], item["subject"])
+                ).fetchone()
+            if existing and str(existing["year"] or "") == "2027" and abs(int(existing["pages"] or 0) - item["pages"]) <= 2:
+                results.append("↩️ موجود ومفهرس: " + item["title"])
+                continue
+            if existing:
+                raise RuntimeError("يوجد مصدر بالعنوان نفسه لكن بياناته لا تطابق طبعة 2027؛ لم أستبدله تلقائياً.")
+
+            path = _download_official_book_to_temp(item)
+            actual, has_text = _validate_official_book_pdf(path, item)
+            res = ingest_bytes(path, path.name, item["title"], item["subject"], "book", 0, year=2027)
+            if int(res.get("pages") or 0) < max(20, int(item["pages"] * 0.80)):
+                source_delete(res["id"])
+                raise RuntimeError(f"استخراج النص غير مكتمل ({res.get('pages', 0)} من {actual} صفحة تقريباً)، حُذف الإدخال الجزئي.")
+            status = f"✅ {item['title']} · {res['pages']} صفحة مفهرسة · {res['chunks']} مقطع"
+            if not has_text:
+                status += " · تنبيه: غلاف PDF بلا نص قابل للاستخراج؛ اعتمد الفهرس على OCR"
+            results.append(status)
             gc.collect()
         except Exception as e:
-            results.append("❌ " + item["title"] + ": " + str(e)[:130])
-    out = ["📚 <b>نتيجة مزامنة كتب الوزارة</b>"] + results
-    out.append("\nراجع القائمة النهائية بالأمر <code>/books</code>.")
+            results.append("❌ " + item["title"] + ": " + str(e)[:160])
+        finally:
+            if path:
+                try: path.unlink(missing_ok=True)
+                except Exception: pass
+
+    out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي</b>"] + results
+    out += ["", "⏸ لم تُستورد الكتب الإضافية التي لا تملك رابط PDF مباشر موثوقاً بعد."]
+    out.append("راجع الفهرس النهائي بالأمر <code>/books</code>.")
     say(chat_id, "\n".join(out), disable_web_page_preview=True)
 
 
@@ -4522,10 +4588,10 @@ def sync_official_sixth_books(chat_id, import_books=False):
 def cmd_syncbooks(m):
     mode = (_arg(m) or "").strip().lower()
     if mode == "import":
-        reply(m, "⏳ بدأت مزامنة كتب الطالب من بوابة وزارة التربية الرسمية فقط.")
+        reply(m, "⏳ بدأت مزامنة الكتب ذات روابط التنزيل المباشر. سأفحص الصفحات والملفات قبل الفهرسة.")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
     else:
-        reply(m, "أفحص فهرس الوزارة عن روابط كتب الطالب بطبعة 2026–2027...")
+        reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
 
 
