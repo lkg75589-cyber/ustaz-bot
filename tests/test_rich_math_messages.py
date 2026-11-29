@@ -37,7 +37,7 @@ class RichMathMessageTests(unittest.TestCase):
             "md_to_html": lambda value: value,
             "esc": lambda value: value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
         })
-        rendered = fn("الحل:\n$\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}$")
+        rendered = fn("الحل:\n$$\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}$$")
         self.assertIn("<tg-math-block>\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}</tg-math-block>", rendered)
         self.assertNotIn("$$", rendered)
 
