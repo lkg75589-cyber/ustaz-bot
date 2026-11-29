@@ -1633,7 +1633,126 @@ def _order_list(raw, default):
     return o + [x for x in _PROV_NAMES if x not in o]
 
 def answer_order():
-    return _order_list(_xcache("llm_order", lambda: qcfg("llm_order", ""), 15), ANS_ORDER_DEF)
+    configured = _order_list(_xcache("llm_order", lambda: qcfg("llm_order", ""), 15), ANS_ORDER_DEF)
+    health_order = ai_health_order() if "AI_HEALTH" in globals() else []
+    return [x for x in health_order if x in configured] + [x for x in configured if x not in health_order] if health_order else configured
+
+# ── فحص صحة جميع مفاتيح وموديلات الذكاء الاصطناعي كل دقيقتين ──
+AI_HEALTH_INTERVAL = 120
+AI_HEALTH = {"checked_at": 0.0, "providers": {}, "models": {}, "order": [], "lock": threading.Lock()}
+AI_HEALTH_STOP = threading.Event()
+
+def _health_probe_oai(name, base, key, model, headers=None):
+    payload = {"model": model, "messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": 1, "temperature": 0}
+    started = time.monotonic()
+    response = requests.post(base.rstrip("/") + "/chat/completions",
+        headers={"Authorization": "Bearer " + key, **(headers or {})},
+        json=payload, timeout=(4, 8))
+    elapsed = (time.monotonic() - started) * 1000
+    if response.status_code != 200:
+        return False, elapsed, f"HTTP {response.status_code}: {_err_msg(response)[:100]}"
+    try:
+        choices = response.json().get("choices") or []
+        if not choices: return False, elapsed, "استجابة بلا choices"
+    except Exception as e:
+        return False, elapsed, "JSON غير صالح: " + str(e)[:70]
+    return True, elapsed, "OK"
+
+def _health_probe_gemini(key, model):
+    payload = {"contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
+               "generationConfig": {"maxOutputTokens": 1, "temperature": 0}}
+    started = time.monotonic()
+    response = gemini_call(key, payload, 8, fallback_limit=0, fallback_on_429=False, model_override=model)
+    elapsed = (time.monotonic() - started) * 1000
+    if response.status_code != 200:
+        return False, elapsed, f"HTTP {response.status_code}: {_err_msg(response)[:100]}"
+    try:
+        if not _gem_text(response): return False, elapsed, "رد فارغ"
+    except Exception as e:
+        return False, elapsed, "JSON غير صالح: " + str(e)[:70]
+    return True, elapsed, "OK"
+
+def run_ai_health_check():
+    """يفحص كل زوج مفتاح/موديل بطلب صغير، ثم يرتّب المزودين والموديلات حسب النجاح والسرعة."""
+    specs = [
+        ("groq", GROQ_BASE, GROQ_KEYS, GROQ_MODELS, None),
+        ("mistral", MISTRAL_BASE, MISTRAL_KEYS, MISTRAL_MODELS, None),
+        ("openrouter", OPENROUTER_BASE, OPENROUTER_KEYS, OPENROUTER_MODELS, {"HTTP-Referer": "https://ustaz-bot.app", "X-Title": "Ustaz Bot"}),
+        ("qwen", QWEN_BASE, QWEN_KEYS, QWEN_MODELS, None),
+        ("cerebras", CEREBRAS_BASE, CEREBRAS_KEYS, CEREBRAS_MODELS, None),
+    ]
+    provider_results, model_results = {}, {}
+    for name, base, keys, models, headers in specs:
+        outcomes = []
+        for model in list(dict.fromkeys(models)):
+            pair = []
+            for index, key in enumerate(keys):
+                try:
+                    ok, ms, detail = _health_probe_oai(name, base, key, model, headers)
+                except Exception as e:
+                    ok, ms, detail = False, 0.0, str(e)[:120]
+                pair.append({"key": index + 1, "ok": ok, "ms": round(ms), "detail": detail})
+            model_results[f"{name}/{model}"] = pair
+            if pair:
+                good = [x for x in pair if x["ok"]]
+                outcomes.append((model, bool(good), min((x["ms"] for x in good), default=999999)))
+        healthy = [x for x in outcomes if x[1]]
+        provider_results[name] = {"ok": bool(healthy), "models_ok": len(healthy),
+                                  "models_total": len(outcomes),
+                                  "best_ms": min((x[2] for x in healthy), default=None)}
+    gem_models = list(dict.fromkeys([GEMINI_MODEL, GEMINI_VISION_MODEL] + _gemini_candidates(GEMINI_KEYS[0])[:4] if GEMINI_KEYS else [GEMINI_MODEL, GEMINI_VISION_MODEL]))
+    for model in gem_models:
+        pair = []
+        for index, key in enumerate(GEMINI_KEYS):
+            try:
+                ok, ms, detail = _health_probe_gemini(key, model)
+            except Exception as e:
+                ok, ms, detail = False, 0.0, str(e)[:120]
+            pair.append({"key": index + 1, "ok": ok, "ms": round(ms), "detail": detail})
+        model_results[f"gemini/{model}"] = pair
+    gem_good = [(name, min(x["ms"] for x in pair if x["ok"])) for name, pair in
+                ((f"gemini/{m}", model_results[f"gemini/{m}"]) for m in gem_models)
+                if any(x["ok"] for x in pair)]
+    provider_results["gemini"] = {"ok": bool(gem_good), "models_ok": len(gem_good),
+                                  "models_total": len(gem_models),
+                                  "best_ms": min((x[1] for x in gem_good), default=None)}
+    # Mistral OCR endpoint is checked independently because it is not a chat-completions model.
+    ocr_ok = False
+    if MISTRAL_KEYS:
+        try:
+            started = time.monotonic()
+            rr = requests.get(MISTRAL_BASE + "/models", headers={"Authorization": "Bearer " + MISTRAL_KEYS[0]}, timeout=(4, 8))
+            ocr_ok = rr.status_code == 200
+            ocr_ms = round((time.monotonic() - started) * 1000)
+            model_results["mistral-ocr/" + MISTRAL_OCR_MODEL] = [{"key": 1, "ok": ocr_ok, "ms": ocr_ms, "detail": f"HTTP {rr.status_code}"}]
+        except Exception as e:
+            model_results["mistral-ocr/" + MISTRAL_OCR_MODEL] = [{"key": 1, "ok": False, "ms": 0, "detail": str(e)[:100]}]
+    # Stable preference order: healthy first, then lowest measured latency.
+    order = sorted(provider_results, key=lambda p: (
+        not provider_results[p]["ok"],
+        provider_results[p]["best_ms"] if provider_results[p]["best_ms"] is not None else 999999,
+        p))
+    with AI_HEALTH["lock"]:
+        AI_HEALTH.update(checked_at=time.time(), providers=provider_results, models=model_results, order=order)
+    return order
+
+def ai_health_loop():
+    time.sleep(8)
+    while not AI_HEALTH_STOP.is_set():
+        try:
+            order = run_ai_health_check()
+            log.info("AI health check: %s", " → ".join(order))
+        except Exception:
+            log.exception("AI health check failed")
+        AI_HEALTH_STOP.wait(AI_HEALTH_INTERVAL)
+
+def ai_health_order():
+    with AI_HEALTH["lock"]:
+        order = list(AI_HEALTH.get("order") or [])
+        checked = AI_HEALTH.get("checked_at", 0)
+    if order and time.time() - checked < AI_HEALTH_INTERVAL * 3:
+        return order
+    return answer_order()
 
 def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline, errors, state, headers=None, on_delta=None):
     """مزوّد متوافق مع OpenAI: يجرّب (موديل × مفتاح) بالتناوب مع قاطع لكل زوج. يرجع نصاً أو None."""
@@ -6061,6 +6180,17 @@ def ai_status():
          "قواطع مفتوحة الآن: <b>" + str(brk) + "</b> · " + gov_line(),
          "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>",
          "قراءة الصور: Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + " · " + str(IMAGE_GEMINI_BUDGET) + "ث حد أقصى) · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + " · " + str(IMAGE_MISTRAL_VISION_BUDGET) + "ث حد أقصى) · Mistral OCR <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_OCR_MODEL) + ") · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · المهلة الكلية <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
+    with AI_HEALTH["lock"]:
+        health_at = AI_HEALTH["checked_at"]
+        health_providers = dict(AI_HEALTH["providers"])
+        health_order = list(AI_HEALTH["order"])
+    if health_at:
+        age = max(0, int(time.time() - health_at))
+        health_text = " · ".join(
+            esc(name) + ((" <b>سليم</b> " + str(info.get("best_ms") or 0) + "ms") if info.get("ok") else " <b>متعطّل</b>")
+            for name, info in health_providers.items())
+        t.append("فحص المفاتيح والموديلات: كل دقيقتين · آخر فحص قبل " + str(age) + "ث\n" + health_text +
+                 "\nالأولوية الحالية: <b>" + esc(" ← ".join(health_order)) + "</b>")
     with _VISION_LOCK: vision_last = dict(VISION_LAST)
     if vision_last["at"]:
         age = max(0, int(time.time() - vision_last["at"]))
@@ -9249,8 +9379,8 @@ def tunnel_loop():
 
 # ── تحديث تلقائي من GitHub: يسحب main.py و index.html ويعيد التشغيل إذا تغيّرا ──
 GH_MAIN = _env("GITHUB_MAIN_FILE") or os.path.basename(os.path.abspath(__file__))     # اسم ملف البوت بالمستودع (افتراضياً نفس اسم الملف اللي يشتغل)
-GH_FILES = ((GH_MAIN, os.path.abspath(__file__)), ("index.html", os.path.join(APP_DIR, "index.html")), ("world.js", os.path.join(STATIC_DIR, "world.js")), ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")), ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")), ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")), ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")), ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")), ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")), ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")))
-GH_OPTIONAL = {"world.js", "atlas.png", "atlas.json", "stickers.webp", "stickers.json", "icon-192.png", "icon-512.png", "icon-maskable.png"}
+GH_FILES = ((GH_MAIN, os.path.abspath(__file__)), ("VERSION_REPORT.html", os.path.join(APP_DIR, "VERSION_REPORT.html")), ("index.html", os.path.join(APP_DIR, "index.html")), ("world.js", os.path.join(STATIC_DIR, "world.js")), ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")), ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")), ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")), ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")), ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")), ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")), ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")))
+GH_OPTIONAL = {"VERSION_REPORT.html", "world.js", "atlas.png", "atlas.json", "stickers.webp", "stickers.json", "icon-192.png", "icon-512.png", "icon-maskable.png"}
 def _gh_hdr():
     h = {"User-Agent": "teacher-bot-updater"}
     if GH_TOKEN: h["Authorization"] = f"token {GH_TOKEN}"
@@ -9316,7 +9446,18 @@ def selfupdate(force=False):
         tmp = path + ".new"
         with open(tmp, "wb") as f: f.write(data)
         os.replace(tmp, path)
-    return list(new)
+    changed = list(new)
+    if "VERSION_REPORT.html" in changed:
+        report_path = dict((name, path) for name, path, _data, _cur in [(n, *v) for n, v in new.items()])["VERSION_REPORT.html"]
+        # تقارير الإصدارات خاصة بالمالك فقط؛ لا نستخدم admins_cached() هنا عمداً.
+        for owner_id in sorted(OWNER_IDS):
+            try:
+                with open(report_path, "rb") as report_file:
+                    bot.send_document(owner_id, report_file, visible_file_name="ustaz-version-report.html",
+                                      caption="📦 تقرير تحديث الأستاذ — المالك فقط")
+            except Exception as e:
+                log.warning("owner release report %s: %s", owner_id, str(e)[:100])
+    return changed
 
 def _restart():
     log.warning("🔄 تحديث من GitHub: إعادة تشغيل البوت")
@@ -9382,6 +9523,7 @@ def main():
     threading.Thread(target=web_supervisor, daemon=True, name="web").start()
     threading.Thread(target=maintenance_loop, daemon=True, name="maint").start()
     threading.Thread(target=remind_loop, daemon=True, name="remind").start()
+    threading.Thread(target=ai_health_loop, daemon=True, name="ai-health").start()
     if GH_REPO: threading.Thread(target=update_loop, daemon=True, name="ghupdate").start(); log.info("🔁 تحديث تلقائي من GitHub: %s@%s كل %d د", GH_REPO, GH_BRANCH, GH_EVERY)
     if NGROK_TOKEN: threading.Thread(target=ngrok_loop, daemon=True, name="ngrok").start()
     elif not WEB["url"] or CF_TUNNEL_TOKEN: threading.Thread(target=tunnel_loop, daemon=True, name="tunnel").start()
