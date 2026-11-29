@@ -9618,7 +9618,8 @@ def _update_report_html(changed, error="", trigger="manual"):
     except Exception:
         memory_text = "غير متاح"
     python_text = os.sys.version.split()[0] if getattr(os, "sys", None) else "غير متاح"
-    runtime_file = os.path.basename(os.path.abspath(__file__))
+    runtime_path = globals().get("__file__", os.path.join(APP_DIR, "bot.py"))
+    runtime_file = os.path.basename(os.path.abspath(runtime_path))
     validation_note = (
         "هذه فحوصات محلية نفذها محدّث البوت قبل استبدال الملفات. "
         "اختبارات المشروع الشاملة لا تُنفّذ على خادم الاستضافة؛ افتح سجل GitHub Actions للتحقق منها. "
