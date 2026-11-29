@@ -54,7 +54,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         ask_multi.assert_called_once()
         ask_one.assert_not_called()
 
-    def test_read_image_passes_one_shared_deadline_to_fallbacks(self):
+    def test_read_image_reserves_time_for_each_fallback_provider(self):
         calls = []
         def fail_gemini(_image, _prompt, _mime, deadline):
             calls.append(("gemini", deadline))
@@ -74,6 +74,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         read_image = load_function("read_image", {
             "time": clock,
             "IMAGE_READ_BUDGET": 40,
+            "IMAGE_GEMINI_BUDGET": 14,
+            "IMAGE_MISTRAL_VISION_BUDGET": 10,
             "GEMINI_KEYS": ["gem-key"],
             "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
@@ -91,7 +93,12 @@ class ImageQuestionPipelineTests(unittest.TestCase):
 
         self.assertEqual(read_image(b"image", "image/jpeg"), ("سؤال مقروء", "OCR"))
         self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "mistral_ocr", "ocr"])
-        self.assertEqual({deadline for _name, deadline in calls}, {140.0})
+        self.assertEqual(calls, [
+            ("gemini", 114.0),
+            ("mistral", 110.0),
+            ("mistral_ocr", 140.0),
+            ("ocr", 140.0),
+        ])
 
     def test_gemini_vision_falls_back_from_restricted_custom_model(self):
         calls = []
@@ -115,6 +122,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "IMAGE_READ_BUDGET": 40,
             "GEMINI_KEYS": ["key-1"],
             "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+            "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
             "llm_slot": lambda **_k: Slot(),
             "_brk_open": lambda _k: False,
             "_brk_trip": lambda *_a: None,
@@ -126,6 +134,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         })
         self.assertEqual(vision(b"image", "read", deadline=140), "النص المقروء")
         self.assertEqual([model for model, _timeout in calls], ["gemini-2.5-flash", "gemini-3.8-flash"])
+        self.assertEqual(vision.__globals__["_GEMINI_VISION_USED"].model, "gemini-3.8-flash")
 
     def test_mistral_ocr_uses_base64_image_and_parses_markdown(self):
         response = Mock()
@@ -248,6 +257,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
     def test_vision_and_answer_budgets_are_bounded_and_configurable(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)', source)
+        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 14, 5, 40)', source)
+        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 10, 5, 40)', source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
         self.assertIn("fallback_limit=0, fallback_on_429=False", source)
         self.assertIn("budget=IMAGE_ANSWER_BUDGET if from_image else None", source)
