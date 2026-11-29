@@ -242,3 +242,16 @@ This file records development work performed on the repository. Each entry disti
 - **Regression coverage:** Added tests for single-pass image solving, unchanged typed multi-question splitting, shared OCR fallback deadline, missing vision-provider configuration, stage-specific photo messages, and configured time budgets.
 - **Validation status:** Pending GitHub Actions CI. Actual provider-key health and live Telegram image tests require the running host and its private environment variables; those are not accessible through the repository.
 - **Deployment status:** Isolated on fix/photo-question-speed-errors; not merged or deployed yet.
+
+## 2026-11-29 — Expand owner-only HTML update reports and record the audit trail
+
+- **Owner request:** Make the HTML update report substantially more detailed, and keep a durable record of the development work.
+- **Report changes:** Expanded the owner-only HTML report with a per-file before/after size and SHA-256 table; latest Git commit metadata; update trigger, timestamp, repository/branch, runtime filename, Python version, and memory snapshot; a categorized change summary; recorded updater validation results; direct GitHub Actions links; and explicit limitations explaining that server-side file checks do not prove live feature behavior. Secrets, API keys, tokens, and student data remain excluded. Delivery remains restricted to configured owner IDs.
+- **CI finding 1:** The first PR run failed because the isolated report unit test did not provide the `requests` module used only to URL-encode a branch name. **Fix:** Removed that unnecessary dependency from URL construction.
+- **CI finding 2:** The second run failed because the isolated test namespace did not provide the `platform` module. **Fix:** Read the Python version from the standard `os.sys` runtime object instead.
+- **CI finding 3:** The third run failed because the isolated test namespace does not define `__file__`. **Fix in this commit:** Resolve the runtime filename from `__file__` when available, with the known application path under `APP_DIR` as a safe fallback.
+- **Files changed:** `bot.py`, `WORK_LOG.md`.
+- **Validation status:** Earlier CI runs reached the full unit-test suite (114 tests); the report test exposed the isolated-namespace compatibility issues above. The latest run failed only at report construction before the remaining validation steps. CI must pass on the current commit before merge.
+- **Deployment status:** PR #43 remains open and is not deployed. Do not run the production `/update` command until CI passes and the change is merged. A live Telegram delivery of the revised HTML report is still pending.
+- **Next steps:** Re-run/inspect CI on this commit; merge PR #43 only after all checks pass; then request one production `/update` and verify that the owner receives the detailed HTML report.
+
