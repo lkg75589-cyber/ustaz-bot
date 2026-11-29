@@ -2778,6 +2778,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
     if kind in ANS_SHAPES: user_msg += f"\n(شكل الجواب: {ANS_SHAPES[kind]})"
+    if from_image and is_math_image_question(question):
+        user_msg += "\n" + MATH_IMAGE_ANSWER_POLICY
     if hits:
         user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
     else:
@@ -7298,7 +7300,7 @@ def on_photo(m):
             stage = "read"
             try: edit_msg(wait.chat.id, wait.message_id, "🔎 وصلت الصورة، أقرأ النص والرسم...")
             except Exception: pass
-            text, _ = read_image(image)
+            text, _ = read_image_for_question(image)
             if not text.strip(): raise RuntimeError("خدمة قراءة الصور لم تُرجع أي نص. أعد المحاولة أو أرسل قصاصة أقرب للسؤال.")
             STATS["photos"] += 1
             q = (caption + "\n" if caption else "") + text[:6000]
@@ -8093,7 +8095,7 @@ def api_ocr(uid, user, body):
         shown = ("[صورة] " + question).strip()
         message_id = db_save_message(uid, "user", shown or "[صورة]", "miniapp", chat_id)
         try:
-            text, _ = read_image(img, mime)
+            text, _ = read_image_for_question(img, mime)
             text = str(text or "").strip()
             if not text:
                 raise RuntimeError("خدمات قراءة الصورة لم تستخرج نصاً.")
