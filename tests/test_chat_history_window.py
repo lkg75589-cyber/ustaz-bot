@@ -41,6 +41,7 @@ class ChatHistoryWindowTests(unittest.TestCase):
             "db": db,
             "_app_chat_id": lambda body: int(body.get("chat_id") or 0),
             "err": lambda message, status=400: {"error": message, "status": status},
+            "display_history_content": lambda content: str(content or "").split("\\n\\n[النص المستخرج من الصورة - سياق داخلي]\\n", 1)[0],
         })
 
     def tearDown(self):
