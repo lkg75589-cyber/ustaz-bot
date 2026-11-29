@@ -2084,13 +2084,13 @@ VISION_PROMPT = (
 )
 
 MATH_VERIFY_PROMPT = (
-    "أنت مدقق مستقل لقراءة المسائل الرياضية من الصور. الصورة الأصلية هي المرجع الوحيد، والنص الأولي أدناه قد يحتوي أخطاء OCR.\\n"
-    "[النص الأولي]\\n" 
+    "أنت مدقق مستقل لقراءة المسائل الرياضية من الصور. الصورة الأصلية هي المرجع الوحيد، والنص الأولي أدناه قد يحتوي أخطاء OCR.\n"
+    "[النص الأولي]\n" 
 )
 def math_verify_prompt(transcription):
     return (
         MATH_VERIFY_PROMPT + str(transcription or "")[:4200] +
-        "\\n[نهاية النص الأولي]\\n\\n"
+        "\n[نهاية النص الأولي]\n\n"
         "أعد قراءة الصورة وقارن كل رمز في النص الأولي بالصورة. صحّح النص فقط عند وجود اختلاف واضح. "
         "افحص خصوصاً: البسط والمقام، حدود الكسر، الأقواس التي تحيط بالكسر أو التعبير، موقع الأس ومقدار امتداده، "
         "إشارة الأس، الجذر وما يقع تحته، الإشارات والرموز والأعداد المركبة. "
@@ -7076,7 +7076,7 @@ def ai_status():
          "قواعد إضافية: <b>" + str(len(ai_rules())) + "</b> · البرومبت: <b>" + custom + "</b>",
          "قواطع مفتوحة الآن: <b>" + str(brk) + "</b> · " + gov_line(),
          "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>",
-         "قراءة الصور: Gemini Vision <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + " · " + str(IMAGE_GEMINI_BUDGET) + "ث) · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + " · " + str(IMAGE_MISTRAL_VISION_BUDGET) + "ث) · OpenRouter Vision <b>" + str(len(OPENROUTER_KEYS)) + "</b> (" + esc(", ".join(OPENROUTER_VISION_MODELS)) + " · " + str(IMAGE_OPENROUTER_BUDGET) + "ث) · Mistral OCR <b>" + ("مفعّل اختيارياً" if MISTRAL_OCR_ENABLED else "معطّل افتراضياً بسبب HTTP 402") + "</b> · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · المهلة الكلية <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
+         "قراءة الصور: Gemini Vision <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + " · " + str(IMAGE_GEMINI_BUDGET) + "ث) · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + " · " + str(IMAGE_MISTRAL_VISION_BUDGET) + "ث) · OpenRouter Vision <b>" + str(len(OPENROUTER_KEYS)) + "</b> (" + esc(", ".join(OPENROUTER_VISION_MODELS)) + " · " + str(IMAGE_OPENROUTER_BUDGET) + "ث) · Mistral OCR <b>" + ("مفعّل اختيارياً" if MISTRAL_OCR_ENABLED else "معطّل افتراضياً بسبب HTTP 402") + "</b> · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · مراجعة المعادلات <b>" + str(IMAGE_MATH_VERIFY_BUDGET) + "ث</b> · المهلة الكلية <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
     ocr_cooldown = max(0, int(MISTRAL_OCR_DISABLED_UNTIL - time.time()))
     if ocr_cooldown:
         t.append("Mistral OCR: <b>متوقف مؤقتاً بسبب HTTP 402</b> · المتبقي <b>" + str(ocr_cooldown) + "ث</b>")
