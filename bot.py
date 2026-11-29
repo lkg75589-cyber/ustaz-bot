@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, date
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import parse_qsl, urlparse, unquote
+from urllib.parse import parse_qsl, urlparse, unquote, quote
 
 def _load_env_files():
     """يقرأ .env أو env.txt (الهاتف لا يعرض الملفات التي تبدأ بنقطة، فيمكن رفعه باسم env.txt)."""
@@ -4460,12 +4460,10 @@ def _download_official_book_to_temp(book):
             with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf", dir=APP_DIR) as output:
                 temp_path = Path(output.name)
                 size = 0
-                for part in (first, *()):
-                    if part:
-                        size += len(part)
-                        if size > _OFFICIAL_BOOK_MAX_BYTES:
-                            raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
-                        output.write(part)
+                size = len(first)
+                if size > _OFFICIAL_BOOK_MAX_BYTES:
+                    raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+                output.write(first)
                 for part in iterator:
                     if not part:
                         continue
