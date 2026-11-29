@@ -9617,18 +9617,18 @@ def _update_report_html(changed, error="", trigger="manual"):
         memory_text = gov_line() if "GOV" in globals() else "غير متاح"
     except Exception:
         memory_text = "غير متاح"
-    python_text = platform.python_version()
+    python_text = os.sys.version.split()[0] if getattr(os, "sys", None) else "غير متاح"
     runtime_file = os.path.basename(os.path.abspath(__file__))
     validation_note = (
         "هذه فحوصات محلية نفذها محدّث البوت قبل استبدال الملفات. "
-        "اختبارات CI الشاملة لا تُشغّل من داخل خادم الاستضافة؛ افتح سجل GitHub Actions للتحقق منها. "
+        "اختبارات المشروع الشاملة لا تُنفّذ على خادم الاستضافة؛ افتح سجل GitHub Actions للتحقق منها. "
         "كما أن نجاح تنزيل الملف وفحصه لا يثبت وحده نجاح كل ميزة بعد إعادة التشغيل."
     )
 
     return (
         "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>التقرير التفصيلي - الأستاذ</title><style>"
+        "<title>تقرير تحديث المدرّس الذكي - التقرير التفصيلي</title><style>"
         "body{font-family:Tahoma,Arial,sans-serif;background:#f3f5f9;color:#182230;margin:0;padding:18px;line-height:1.8}"
         "main{max-width:1050px;margin:auto;background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:24px}"
         "h1{font-size:25px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}"
