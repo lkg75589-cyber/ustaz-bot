@@ -2925,6 +2925,28 @@ def download(file_id, limit=MAX_FILE):
         raise RuntimeError(f"الملف أكبر من {limit // (1024 * 1024)}MB")
     return bot.download_file(info.file_path)
 
+def download_photo(file_id, limit=MAX_FILE):
+    """تنزيل صورة تيليجرام بمهلة شبكة صريحة وحد أقصى للحجم."""
+    info = bot.get_file(file_id)
+    if info.file_size and info.file_size > limit:
+        raise RuntimeError(f"الصورة أكبر من {limit // (1024 * 1024)}MB")
+    url = "https://api.telegram.org/file/bot%s/%s" % (BOT_TOKEN, info.file_path)
+    response = requests.get(url, stream=True, timeout=(10, 20))
+    try:
+        response.raise_for_status()
+        data = bytearray()
+        for chunk in response.iter_content(65536):
+            if not chunk:
+                continue
+            data.extend(chunk)
+            if len(data) > limit:
+                raise RuntimeError(f"الصورة أكبر من {limit // (1024 * 1024)}MB")
+        if not data:
+            raise RuntimeError("وصل ملف الصورة فارغاً من تيليجرام")
+        return bytes(data)
+    finally:
+        response.close()
+
 def is_group(m):
     return m.chat.type in ("group", "supergroup")
 
@@ -6144,13 +6166,19 @@ def on_photo(m):
         wait = reply(m, "🔎 أقرأ الصورة وأحلّها...")
         stage = "download"
         try:
-            image = download(m.photo[-1].file_id)
+            try: edit_msg(wait.chat.id, wait.message_id, "⬇️ أنزّل الصورة من تيليجرام...")
+            except Exception: pass
+            image = download_photo(m.photo[-1].file_id)
             stage = "read"
+            try: edit_msg(wait.chat.id, wait.message_id, "🔎 وصلت الصورة، أقرأ النص والرسم...")
+            except Exception: pass
             text, _ = read_image(image)
             if len(text.strip()) < 8: raise RuntimeError("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.")
             STATS["photos"] += 1
             q = (caption + "\n" if caption else "") + text[:6000]
             stage = "solve"
+            try: edit_msg(wait.chat.id, wait.message_id, "🧠 قريت الصورة، هسه أحل السؤال...")
+            except Exception: pass
             ans, hits = ask_teacher(uid, q, guess_subject(q) or "", cid, "telegram", display_name(m.from_user), group, shown=("[صورة] " + caption).strip(), from_image=True, max_tokens=1800)
             del_msg(wait)
             send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb_for(uid, q, ans, group))     # النص المقروء لا يُعرض؛ الجواب فقط
