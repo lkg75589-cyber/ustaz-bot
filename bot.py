@@ -1249,7 +1249,7 @@ def is_student_textbook_source(hit):
     if year not in (None, ""):
         return str(year).strip() == "2027"
     title = ar_norm(hit.get("title") or "")
-    return bool(re.search(r"(?<!\\d)2027(?!\\d)", title))
+    return bool(re.search(r"(?<!\d)2027(?!\d)", title))
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
