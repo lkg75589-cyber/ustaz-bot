@@ -354,8 +354,9 @@ def _script(m, table, mark):
     return conv if conv.translate({ord(c): None for c in "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"}) == "" else f"{mark}({body})"
 
 def latex_to_unicode(s):
-    """تحويل LaTeX إلى نص مقروء في تيليجرام (الذي لا يعرض LaTeX)."""
-    s = s.replace("$$", "\n").replace("$", "")
+    """تحويل LaTeX إلى نص مقروء في تيليجرام القديم مع تطبيع أوامر الرياضيات."""
+    s = normalize_math(s)
+    s = s.replace("$", "\n").replace("$", "")
     for _ in range(3):
         s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}",
                    lambda m: (f"{m.group(1)}/{m.group(2)}" if re.fullmatch(r"\w+", m.group(1)) and re.fullmatch(r"\w+", m.group(2))
@@ -3378,12 +3379,12 @@ def split_long(text, limit=MAX_LEN):
 
 def rich_math_html(text):
     """تحويل Markdown مع صيغ LaTeX إلى Rich HTML يفهمه Telegram Bot API 10.1+."""
-    text = (text or "").replace("\\[", "$$").replace("\\]", "$$").replace("\\(", "$").replace("\\)", "$")
+    text = normalize_math((text or "").replace("\\[", "$").replace("\\]", "$").replace("\\(", "$").replace("\\)", "$"))
     pattern = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\$)(.+?)(?<!\\)\$(?!\$)", re.S)
     out, pos = [], 0
     for match in pattern.finditer(text):
         out.append(md_to_html((text or "")[pos:match.start()]))
-        formula = next((x for x in match.groups() if x is not None), "").strip()
+        formula = repair_latex_formula(next((x for x in match.groups() if x is not None), "").strip())
         display = match.group(1) is not None
         tag = "tg-math-block" if display else "tg-math"
         out.append(f"<{tag}>{esc(formula)}</{tag}>")
