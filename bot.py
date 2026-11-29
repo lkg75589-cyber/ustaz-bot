@@ -3693,7 +3693,7 @@ def send_answer_widget(chat_id, text, m=None, kb=None, hits=None):
 
 
 def send_answer(chat_id, text, m=None, kb=None, hits=None):
-    parts = split_long(text)
+    parts = split_long(text, limit=1500 if m is not None and _answer_widget_enabled(m) else MAX_LEN)
     srcs = fmt_sources(hits or [])
     for i, part in enumerate(parts):
         last = i == len(parts) - 1
@@ -3707,25 +3707,9 @@ def send_answer(chat_id, text, m=None, kb=None, hits=None):
                              hits=hits if last else None):
             continue
         legacy = tg_text(part)
-        foot = ("\\n\\n📖 <i>من المصادر: " + " • ".join(esc(s) for s in srcs) + "</i>") if last and srcs else ""
+        foot = ("\n\n📖 <i>من المصادر: " + " • ".join(esc(s) for s in srcs) + "</i>") if last and srcs else ""
         body = md_to_html(legacy) + foot
-        plain = legacy + (("\\n\\n📖 من المصادر: " + " • ".join(srcs)) if last and srcs else "")
-        _tg(lambda: (bot.reply_to(m, body, parse_mode="HTML", reply_markup=k) if first else bot.send_message(chat_id, body, parse_mode="HTML", reply_markup=k)),
-            lambda: (bot.reply_to(m, plain, reply_markup=k) if first else bot.send_message(chat_id, plain, reply_markup=k)))
-
-    parts = split_long(text)
-    srcs = fmt_sources(hits or [])
-    for i, part in enumerate(parts):
-        last = i == len(parts) - 1
-        k = kb if last else None
-        first = m is not None and i == 0
-        if send_rich_message(chat_id, part, m=m if first else None, kb=k,
-                             hits=hits if last else None):
-            continue
-        legacy = tg_text(part)
-        foot = ("\\n\\n📖 <i>من المصادر: " + " • ".join(esc(s) for s in srcs) + "</i>") if last and srcs else ""
-        body = md_to_html(legacy) + foot
-        plain = legacy + (("\\n\\n📖 من المصادر: " + " • ".join(srcs)) if last and srcs else "")
+        plain = legacy + (("\n\n📖 من المصادر: " + " • ".join(srcs)) if last and srcs else "")
         _tg(lambda: (bot.reply_to(m, body, parse_mode="HTML", reply_markup=k) if first else bot.send_message(chat_id, body, parse_mode="HTML", reply_markup=k)),
             lambda: (bot.reply_to(m, plain, reply_markup=k) if first else bot.send_message(chat_id, plain, reply_markup=k)))
 
@@ -3741,7 +3725,7 @@ def finish_answer(wait, m, ans, hits, kb):
         if edit_rich_message(wait, parts[0], kb=kb, hits=hits): return
         legacy = tg_text(parts[0])
         srcs = fmt_sources(hits or [])
-        body = md_to_html(legacy) + (("\\n\\n📖 <i>من المصادر: " + " • ".join(esc(x) for x in srcs) + "</i>") if srcs else "")
+        body = md_to_html(legacy) + (("\n\n📖 <i>من المصادر: " + " • ".join(esc(x) for x in srcs) + "</i>") if srcs else "")
         try:
             bot.edit_message_text(body, wait.chat.id, wait.message_id, parse_mode="HTML", reply_markup=kb); return
         except Exception as e:
