@@ -96,7 +96,7 @@ GEMINI_VISION_MODEL = _env("GEMINI_VISION_MODEL", "gemini-3.8-flash")
 OPENROUTER_KEYS = _keys("OPENROUTER_API_KEY", _env("OPENROUTER_API_KEY"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_MODELS = [m.strip() for m in _env("OPENROUTER_MODELS", "openrouter/free,meta-llama/llama-3.3-70b-instruct:free").split(",") if m.strip()]
-OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "nvidia/nemotron-3.5-super-vl:free,openrouter/free").split(",") if m.strip()]
+OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free,inclusionai/ling-3.2-flash:free").split(",") if m.strip()]
 
 MISTRAL_KEYS = _keys("MISTRAL_API_KEY", _env("MISTRAL_API_KEY"))
 MISTRAL_BASE = "https://api.mistral.ai/v1"
@@ -148,10 +148,10 @@ DAILY_MAX = _int("DAILY_MAX", 200)             # أقصى حد يصله الطا
 PUBLISH_CHANNEL = _env("PUBLISH_CHANNEL")      # قناة نشر مساهمات الطلاب (اختياري؛ وإلا أول قناة معتمدة)
 BOT_USERNAME = ""
 LLM_BUDGET = 70                      # أقصى زمن كلي (ثانية) لمحاولة الإجابة عبر كل المزودين
-IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 45, 20, 90)       # Shared hard deadline for all image-reading providers
-IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 16, 5, 40)
-IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 12, 5, 40)
-IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 12, 5, 35)
+IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 55, 20, 90)       # Shared hard deadline for all image-reading providers
+IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 20, 5, 40)
+IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 14, 5, 40)
+IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 18, 5, 35)
 IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # Solve the extracted image text
 LLM_CONCURRENCY = _int("LLM_CONCURRENCY", 6)
 JOB_WORKERS = _int("JOB_WORKERS", 8)
@@ -1949,7 +1949,7 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                         ]}],
                         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2200}
                     }
-                    r = gemini_call(key, body, min(12, left), fallback_limit=0,
+                    r = gemini_call(key, body, min(18, left), fallback_limit=0,
                                     fallback_on_429=False, model_override=model)
                     if r.status_code == 200:
                         t = _gem_text(r)
@@ -1975,8 +1975,9 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                     break
                 except Exception as e:
                     last = str(e)[:120]
+                    # A slow model must not prevent trying the next vision model on this key.
                     _brk_trip(f"gemv:{idx}", 8)
-                    break
+                    continue
     raise RuntimeError(f"Gemini Vision: {last or 'انتهت مهلة القراءة أو كل المفاتيح عليها قاطع مؤقت'}")
 
 def ocr_space(image, deadline=None):
@@ -2084,15 +2085,18 @@ def openrouter_vision(image, prompt, mime="image/jpeg", deadline=None):
                                  "Content-Type": "application/json",
                                  "X-Title": "Ustaz Bot",
                                  "HTTP-Referer": WEB.get("url") or "https://t.me"},
-                        json={"model": model, "temperature": 0.1, "max_tokens": 2200,
+                        json={"model": model, "temperature": 0.1, "max_tokens": 2800,
+                              **({"reasoning": {"enabled": False}} if "nemotron" in model.lower() else {}),
                               "messages": [{"role": "user", "content": [
                                   {"type": "text", "text": prompt},
                                   {"type": "image_url", "image_url": f"data:{mime};base64,{b64}"}
                               ]}]},
-                        timeout=min(12, left),
+                        timeout=min(15, left),
                     )
                     if r.status_code == 200:
-                        content = (r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""
+                        response = r.json()
+                        message = (response.get("choices") or [{}])[0].get("message") or {}
+                        content = message.get("content") or ""
                         if isinstance(content, list):
                             content = "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
                         t = _clean_ans(content)
