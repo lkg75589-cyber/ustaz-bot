@@ -3661,7 +3661,40 @@ code{font-family:ui-monospace,monospace;background:var(--tg-theme-bg-color);padd
 mark{border-radius:4px;padding:0 3px}
 footer{margin-top:10px;padding-top:8px;border-top:1px solid var(--tg-theme-section-separator-color);font-size:12px;color:var(--tg-theme-hint-color)}
 </style>"""
-    widget = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' + css + '</head><body>' + head + "".join(rendered) + source_html + "</body></html>"
+    page_size = 2
+    pages = [rendered[i:i + page_size] for i in range(0, len(rendered), page_size)] or [[]]
+    if len(pages) > 1:
+        page_html = "".join(
+            '<div class="answer-page' + (' active' if i == 0 else '') + '">' +
+            "".join(items) + "</div>" for i, items in enumerate(pages)
+        )
+        nav_html = (
+            '<nav class="pager"><button id="page-prev" type="button" disabled>السابق</button>'
+            '<small id="page-label">1 / ' + str(len(pages)) + '</small>'
+            '<button id="page-next" type="button">التالي</button></nav>'
+        )
+        pager_script = """<script>
+(function(){
+var pages=Array.prototype.slice.call(document.querySelectorAll('.answer-page'));
+var prev=document.getElementById('page-prev'),next=document.getElementById('page-next');
+var label=document.getElementById('page-label'),current=0;
+function show(n){
+current=Math.max(0,Math.min(pages.length-1,n));
+pages.forEach(function(p,i){p.classList.toggle('active',i===current);});
+label.textContent=(current+1)+' / '+pages.length;
+prev.disabled=current===0;next.disabled=current===pages.length-1;
+}
+prev.addEventListener('click',function(){show(current-1);});
+next.addEventListener('click',function(){show(current+1);});
+show(0);
+})();
+</script>"""
+    else:
+        page_html = '<div class="answer-page active">' + "".join(pages[0]) + "</div>"
+        nav_html = ""
+        pager_script = ""
+    css = css.replace("</style>", ".answer-page{display:none}.answer-page.active{display:block}.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0;padding:7px 0;border-top:1px solid var(--tg-theme-section-separator-color)}.pager button{border:0;border-radius:8px;padding:7px 12px;background:var(--tg-theme-button-color);color:var(--tg-theme-button-text-color);font:inherit}.pager button:disabled{opacity:.4}.pager small{color:var(--tg-theme-hint-color)}</style>")
+    widget = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' + css + '</head><body>' + head + page_html + nav_html + source_html + pager_script + "</body></html>"
     encoded = widget.encode("utf-8")
     if len(encoded) > 32768 or len(zlib.compress(encoded, 9)) > 4096:
         return None
@@ -3673,7 +3706,7 @@ def send_answer_widget(chat_id, text, m=None, kb=None, hits=None):
     widget = answer_widget_html(text, hits)
     if not widget or not BOT_TOKEN:
         return False
-    payload = {"chat_id": chat_id, "html": widget}
+    payload = {"chat_id": chat_id, "html": widget, "caption": "🎓 حل تعليمي من الأستاذ الذكي — الخطوات والنتيجة داخل الواجهة."}
     if m is not None:
         payload["reply_parameters"] = {"message_id": int(m.message_id)}
     markup = _rich_keyboard(kb)
