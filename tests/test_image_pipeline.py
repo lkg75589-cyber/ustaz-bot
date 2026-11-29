@@ -290,6 +290,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         marker = "\n\n[النص المستخرج من الصورة - سياق داخلي]\n"
         make_content = load_function("image_history_content", {"_IMAGE_HISTORY_MARKER": marker})
         fake_db = FakeDB()
+        stats = {"photos": 0}
         save_message = Mock(side_effect=[41, 42])
         ask_teacher = Mock(return_value=("الجواب", ["مصدر"]))
         api_ocr = load_function("api_ocr", {
@@ -301,7 +302,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "read_image": lambda _image, _mime: ("x=2", "OCR"),
             "is_owner": lambda _uid: False,
             "log": Mock(),
-            "STATS": {"photos": 0},
+            "STATS": stats,
             "image_history_content": make_content,
             "db": lambda: fake_db,
             "ask_teacher": ask_teacher,
@@ -325,7 +326,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertEqual(ask_teacher.call_args.kwargs["history_before_id"], 41)
         self.assertEqual(save_message.call_args_list[0].args[1], "user")
         self.assertIn(marker + "x=2", fake_db.statements[0][1][0])
-        self.assertEqual(STATS["photos"] if "STATS" in globals() else 1, 1)
+        self.assertEqual(stats["photos"], 1)
 
     def test_environment_file_does_not_override_host_environment(self):
         source = SOURCE.read_text(encoding="utf-8")
