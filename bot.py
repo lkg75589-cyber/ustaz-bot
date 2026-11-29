@@ -1221,9 +1221,24 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
     good.sort(key=lambda r: (-r["cov"], r["sc"]))
     return good[:limit]
 
+SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
+    "math", "physics", "chemistry", "biology", "english", "arabic", "islamic"
+))
+
+
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
-    """بحث إجابات الطالب في الكتب المدرسية فقط؛ لا يخلط الملازم أو الأسئلة المحفوظة."""
-    return search_chunks(question, subject, limit, kinds=("book",), **route_args(qtype))
+    """بحث إجابات الطالب في كتب العلمي فقط، مع منع تسرب نتائج من مادة أخرى."""
+    requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else ""
+    hits = search_chunks(
+        question, requested_subject, limit, kinds=("book",), **route_args(qtype)
+    )
+    # search_chunks قد يوسّع بحثاً قليل النتائج إلى بقية المواد؛ نعيد تقييده هنا.
+    return [
+        h for h in hits
+        if h.get("kind") == "book"
+        and h.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS
+        and (not requested_subject or h.get("subject") == requested_subject)
+    ][:limit]
 
 
 def random_chunks(subject="", kinds=None, n=6, source_id=None):
