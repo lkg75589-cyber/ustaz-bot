@@ -77,6 +77,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "GEMINI_KEYS": ["gem-key"],
             "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
+            "MISTRAL_VISION_MODEL": "mistral-small-latest",
+            "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
             "OCR_KEY": "ocr-key",
             "gemini_vision": fail_gemini,
             "mistral_vision": fail_mistral,
