@@ -309,12 +309,12 @@ _HAS_AR = re.compile("[\u0600-\u06FF]")
 
 def normalize_math(t):
     """يوحّد حدود المعادلات إلى $...$ و $$...$$ ويجمع الأسطر الرياضية العارية المتتالية في معادلة واحدة."""
-    t = re.sub(r"\\\[(.+?)\\\]", lambda m: "\n$$" + " ".join(m.group(1).split()) + "$$\n", t, flags=re.S)
-    t = re.sub(r"\\\((.+?)\\\)", lambda m: "$" + " ".join(m.group(1).split()) + "$", t, flags=re.S)
-    t = re.sub(r"\$\$(.+?)\$\$", lambda m: "\n$$" + " ".join(m.group(1).split()) + "$$\n", t, flags=re.S)   # معادلة $$ مكسورة على أسطر → سطر واحد
+    t = re.sub(r"\\\[(.+?)\\\]", lambda m: "\n$" + repair_latex_formula(" ".join(m.group(1).split())) + "$\n", t, flags=re.S)
+    t = re.sub(r"\\\((.+?)\\\)", lambda m: "$" + repair_latex_formula(" ".join(m.group(1).split())) + "$", t, flags=re.S)
+    t = re.sub(r"\$\$(.+?)\$\$", lambda m: "\n$" + repair_latex_formula(" ".join(m.group(1).split())) + "$\n", t, flags=re.S)   # معادلة $$ مكسورة على أسطر → سطر واحد
     out, buf = [], []
     def flush():
-        if buf: out.append("$$" + " ".join(buf) + "$$"); buf.clear()
+        if buf: out.append("$" + repair_latex_formula(" ".join(buf)) + "$"); buf.clear()
     for ln in t.split("\n"):
         st = ln.strip().strip("`")
         bare = bool(st) and "$" not in ln and not _HAS_AR.search(ln) and (_LATEX_CMD.search(ln) or (buf and re.fullmatch(r"[\w\\{}()^_=+\-*/.,;:|\[\]<>!' ]+", st)))
