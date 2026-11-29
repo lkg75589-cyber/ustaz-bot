@@ -96,7 +96,7 @@ GEMINI_VISION_MODEL = _env("GEMINI_VISION_MODEL", "gemini-3.8-flash")
 OPENROUTER_KEYS = _keys("OPENROUTER_API_KEY", _env("OPENROUTER_API_KEY"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_MODELS = [m.strip() for m in _env("OPENROUTER_MODELS", "openrouter/free,meta-llama/llama-3.3-70b-instruct:free").split(",") if m.strip()]
-OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "nvidia/nemotron-3.5-super-vl:free,openrouter/free").split(",") if m.strip()]
+OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,openrouter/free").split(",") if m.strip()]
 
 MISTRAL_KEYS = _keys("MISTRAL_API_KEY", _env("MISTRAL_API_KEY"))
 MISTRAL_BASE = "https://api.mistral.ai/v1"
@@ -148,10 +148,10 @@ DAILY_MAX = _int("DAILY_MAX", 200)             # أقصى حد يصله الطا
 PUBLISH_CHANNEL = _env("PUBLISH_CHANNEL")      # قناة نشر مساهمات الطلاب (اختياري؛ وإلا أول قناة معتمدة)
 BOT_USERNAME = ""
 LLM_BUDGET = 70                      # أقصى زمن كلي (ثانية) لمحاولة الإجابة عبر كل المزودين
-IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 45, 20, 90)       # Shared hard deadline for all image-reading providers
-IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 16, 5, 40)
-IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 12, 5, 40)
-IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 12, 5, 35)
+IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 55, 20, 90)       # Shared hard deadline for all image-reading providers
+IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 20, 5, 40)
+IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 14, 5, 40)
+IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 16, 5, 35)
 IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # Solve the extracted image text
 LLM_CONCURRENCY = _int("LLM_CONCURRENCY", 6)
 JOB_WORKERS = _int("JOB_WORKERS", 8)
@@ -1940,7 +1940,7 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                 continue
             for model in models:
                 left = deadline - time.time()
-                if left < 4: break
+                if left < 3.5: break
                 try:
                     body = {
                         "contents": [{"role": "user", "parts": [
@@ -1949,7 +1949,7 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                         ]}],
                         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2200}
                     }
-                    r = gemini_call(key, body, min(12, left), fallback_limit=0,
+                    r = gemini_call(key, body, min(6, left), fallback_limit=0,
                                     fallback_on_429=False, model_override=model)
                     if r.status_code == 200:
                         t = _gem_text(r)
@@ -2011,6 +2011,7 @@ def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
     deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
     b64 = base64.b64encode(image).decode()
     last = None
+    skipped_breakers = []
     models = list(dict.fromkeys([MISTRAL_VISION_MODEL, "mistral-small-2506", "ministral-14b-2512"]))
     n = len(MISTRAL_KEYS)
     start = next(_RR) % n
@@ -2022,7 +2023,9 @@ def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
                 if left < 4: break
                 ki = (start + j) % n
                 bk = f"mistralv:{ki}:{model}"
-                if _brk_open(bk): continue
+                if _brk_open(bk):
+                    skipped_breakers.append(max(1, int(_BRK.get(bk, time.time()) - time.time())))
+                    continue
                 try:
                     r = requests.post(
                         f"{MISTRAL_BASE}/chat/completions",
@@ -2032,7 +2035,7 @@ def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
                                   {"type": "text", "text": prompt},
                                   {"type": "image_url", "image_url": f"data:{mime};base64,{b64}"}
                               ]}]},
-                        timeout=min(12, left),
+                        timeout=(min(5, left), min(8, left)),
                     )
                     if r.status_code == 200:
                         content = r.json()["choices"][0]["message"].get("content") or ""
@@ -2054,7 +2057,9 @@ def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
                     last = f"{model}: {str(e)[:80]}"
                     _brk_trip(bk, 8)
             if time.time() >= deadline: break
-    raise RuntimeError(f"Mistral Vision: {last or 'انتهت المهلة أو كل المفاتيح عليها قاطع مؤقت'}")
+    if not last and skipped_breakers:
+        last = f"كل مسارات Mistral Vision عليها قاطع مؤقت؛ أقرب إعادة بعد {min(skipped_breakers)}ث"
+    raise RuntimeError(f"Mistral Vision: {last or 'انتهت المهلة أو لم تبقَ محاولة'}")
 
 _MISTRAL_VISION_USED = threading.local()
 
@@ -2065,6 +2070,7 @@ def openrouter_vision(image, prompt, mime="image/jpeg", deadline=None):
     deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
     b64 = base64.b64encode(image).decode()
     last = None
+    skipped_breakers = []
     models = list(dict.fromkeys(OPENROUTER_VISION_MODELS))
     n = len(OPENROUTER_KEYS)
     start = next(_RR) % n
@@ -2076,7 +2082,9 @@ def openrouter_vision(image, prompt, mime="image/jpeg", deadline=None):
                 if left < 4: break
                 ki = (start + j) % n
                 bk = f"openrouterv:{ki}:{model}"
-                if _brk_open(bk): continue
+                if _brk_open(bk):
+                    skipped_breakers.append(max(1, int(_BRK.get(bk, time.time()) - time.time())))
+                    continue
                 try:
                     r = requests.post(
                         f"{OPENROUTER_BASE}/chat/completions",
@@ -2089,17 +2097,26 @@ def openrouter_vision(image, prompt, mime="image/jpeg", deadline=None):
                                   {"type": "text", "text": prompt},
                                   {"type": "image_url", "image_url": f"data:{mime};base64,{b64}"}
                               ]}]},
-                        timeout=min(12, left),
+                        timeout=(min(5, left), min(8, left)),
                     )
                     if r.status_code == 200:
-                        content = (r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""
+                        payload = r.json()
+                        choice = (payload.get("choices") or [{}])[0]
+                        message = choice.get("message") or {}
+                        content = message.get("content") or ""
                         if isinstance(content, list):
                             content = "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
                         t = _clean_ans(content)
                         if t:
                             _OPENROUTER_VISION_USED.model = model
                             return t
-                        last = f"{model}: رد فارغ"
+                        finish = str(choice.get("finish_reason") or "غير محدد")
+                        actual_model = str(payload.get("model") or model)[:70]
+                        detail_flags = []
+                        if message.get("refusal"): detail_flags.append("رفض")
+                        if message.get("reasoning") and not content: detail_flags.append("مخرجات reasoning بلا نص نهائي")
+                        if not (payload.get("choices") or []): detail_flags.append("choices فارغة")
+                        last = f"{model}: رد فارغ (served={actual_model}; finish={finish}; {'، '.join(detail_flags) or 'لا يوجد content'})"
                     else:
                         last = f"{model} HTTP {r.status_code} {_err_msg(r)}"
                         if r.status_code in (400, 404):
@@ -2111,7 +2128,9 @@ def openrouter_vision(image, prompt, mime="image/jpeg", deadline=None):
                     last = f"{model}: {str(e)[:80]}"
                     _brk_trip(bk, 8)
             if time.time() >= deadline: break
-    raise RuntimeError(f"OpenRouter Vision: {last or 'انتهت المهلة أو كل المفاتيح عليها قاطع مؤقت'}")
+    if not last and skipped_breakers:
+        last = f"كل مسارات OpenRouter Vision عليها قاطع مؤقت؛ أقرب إعادة بعد {min(skipped_breakers)}ث"
+    raise RuntimeError(f"OpenRouter Vision: {last or 'انتهت المهلة أو لم تبقَ محاولة'}")
 
 _OPENROUTER_VISION_USED = threading.local()
 
