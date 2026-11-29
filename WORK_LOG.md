@@ -355,7 +355,7 @@ This file records development work performed on the repository. Each entry disti
 
 
 - **Final code validation:** GitHub Actions CI run #221 (46246525686) passed on the implementation/test commit a201fe753734005345fb50d948ef6b45a9b4d912: Python compilation, all 128 discovered unit tests, JavaScript syntax, extracted PWA JavaScript, and JSON validation succeeded. The subsequent branch-head change only records this result in this log; no answer-path code or tests changed after the passing run.
-- **Current PR state:** PR #50 remains open and unmerged. Production Wispbyte and its source library have not been changed.
+- **Current PR state:** PR #50 was subsequently merged into `main`. Production Wispbyte and its SQLite source library have not yet been populated by this downloader.
 
 
 ## 2026-11-29 — Curated sixth-scientific 2026–2027 textbook downloader
@@ -369,3 +369,16 @@ This file records development work performed on the repository. Each entry disti
 - **Regression tests:** Added `tests/test_official_book_sync.py` for manifest completeness, unique IDs, pending-file disclosure, French subject coverage, host allowlisting, and PDF page/subject validation. Removed obsolete parser tests from the former ministry-index scraper after replacing that scraper with an explicit reviewed manifest.
 - **CI:** GitHub Actions run #232 (`46249144550`) passed 136 discovered tests, Python compilation, JavaScript syntax, PWA JavaScript extraction, and JSON validation on commit `403d2fc0f36d4426cd678f67774c9cc04c1ef134`. The subsequent change to this log contains no runtime-code or test changes.
 - **Production state:** No PDFs have yet been downloaded into Wispbyte's SQLite library. The downloader exists on this feature branch and is not deployed; actual Drive access, page counts, extraction quality, and import results must be confirmed by the running bot after the feature is merged and updated.
+
+
+## 2026-11-29 — Textbook-only question generation and answer audit
+
+- **Problem found:** The existing automatic question-bank worker used `random_chunks` defaults, which could select textbook, Q&A, or summary/mulzama sources. That was incompatible with the new student-book-only answer policy.
+- **Strict source selection:** Question generation now requests `kind='book'` chunks only, requires a supported sixth-scientific subject, and validates the source using the same student-book and 2027 edition gate as textbook answers. Student quiz delivery and the question-bank counts also filter out non-book, out-of-year, and teacher/summary sources.
+- **Language support:** The chunk-quality filter now accepts Latin-script passages for English and French books. Their generated questions and explanations remain Arabic, while source-language vocabulary/options and verbatim source quotations are preserved where useful.
+- **Question volume:** The default generation target is 100 verified questions per eligible subject. Each item must quote a matching passage, pass structural/content filters, and be independently answered by a second model before it is promoted.
+- **Automatic start:** After `/syncbooks import` finishes, the worker is enabled only if at least one valid sixth-scientific 2027 student book has actually been indexed. No automatic activation occurs when no eligible source exists.
+- **Answer testing:** Added owner-only `/bookaudit [count] [subject]` (20 by default, capped at 40). It selects validated book questions, asks the normal teacher answer path without saving test chats, compares the returned choice with the stored verified answer, and reports whether retrieval reached the same subject's student book and the exact source book.
+- **Regression tests:** Added `tests/test_textbook_question_bank.py` for Arabic and Latin chunk acceptance, language-aware question prompts, book-only generator selection, source filtering in student quiz delivery, and audit answer parsing.
+- **Source verification caveat:** The current nine-file manifest is based on Google Drive links surfaced by the educational mirror pages, not files hosted directly by the Ministry. Three English supplementary books remain pending because catalogue links found so far route through Telegram rather than exposing a directly verifiable PDF. Public catalogues disagree on the mathematics book's page count (the linked mirror listing says 240 while another current catalogue snippet says 140); the importer keeps the exact page count associated with its linked Drive listing and rejects a file that does not match it.
+- **Runtime/deployment state:** These question-bank changes are on a feature branch and are not deployed to Wispbyte. The nine manifest PDFs have not yet been downloaded into the production SQLite library; actual download, PDF checks, ingestion, and answer audit still require the merged build to run on Wispbyte. No successful runtime import is claimed.
