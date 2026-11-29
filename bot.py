@@ -1582,7 +1582,8 @@ SYSTEM = """أنت «الأستاذ» — مدرّس عراقي خبير لطل�
 12. إن كان في الرسالة أكثر من طلب فأجب عنها بالترتيب بعناوين قصيرة.
 13. تجنّب الإنكليزية إلا للمصطلحات العلمية."""
 
-FMT_TELEGRAM = "\n\nالتنسيق: الإجابة تظهر في تيليجرام؛ استخدم **للعناوين** وقوائم بسيطة، ولا تستخدم جداول ولا LaTeX ولا رموز $ — اكتب المعادلات نصاً واضحاً مثل F = m × a ومثل x² و √x و a/b."
+FMT_TELEGRAM = ("\\n\\nالتنسيق: تيليجرام يدعم الرسائل الغنية والمعادلات. استخدم **للعناوين** وقوائم بسيطة. اكتب كل معادلة مستقلة بين $ و $، وداخل الجملة بين $ و $. "
+               "استخدم LaTeX صحيحاً مثل \\frac{a}{b} و \\sqrt{x} و x^{2} و \\times و \\pi. لا تحوّل المعادلات إلى نص مشوّه ولا تكتب frac أو sqrt دون الشرطة العكسية. اجعل المعادلة كاملة في سطر واحد.")
 FMT_APP = ("\n\nالتنسيق: الإجابة تظهر في تطبيق يعرض Markdown وLaTeX بشكل مرتّب، لذلك:\n"
            "• اكتب كل معادلة مهمة في سطر مستقل بين $$ و $$ ، والرموز داخل الجملة بين $ و $.\n"
            "• استخدم LaTeX صحيحاً: \\frac{a}{b} للكسور، \\sqrt{x} للجذور، ^ للأسس، _ للأدلة، \\times و \\cdot للضرب، \\rightarrow للأسهم، \\Delta، \\pi، والوحدات بـ \\text{m/s}.\n"
@@ -3361,26 +3362,102 @@ def split_long(text, limit=MAX_LEN):
         else: final += [p[i:i + limit] for i in range(0, len(p), limit)]
     return final or [text[:limit]]
 
+def rich_math_html(text):
+    """تحويل Markdown مع صيغ LaTeX إلى Rich HTML يفهمه Telegram Bot API 10.1+."""
+    pattern = re.compile(r"\\$\\$(.+?)\\$\\$|(?<!\\\\)\\$(?!\\$)(.+?)(?<!\\\\)\\$(?!\\$)|\\\\\\[(.+?)\\\\\\]|\\\\\\((.+?)\\\\\\)", re.S)
+    out, pos = [], 0
+    for match in pattern.finditer(text or ""):
+        out.append(md_to_html((text or "")[pos:match.start()]))
+        formula = next((x for x in match.groups() if x is not None), "").strip()
+        display = match.group(1) is not None or match.group(3) is not None
+        tag = "tg-math-block" if display else "tg-math"
+        out.append(f"<{tag}>{esc(formula)}</{tag}>")
+        pos = match.end()
+    out.append(md_to_html((text or "")[pos:]))
+    return "".join(out)
+
+
+def _rich_keyboard(kb):
+    if kb is None: return None
+    try: return json.loads(kb.to_json())
+    except Exception: return None
+
+
+def send_rich_message(chat_id, text, m=None, kb=None, hits=None):
+    """إرسال إجابة بمعادلات LaTeX أصلية عبر Telegram Rich Messages؛ يرجع False عند عدم الدعم."""
+    if not BOT_TOKEN: return False
+    srcs = fmt_sources(hits or [])
+    body = rich_math_html(text)
+    if srcs:
+        body += "<footer>📖 من المصادر: " + " • ".join(esc(x) for x in srcs) + "</footer>"
+    payload = {"chat_id": chat_id, "rich_message": {"html": body, "is_rtl": True}}
+    if m is not None:
+        payload["reply_parameters"] = {"message_id": m.message_id}
+        thread_id = getattr(m, "message_thread_id", None)
+        if thread_id: payload["message_thread_id"] = thread_id
+    markup = _rich_keyboard(kb)
+    if markup is not None: payload["reply_markup"] = markup
+    try:
+        response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendRichMessage",
+                                 json=payload, timeout=(5, 20))
+        data = response.json()
+        if response.status_code == 200 and data.get("ok"): return True
+        log.info("Telegram Rich Message unavailable (%s): %s",
+                 response.status_code, str(data.get("description", ""))[:180])
+    except Exception as e:
+        log.info("Telegram Rich Message request failed: %s", str(e)[:140])
+    return False
+
+
+def edit_rich_message(wait, text, kb=None, hits=None):
+    """تحديث رسالة الانتظار إلى Rich Message مع الحفاظ على مكانها."""
+    if not BOT_TOKEN: return False
+    srcs = fmt_sources(hits or [])
+    body = rich_math_html(text)
+    if srcs:
+        body += "<footer>📖 من المصادر: " + " • ".join(esc(x) for x in srcs) + "</footer>"
+    payload = {"chat_id": wait.chat.id, "message_id": wait.message_id,
+               "rich_message": {"html": body, "is_rtl": True}}
+    markup = _rich_keyboard(kb)
+    if markup is not None: payload["reply_markup"] = markup
+    try:
+        response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageText",
+                                 json=payload, timeout=(5, 20))
+        data = response.json()
+        if response.status_code == 200 and data.get("ok"): return True
+        log.info("Telegram rich edit unavailable (%s): %s",
+                 response.status_code, str(data.get("description", ""))[:180])
+    except Exception as e:
+        log.info("Telegram rich edit failed: %s", str(e)[:140])
+    return False
+
+
 def send_answer(chat_id, text, m=None, kb=None, hits=None):
-    text = tg_text(text)
     parts = split_long(text)
     srcs = fmt_sources(hits or [])
-    foot = ("\n\n📖 <i>من المصادر: " + " • ".join(esc(s) for s in srcs) + "</i>") if srcs else ""
     for i, part in enumerate(parts):
         last = i == len(parts) - 1
-        body = md_to_html(part) + (foot if last else "")
         k = kb if last else None
-        plain = part + ((("\n\n📖 من المصادر: " + " • ".join(srcs)) if srcs else "") if last else "")
         first = m is not None and i == 0
+        if send_rich_message(chat_id, part, m=m if first else None, kb=k,
+                             hits=hits if last else None):
+            continue
+        legacy = tg_text(part)
+        foot = ("\\n\\n📖 <i>من المصادر: " + " • ".join(esc(s) for s in srcs) + "</i>") if last and srcs else ""
+        body = md_to_html(legacy) + foot
+        plain = legacy + (("\\n\\n📖 من المصادر: " + " • ".join(srcs)) if last and srcs else "")
         _tg(lambda: (bot.reply_to(m, body, parse_mode="HTML", reply_markup=k) if first else bot.send_message(chat_id, body, parse_mode="HTML", reply_markup=k)),
             lambda: (bot.reply_to(m, plain, reply_markup=k) if first else bot.send_message(chat_id, plain, reply_markup=k)))
 
+
 def finish_answer(wait, m, ans, hits, kb):
-    """يستبدل رسالة «لحظة…» (أو المبثوثة) بالجواب النهائي المنسّق في مكانها إن كان بجزء واحد، وإلا يحذفها ويرسل الأجزاء."""
-    parts = split_long(tg_text(ans))
+    """يحدّث رسالة الانتظار إلى Rich Message؛ ويستخدم التنسيق القديم كمسار توافق احتياطي."""
+    parts = split_long(ans)
     if len(parts) == 1:
+        if edit_rich_message(wait, parts[0], kb=kb, hits=hits): return
+        legacy = tg_text(parts[0])
         srcs = fmt_sources(hits or [])
-        body = md_to_html(parts[0]) + (("\n\n📖 <i>من المصادر: " + " • ".join(esc(x) for x in srcs) + "</i>") if srcs else "")
+        body = md_to_html(legacy) + (("\\n\\n📖 <i>من المصادر: " + " • ".join(esc(x) for x in srcs) + "</i>") if srcs else "")
         try:
             bot.edit_message_text(body, wait.chat.id, wait.message_id, parse_mode="HTML", reply_markup=kb); return
         except Exception as e:
