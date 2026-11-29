@@ -96,6 +96,7 @@ GEMINI_VISION_MODEL = _env("GEMINI_VISION_MODEL", "gemini-3.8-flash")
 OPENROUTER_KEYS = _keys("OPENROUTER_API_KEY", _env("OPENROUTER_API_KEY"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_MODELS = [m.strip() for m in _env("OPENROUTER_MODELS", "openrouter/free,meta-llama/llama-3.3-70b-instruct:free").split(",") if m.strip()]
+OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "google/gemini-3.8-flash,mistralai/ministral-14b-2512").split(",") if m.strip()]
 
 MISTRAL_KEYS = _keys("MISTRAL_API_KEY", _env("MISTRAL_API_KEY"))
 MISTRAL_BASE = "https://api.mistral.ai/v1"
@@ -111,6 +112,8 @@ CEREBRAS_MODELS = [m.strip() for m in _env("CEREBRAS_MODELS", "gpt-oss-120b,llam
 OCR_KEY = _env("OCR_API_KEY")
 OCR_URL = "https://api.ocr.space/parse/image"
 MISTRAL_OCR_MODEL = _env("MISTRAL_OCR_MODEL", "mistral-ocr-latest")
+# This account returned HTTP 402 for Mistral OCR. Never call the paid OCR endpoint unless explicitly enabled.
+MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0").lower() in ("1", "true", "yes", "on")
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
@@ -145,10 +148,11 @@ DAILY_MAX = _int("DAILY_MAX", 200)             # أقصى حد يصله الطا
 PUBLISH_CHANNEL = _env("PUBLISH_CHANNEL")      # قناة نشر مساهمات الطلاب (اختياري؛ وإلا أول قناة معتمدة)
 BOT_USERNAME = ""
 LLM_BUDGET = 70                      # أقصى زمن كلي (ثانية) لمحاولة الإجابة عبر كل المزودين
-IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)       # المهلة الكلية لقراءة الصورة
-IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 14, 5, 40)   # لا تدع Gemini يستهلك مهلة الاحتياط كلها
-IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 10, 5, 40)
-IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # مهلة حل نص الصورة بعد قراءته
+IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 45, 20, 90)       # Shared hard deadline for all image-reading providers
+IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 16, 5, 40)
+IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 12, 5, 40)
+IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 12, 5, 35)
+IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # Solve the extracted image text
 LLM_CONCURRENCY = _int("LLM_CONCURRENCY", 6)
 JOB_WORKERS = _int("JOB_WORKERS", 8)
 JOB_QUEUE_MAX = _int("JOB_QUEUE_MAX", 60)
