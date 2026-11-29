@@ -1683,6 +1683,7 @@ def run_ai_health_check():
     ]
     provider_results, model_results = {}, {}
     for name, base, keys, models, headers in specs:
+        if not keys: continue
         outcomes = []
         for model in list(dict.fromkeys(models)):
             pair = []
@@ -1700,7 +1701,7 @@ def run_ai_health_check():
         provider_results[name] = {"ok": bool(healthy), "models_ok": len(healthy),
                                   "models_total": len(outcomes),
                                   "best_ms": min((x[2] for x in healthy), default=None)}
-    gem_models = list(dict.fromkeys([GEMINI_MODEL, GEMINI_VISION_MODEL] + _gemini_candidates(GEMINI_KEYS[0])[:4] if GEMINI_KEYS else [GEMINI_MODEL, GEMINI_VISION_MODEL]))
+    gem_models = list(dict.fromkeys([GEMINI_MODEL, GEMINI_VISION_MODEL] + _gemini_candidates(GEMINI_KEYS[0])[:4])) if GEMINI_KEYS else []
     for model in gem_models:
         pair = []
         for index, key in enumerate(GEMINI_KEYS):
@@ -1713,9 +1714,10 @@ def run_ai_health_check():
     gem_good = [(name, min(x["ms"] for x in pair if x["ok"])) for name, pair in
                 ((f"gemini/{m}", model_results[f"gemini/{m}"]) for m in gem_models)
                 if any(x["ok"] for x in pair)]
-    provider_results["gemini"] = {"ok": bool(gem_good), "models_ok": len(gem_good),
-                                  "models_total": len(gem_models),
-                                  "best_ms": min((x[1] for x in gem_good), default=None)}
+    if GEMINI_KEYS:
+        provider_results["gemini"] = {"ok": bool(gem_good), "models_ok": len(gem_good),
+                                      "models_total": len(gem_models),
+                                      "best_ms": min((x[1] for x in gem_good), default=None)}
     # Mistral OCR endpoint is checked independently because it is not a chat-completions model.
     ocr_ok = False
     if MISTRAL_KEYS:
@@ -1752,17 +1754,39 @@ def ai_health_order():
         checked = AI_HEALTH.get("checked_at", 0)
     if order and time.time() - checked < AI_HEALTH_INTERVAL * 3:
         return order
-    return answer_order()
+    return _order_list(_xcache("llm_order", lambda: qcfg("llm_order", ""), 15), ANS_ORDER_DEF)
+
+def ai_health_models(provider, models):
+    with AI_HEALTH["lock"]:
+        snapshot = dict(AI_HEALTH.get("models") or {})
+        checked = AI_HEALTH.get("checked_at", 0)
+    if not snapshot or time.time() - checked >= AI_HEALTH_INTERVAL * 3: return list(models)
+    def score(model):
+        rows = snapshot.get(f"{provider}/{model}") or []
+        healthy = [r for r in rows if r.get("ok")]
+        return (not bool(healthy), min((r.get("ms", 999999) for r in healthy), default=999999))
+    return sorted(list(models), key=score)
+
+def ai_health_keys(provider, model, keys):
+    with AI_HEALTH["lock"]:
+        rows = list((AI_HEALTH.get("models") or {}).get(f"{provider}/{model}") or [])
+        checked = AI_HEALTH.get("checked_at", 0)
+    if not rows or time.time() - checked >= AI_HEALTH_INTERVAL * 3: return list(range(len(keys)))
+    good = sorted((r for r in rows if r.get("ok")), key=lambda r: r.get("ms", 999999))
+    order = [r["key"] - 1 for r in good if 0 < r.get("key", 0) <= len(keys)]
+    return order + [i for i in range(len(keys)) if i not in order]
 
 def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline, errors, state, headers=None, on_delta=None):
     """مزوّد متوافق مع OpenAI: يجرّب (موديل × مفتاح) بالتناوب مع قاطع لكل زوج. يرجع نصاً أو None."""
     if not keys: return None
-    n = len(keys); start = next(_RR) % n
+    models = ai_health_models(name, models) if "AI_HEALTH" in globals() else list(models)
+    n = len(keys)
     for model in models:
+        key_order = ai_health_keys(name, model, keys) if "AI_HEALTH" in globals() else list(range(n))
         if (name, model) in DEAD_MODELS: continue
         oss = "gpt-oss" in model          # موديلات تفكّر داخلياً: نعطيها هامشاً حتى لا يُقطع الجواب
-        for j in range(n):
-            ki = (start + j) % n; bk = f"{name}:{ki}:{model}"
+        for ki in key_order:
+            bk = f"{name}:{ki}:{model}"
             if _brk_open(bk): state["skipped"] += 1; continue
             left = deadline - time.time()
             if left < 5: return None
@@ -1936,10 +1960,12 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
     _GEMINI_VISION_USED.model = ""
     last = None
     # إذا كان موديل مخصص قديماً أو غير متاح لهذا المشروع، لا نتوقف عنده.
-    models = list(dict.fromkeys([GEMINI_VISION_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]))
+    models = ai_health_models("gemini", list(dict.fromkeys([GEMINI_VISION_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]))) if "AI_HEALTH" in globals() else list(dict.fromkeys([GEMINI_VISION_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]))
     wait = max(1, min(8, deadline - time.time()))
     with llm_slot(wait=wait):
-        for idx, key in enumerate(GEMINI_KEYS, 1):
+        key_order = ai_health_keys("gemini", GEMINI_VISION_MODEL, GEMINI_KEYS) if "AI_HEALTH" in globals() else list(range(len(GEMINI_KEYS)))
+        for ki in key_order:
+            idx, key = ki + 1, GEMINI_KEYS[ki]
             if _brk_open(f"gem{idx}"): continue
             for model in models:
                 left = deadline - time.time()
@@ -9453,8 +9479,7 @@ def selfupdate(force=False):
         for owner_id in sorted(OWNER_IDS):
             try:
                 with open(report_path, "rb") as report_file:
-                    bot.send_document(owner_id, report_file, visible_file_name="ustaz-version-report.html",
-                                      caption="📦 تقرير تحديث الأستاذ — المالك فقط")
+                    bot.send_document(owner_id, report_file, caption="📦 تقرير تحديث الأستاذ — المالك فقط")
             except Exception as e:
                 log.warning("owner release report %s: %s", owner_id, str(e)[:100])
     return changed
