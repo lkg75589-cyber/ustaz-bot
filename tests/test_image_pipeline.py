@@ -406,21 +406,28 @@ class ImageQuestionPipelineTests(unittest.TestCase):
     def test_update_report_is_html_and_is_sent_only_to_owner_ids(self):
         import html
         import io
+        import os
+        import tempfile
         from datetime import datetime
 
         bot = Mock()
-        ns = {
-            "datetime": datetime,
-            "html": html,
-            "io": io,
-            "UPDATE_VALIDATION": ["نجح فحص صياغة Python: bot.py"],
-            "GH_REPO": "owner/repo",
-            "GH_BRANCH": "main",
-            "OWNER_IDS": {12345},
-            "bot": bot,
-            "log": Mock(),
-            "_safe_update_error": lambda error: str(error),
-        }
+        with tempfile.TemporaryDirectory() as tmp:
+            ns = {
+                "datetime": datetime,
+                "html": html,
+                "io": io,
+                "os": os,
+                "hashlib": __import__("hashlib"),
+                "APP_DIR": tmp,
+                "GH_FILES": [("bot.py", os.path.join(tmp, "bot.py"))],
+                "UPDATE_VALIDATION": ["نجح فحص صياغة Python: bot.py"],
+                "GH_REPO": "owner/repo",
+                "GH_BRANCH": "main",
+                "OWNER_IDS": {12345},
+                "bot": bot,
+                "log": Mock(),
+                "_safe_update_error": lambda error: str(error),
+            }
         report_html = load_function("_update_report_html", ns)
         send_report = load_function("send_update_report", ns)
 
@@ -430,13 +437,14 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn("نجح فحص صياغة Python", document)
         self.assertIn("لا تُنفّذ على خادم الاستضافة", document)
 
-        self.assertEqual(send_report(["bot.py"], trigger="manual"), 1)
-        bot.send_document.assert_called_once()
-        args, kwargs = bot.send_document.call_args
-        self.assertEqual(args[0], 12345)
-        self.assertTrue(args[1].name.endswith(".html"))
-        self.assertIn("تقرير تحديث الأستاذ", args[1].getvalue().decode("utf-8"))
-        self.assertNotIn("caption", kwargs) or self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
+            self.assertEqual(send_report(["bot.py"], trigger="manual"), 1)
+            bot.send_document.assert_called_once()
+            args, kwargs = bot.send_document.call_args
+            self.assertEqual(args[0], 12345)
+            self.assertTrue(args[1].name.endswith(".html"))
+            self.assertIn("تقرير تحديث الأستاذ", args[1].getvalue().decode("utf-8"))
+            self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
+            self.assertTrue(os.path.isfile(os.path.join(tmp, ".update-report-sent.json")))
 
 
 
