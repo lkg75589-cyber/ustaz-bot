@@ -3488,9 +3488,15 @@ def _rich_keyboard(kb):
     except Exception: return None
 
 
+RICH_LAST_ERROR = ""
+
 def send_rich_message(chat_id, text, m=None, kb=None, hits=None):
     """إرسال إجابة بمعادلات LaTeX أصلية عبر Telegram Rich Messages؛ يرجع False عند عدم الدعم."""
-    if not BOT_TOKEN: return False
+    global RICH_LAST_ERROR
+    RICH_LAST_ERROR = ""
+    if not BOT_TOKEN:
+        RICH_LAST_ERROR = "BOT_TOKEN غير مضبوط."
+        return False
     srcs = fmt_sources(hits or [])
     body = rich_math_html(text)
     if srcs:
@@ -3507,10 +3513,11 @@ def send_rich_message(chat_id, text, m=None, kb=None, hits=None):
                                  json=payload, timeout=(5, 20))
         data = response.json()
         if response.status_code == 200 and data.get("ok"): return True
-        log.info("Telegram Rich Message unavailable (%s): %s",
-                 response.status_code, str(data.get("description", ""))[:180])
+        RICH_LAST_ERROR = f"Telegram API HTTP {response.status_code}: {str(data.get('description') or response.text or 'unknown error')[:240]}"
+        log.warning("Telegram Rich Message unavailable: %s", RICH_LAST_ERROR)
     except Exception as e:
-        log.info("Telegram Rich Message request failed: %s", str(e)[:140])
+        RICH_LAST_ERROR = "Network error: " + str(e)[:180]
+        log.warning("Telegram Rich Message request failed: %s", RICH_LAST_ERROR)
     return False
 
 
@@ -3537,220 +3544,14 @@ def edit_rich_message(wait, text, kb=None, hits=None):
     return False
 
 
-def _answer_widget_enabled(m):
-    """Widgets تظهر داخل فقاعة تيليغرام، ومتاح إرسالها حالياً في المحادثات الخاصة فقط."""
-    if not m or getattr(getattr(m, "chat", None), "type", "") != "private":
-        return False
-    question = getattr(m, "text", None) or getattr(m, "caption", None) or ""
-    return classify_intent(question) != "chat"
-
-
-def _widget_kind(title):
-    key = ar_norm(title or "")
-    if any(x in key for x in ("الجواب النهائي", "النتيجة النهائية", "الناتج النهائي", "الاجابة النهائية", "الاستنتاج")):
-        return "result"
-    if any(x in key for x in ("المعطيات", "المطلوب", "المعلومات المعطاة")):
-        return "data"
-    if any(x in key for x in ("ملاحظة", "تنبيه", "انتبه", "تحذير")):
-        return "note"
-    if any(x in key for x in ("القانون", "القوانين", "العلاقة", "الصيغة")):
-        return "rule"
-    return "step"
-
-
-def _widget_heading(line):
-    s = (line or "").strip()
-    if not s:
-        return None
-    if re.match(r"^#{1,6}\s+", s):
-        return re.sub(r"^#{1,6}\s+", "", s).strip().strip("*")
-    if s.startswith("**") and s.endswith("**") and len(s) > 4:
-        return s[2:-2].strip()
-    if re.match(r"^(?:الخطوة\s*)?\d+[.)-]\s+.{1,85}$", s) and not re.search(r"[=÷×√]", s):
-        return s
-    return None
-
-
-def _widget_inline(text):
-    s = esc(text)
-    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
-    s = re.sub(r"__(.+?)__", r"<strong>\1</strong>", s)
-    s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", s)
-    s = re.sub(r"==(.+?)==", r"<mark>\1</mark>", s)
-    return s
-
-
-def _widget_render_lines(lines):
-    out, listing = [], None
-    def close_list():
-        nonlocal listing
-        if listing:
-            out.append("</" + listing + ">")
-            listing = None
-    for raw in lines:
-        line = (raw or "").strip()
-        if not line:
-            close_list()
-            continue
-        bullet = re.match(r"^[-*•]\s+(.+)$", line)
-        numbered = re.match(r"^\d+[.)]\s+(.+)$", line)
-        if bullet or numbered:
-            wanted = "ul" if bullet else "ol"
-            if listing != wanted:
-                close_list()
-                listing = wanted
-                out.append("<" + listing + ">")
-            out.append("<li>" + _widget_inline((bullet or numbered).group(1)) + "</li>")
-            continue
-        close_list()
-        if re.search(r"[=≈≠≤≥÷×√∑∫±]", line) and not re.search(r"[\u0600-\u06ff]", line):
-            out.append('<div class="equation" dir="ltr">' + _widget_inline(line) + "</div>")
-        else:
-            out.append("<p>" + _widget_inline(line) + "</p>")
-    close_list()
-    return "".join(out)
-
-
-def answer_widget_html(text, hits=None):
-    """يبني واجهة HTML آمنة ومصغّرة تُعرض داخل رسالة تيليغرام نفسها."""
-    raw = tg_text(text or "")
-    sections, current = [], {"kind": "content", "title": "", "lines": []}
-    def flush():
-        if current["title"] or current["lines"]:
-            sections.append(dict(current))
-    for line in raw.splitlines():
-        heading = _widget_heading(line)
-        if heading:
-            flush()
-            current.update({"kind": _widget_kind(heading), "title": heading, "lines": []})
-        elif line.strip() == "---":
-            current["lines"].append("")
-        else:
-            current["lines"].append(line)
-    flush()
-    if not sections:
-        sections = [{"kind": "content", "title": "", "lines": [raw]}]
-    rendered = []
-    for sec in sections:
-        title = ('<h3>' + _widget_inline(sec["title"]) + "</h3>") if sec["title"] else ""
-        body = _widget_render_lines(sec["lines"])
-        if title or body:
-            rendered.append('<section class="' + sec["kind"] + '">' + title + body + "</section>")
-    srcs = fmt_sources(hits or [])
-    source_html = ('<footer>📚 المصادر<br>' + " · ".join(esc(x) for x in srcs) + "</footer>") if srcs else ""
-    head = '<header><strong>🎓 الأستاذ الذكي</strong><small>شرح تعليمي منظّم</small></header>'
-    css = """<style>
-*{box-sizing:border-box}
-body{margin:0;padding:9px 11px 18px;color:var(--tg-theme-text-color);background:var(--tg-theme-bg-color);font:15px/1.85 system-ui,sans-serif;color-scheme:light dark}
-header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 1px 9px;margin-bottom:9px;border-bottom:1px solid var(--tg-theme-section-separator-color)}
-header strong{font-size:15px;color:var(--tg-theme-accent-text-color)}
-header small{font-size:11px;color:var(--tg-theme-hint-color)}
-section{margin:9px 0;padding:9px 11px;border:1px solid var(--tg-theme-section-separator-color);border-right:3px solid var(--tg-theme-accent-text-color);border-radius:11px;background:var(--tg-theme-secondary-bg-color);overflow-wrap:anywhere}
-section h3{margin:0 0 5px;font-size:14px;line-height:1.6;color:var(--tg-theme-accent-text-color)}
-section p{margin:4px 0;white-space:pre-wrap}
-section.data,section.rule{border-right-color:light-dark(#9333ea,#c084fc)}
-section.step{border-right-color:var(--tg-theme-link-color)}
-section.note{border-right-color:light-dark(#d97706,#fbbf24)}
-section.result{border:1px solid light-dark(#86efac,#166534);border-right:4px solid light-dark(#16a34a,#4ade80);background:light-dark(#f0fdf4,#123322)}
-section.result h3{color:light-dark(#15803d,#86efac)}
-section.result .equation{font-size:19px;color:light-dark(#166534,#bbf7d0)}
-.equation{direction:ltr;unicode-bidi:isolate;text-align:center;font-size:16px;font-weight:650;padding:6px 3px;margin:6px 0;overflow-wrap:anywhere}
-ul,ol{margin:5px 0;padding-right:21px}
-li{margin:3px 0}
-code{font-family:ui-monospace,monospace;background:var(--tg-theme-bg-color);padding:1px 4px;border-radius:4px}
-mark{border-radius:4px;padding:0 3px}
-footer{margin-top:10px;padding-top:8px;border-top:1px solid var(--tg-theme-section-separator-color);font-size:12px;color:var(--tg-theme-hint-color)}
-</style>"""
-    page_size = 2
-    pages = [rendered[i:i + page_size] for i in range(0, len(rendered), page_size)] or [[]]
-    if len(pages) > 1:
-        page_html = "".join(
-            '<div class="answer-page' + (' active' if i == 0 else '') + '">' +
-            "".join(items) + "</div>" for i, items in enumerate(pages)
-        )
-        nav_html = (
-            '<nav class="pager"><button id="page-prev" type="button" disabled>السابق</button>'
-            '<small id="page-label">1 / ' + str(len(pages)) + '</small>'
-            '<button id="page-next" type="button">التالي</button></nav>'
-        )
-        pager_script = """<script>
-(function(){
-var pages=Array.prototype.slice.call(document.querySelectorAll('.answer-page'));
-var prev=document.getElementById('page-prev'),next=document.getElementById('page-next');
-var label=document.getElementById('page-label'),current=0;
-function show(n){
-current=Math.max(0,Math.min(pages.length-1,n));
-pages.forEach(function(p,i){p.classList.toggle('active',i===current);});
-label.textContent=(current+1)+' / '+pages.length;
-prev.disabled=current===0;next.disabled=current===pages.length-1;
-}
-prev.addEventListener('click',function(){show(current-1);});
-next.addEventListener('click',function(){show(current+1);});
-show(0);
-})();
-</script>"""
-    else:
-        page_html = '<div class="answer-page active">' + "".join(pages[0]) + "</div>"
-        nav_html = ""
-        pager_script = ""
-    css = css.replace("</style>", ".answer-page{display:none}.answer-page.active{display:block}.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0;padding:7px 0;border-top:1px solid var(--tg-theme-section-separator-color)}.pager button{border:0;border-radius:8px;padding:7px 12px;background:var(--tg-theme-button-color);color:var(--tg-theme-button-text-color);font:inherit}.pager button:disabled{opacity:.4}.pager small{color:var(--tg-theme-hint-color)}</style>")
-    widget = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' + css + '</head><body>' + head + page_html + nav_html + source_html + pager_script + "</body></html>"
-    encoded = widget.encode("utf-8")
-    if len(encoded) > 32768 or len(zlib.compress(encoded, 9)) > 4096:
-        return None
-    return widget
-
-
-WIDGET_LAST_ERROR = ""
-
-def send_answer_widget(chat_id, text, m=None, kb=None, hits=None):
-    """يرسل الحل كواجهة HTML داخل فقاعة تيليغرام؛ لا ينشئ ملفاً أو رابطاً."""
-    global WIDGET_LAST_ERROR
-    WIDGET_LAST_ERROR = ""
-    widget = answer_widget_html(text, hits)
-    if not widget:
-        WIDGET_LAST_ERROR = "حجم HTML تجاوز الحد المسموح (32KB أو 4KB بعد الضغط)."
-        log.warning("Telegram HTML widget skipped: %s", WIDGET_LAST_ERROR)
-        return False
-    if not BOT_TOKEN:
-        WIDGET_LAST_ERROR = "BOT_TOKEN غير مضبوط."
-        return False
-    payload = {"chat_id": chat_id, "html": widget, "caption": "🎓 حل تعليمي من الأستاذ الذكي — الخطوات والنتيجة داخل الواجهة."}
-    if m is not None:
-        payload["reply_parameters"] = {"message_id": int(m.message_id)}
-    markup = _rich_keyboard(kb)
-    if markup is not None:
-        payload["reply_markup"] = markup
-    try:
-        response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendWidget",
-                                 json=payload, timeout=(5, 20))
-        try:
-            data = response.json()
-        except Exception:
-            data = {}
-        if response.status_code == 200 and data.get("ok"):
-            return True
-        WIDGET_LAST_ERROR = f"Telegram API HTTP {response.status_code}: {str(data.get('description') or response.text or 'unknown error')[:220]}"
-        log.warning("Telegram HTML widget rejected: %s", WIDGET_LAST_ERROR)
-    except Exception as e:
-        WIDGET_LAST_ERROR = f"Network error: {str(e)[:180]}"
-        log.warning("Telegram HTML widget request failed: %s", WIDGET_LAST_ERROR)
-    return False
-
-
 def send_answer(chat_id, text, m=None, kb=None, hits=None):
-    parts = split_long(text, limit=1500 if m is not None and _answer_widget_enabled(m) else MAX_LEN)
+    """يرسل الإجابة بصيغ Telegram Rich Math أولاً، ثم يرجع للتنسيق المقروء عند عدم الدعم."""
+    parts = split_long(text)
     srcs = fmt_sources(hits or [])
     for i, part in enumerate(parts):
         last = i == len(parts) - 1
         k = kb if last else None
         first = m is not None and i == 0
-        if m is not None and _answer_widget_enabled(m):
-            if send_answer_widget(chat_id, part, m=m if first else None, kb=k,
-                                  hits=hits if last else None):
-                continue
-            if first and is_owner(getattr(getattr(m, "from_user", None), "id", 0)):
-                say(chat_id, "⚠️ واجهة الألوان لم تُرسل، فاستعملت التنسيق الاحتياطي. سبب الفشل: " + esc(WIDGET_LAST_ERROR or "غير معروف"))
         if send_rich_message(chat_id, part, m=m if first else None, kb=k,
                              hits=hits if last else None):
             continue
@@ -3763,11 +3564,7 @@ def send_answer(chat_id, text, m=None, kb=None, hits=None):
 
 
 def finish_answer(wait, m, ans, hits, kb):
-    """يعرض الإجابة كـ HTML Widget داخل الرسالة الخاصة، مع مسار توافق احتياطي."""
-    if _answer_widget_enabled(m):
-        send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb)
-        del_msg(wait)
-        return
+    """يحدّث رسالة الانتظار إلى Rich Math؛ ويستخدم التنسيق المقروء كمسار احتياطي."""
     parts = split_long(ans)
     if len(parts) == 1:
         if edit_rich_message(wait, parts[0], kb=kb, hits=hits): return
@@ -3779,7 +3576,9 @@ def finish_answer(wait, m, ans, hits, kb):
         except Exception as e:
             if "not modified" in str(e): return
             log.warning("finish edit: %s", str(e)[:100])
-    del_msg(wait); send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb)
+    del_msg(wait)
+    send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb)
+
 def make_streamer(wait):
     """يعدّل رسالة الانتظار تدريجياً بنص الجواب أثناء كتابته (نص عادي، ≤ تعديل كل 1.5 ثانية)."""
     st = {"t": 0.0, "n": 0}
@@ -4393,25 +4192,20 @@ def _parts(m, n): return [x.strip() for x in _arg(m).split("|", n - 1)]
 @safe
 def cmd_ownerhelp(m): say(m.chat.id, owner_help_text())
 
-@bot.message_handler(commands=["widgettest"])
+@bot.message_handler(commands=["mathtest"])
 @safe
-def cmd_widgettest(m):
+def cmd_mathtest(m):
     if not is_owner(m.from_user.id): return
-    payload = {
-        "chat_id": m.chat.id,
-        "html": '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>body{font:18px system-ui;background:#17212b;color:#fff;padding:16px} .a{background:#263d32;border-right:4px solid #4ade80;padding:12px;border-radius:10px}.b{background:#26334b;border-right:4px solid #60a5fa;padding:12px;border-radius:10px}</style></head><body><div class="a"><b>المعطيات</b><p>اختبار واجهة الأستاذ الذكي</p></div><div class="b"><b>النتيجة</b><p>إذا ظهرت هذه البطاقات الملونة فالواجهة تعمل.</p></div></body></html>',
-        "caption": "اختبار واجهة HTML الملونة"
-    }
-    try:
-        response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendWidget", json=payload, timeout=(5, 20))
-        try: data = response.json()
-        except Exception: data = {}
-        if response.status_code == 200 and data.get("ok"):
-            return say(m.chat.id, "✅ Telegram قبل واجهة HTML بنجاح. افحص الرسالة السابقة: هل ظهرت البطاقات الملونة؟")
-        reason = str(data.get("description") or response.text or "unknown error")[:350]
-        return say(m.chat.id, "❌ Telegram رفض واجهة HTML.\nHTTP: " + str(response.status_code) + "\nالسبب: " + esc(reason))
-    except Exception as e:
-        return say(m.chat.id, "❌ تعذر الاتصال باختبار HTML: " + esc(str(e)[:250]))
+    sample = (
+        "اختبار وضوح المعادلات في تيليغرام\n\n"
+        "$$\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}$$\n\n"
+        "كسر متداخل: $$\\frac{\\frac{a}{b}+\\frac{c}{d}}{\\sqrt{x^2+1}}$$\n\n"
+        "أسس وجذور: $$x_1=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$"
+    )
+    if send_rich_message(m.chat.id, sample, m=m):
+        return say(m.chat.id, "✅ تيليغرام قبل رسالة المعادلات الغنية. افحص الرسالة السابقة وتأكد من وضوح الكسور والأسس.")
+    return say(m.chat.id, "❌ إرسال المعادلات الغنية لم ينجح.\\nالسبب: " + esc(RICH_LAST_ERROR or "غير معروف") + "\\nتم الإبقاء على مسار التنسيق الاحتياطي.")
+
 
 @bot.message_handler(commands=["update"])
 @safe
