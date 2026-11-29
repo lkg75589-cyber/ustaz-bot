@@ -3364,12 +3364,13 @@ def split_long(text, limit=MAX_LEN):
 
 def rich_math_html(text):
     """تحويل Markdown مع صيغ LaTeX إلى Rich HTML يفهمه Telegram Bot API 10.1+."""
-    pattern = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\$)(.+?)(?<!\\)\$(?!\$)|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
+    text = (text or "").replace("\\\\[", "$").replace("\\\\]", "$").replace("\\\\(", "$").replace("\\\\)", "$")
+    pattern = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\$)(.+?)(?<!\\)\$(?!\$)", re.S)
     out, pos = [], 0
-    for match in pattern.finditer(text or ""):
+    for match in pattern.finditer(text):
         out.append(md_to_html((text or "")[pos:match.start()]))
         formula = next((x for x in match.groups() if x is not None), "").strip()
-        display = match.group(1) is not None or match.group(3) is not None
+        display = match.group(1) is not None
         tag = "tg-math-block" if display else "tg-math"
         out.append(f"<{tag}>{esc(formula)}</{tag}>")
         pos = match.end()
