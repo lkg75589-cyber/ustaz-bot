@@ -1226,6 +1226,21 @@ SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
 ))
 
 
+_NON_STUDENT_BOOK_TITLE_MARKERS = (
+    "دليل المدرس", "دليل مدرس", "دليل المعلم", "دليل معلم",
+    "للمتميزين", "المتميزين", "متميزين", "ملزمه", "ملازم",
+    "مؤشر",
+)
+
+
+def is_student_textbook_source(hit):
+    """يرفض الكتب ذات العناوين المعروفة بأنها دليل مدرس/مسار متميزين/ملزمة."""
+    if not isinstance(hit, dict) or hit.get("kind") != "book":
+        return False
+    title = ar_norm(hit.get("title") or "")
+    return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
+
+
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     """بحث إجابات الطالب في كتب العلمي فقط، مع منع تسرب نتائج من مادة أخرى."""
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else ""
@@ -1235,7 +1250,7 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     # search_chunks قد يوسّع بحثاً قليل النتائج إلى بقية المواد؛ نعيد تقييده هنا.
     return [
         h for h in hits
-        if h.get("kind") == "book"
+        if is_student_textbook_source(h)
         and h.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS
         and (not requested_subject or h.get("subject") == requested_subject)
     ][:limit]
