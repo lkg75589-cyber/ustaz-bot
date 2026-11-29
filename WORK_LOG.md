@@ -284,3 +284,17 @@ This file records development work performed on the repository. Each entry disti
 - **Important runtime boundary:** GitHub CI does not have access to Wispbyte's private API environment. The code is merged but the running bot is not verified until the owner triggers `/update`, submits a real image, and checks `/ai status`.
 - **Next verification:** After deployment, one real photo should be sent. A successful read confirms the live provider path; if it fails, `/ai status` will expose the exact Gemini Vision, Mistral Vision, and OpenRouter Vision provider errors for the next targeted correction.
 
+
+
+## 2026-11-29 — Stabilize Mini App image reading after live provider failures
+
+- **Live failure reported by the owner:** The Mini App `/api/ocr` route reached the shared image pipeline, but Gemini Vision timed out at 12 seconds, Mistral Vision had all model/key breakers temporarily open, and OpenRouter's Nemotron free endpoint returned HTTP 200 with empty message content.
+- **Confirmed app path:** `api_ocr()` calls `read_image()`; therefore the Telegram and Mini App share the same vision providers. This is an application-side provider reliability issue, not an image-upload UI issue.
+- **Gemini retry correction:** Reduce each individual Gemini Vision request timeout from 12 to 6 seconds. This prevents one stalled key from consuming almost the entire provider window and leaves time for round-robin key rotation.
+- **OpenRouter fallback correction:** Expand the default free vision model sequence to Nemotron 3.5 Super VL, Gemma 4 31B, Gemma 4 26B A4B, Nemotron 3 Nano Omni, and finally the feature-aware `openrouter/free` router. Keep owner-supplied `OPENROUTER_VISION_MODELS` overrides intact.
+- **OpenRouter diagnostics:** When a model returns HTTP 200 but no text, record the served model, finish reason, refusal/reasoning-only/empty-choice indicators, then continue to the next vision model rather than treating the empty response as success.
+- **Bounded provider calls:** Use separate connect/read timeouts for Mistral Vision and OpenRouter Vision, and preserve the shared total deadline. Increase default image-read budget to 55 seconds with 20/14/16-second default provider windows (Gemini/Mistral/OpenRouter).
+- **Breaker diagnostics:** When every Mistral or OpenRouter route is temporarily blocked, report the nearest breaker cooldown rather than a generic timeout message.
+- **Regression tests:** Update the image-pipeline test to simulate a successful-but-empty OpenRouter response, a missing model, and a later successful vision model; update budget/default assertions.
+- **Configuration:** Updated `.env.example` to match the new default model list and time budgets. No API keys or production environment variables were changed.
+- **Validation status:** Pending GitHub Actions CI. The code has not yet been deployed to Wispbyte; a fresh Mini App image upload after deployment is required to confirm live behavior.
