@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "bot (11).py"
+SOURCE = ROOT / "bot.py"
 BOT_TOKEN = "unit-test-token"
 MAX_AGE = 24 * 60 * 60
 FUTURE_SKEW = 60
