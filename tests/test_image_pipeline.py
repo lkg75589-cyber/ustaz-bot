@@ -54,7 +54,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         ask_multi.assert_called_once()
         ask_one.assert_not_called()
 
-    def test_read_image_passes_one_shared_deadline_to_fallbacks(self):
+    def test_read_image_reserves_time_for_each_fallback_provider(self):
         calls = []
         def fail_gemini(_image, _prompt, _mime, deadline):
             calls.append(("gemini", deadline))
@@ -62,6 +62,9 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         def fail_mistral(_image, _prompt, _mime, deadline):
             calls.append(("mistral", deadline))
             raise TimeoutError("provider timeout")
+        def fail_mistral_ocr(_image, _mime, deadline):
+            calls.append(("mistral_ocr", deadline))
+            raise TimeoutError("OCR timeout")
         def use_ocr(_image, deadline):
             calls.append(("ocr", deadline))
             return "سؤال مقروء"
@@ -71,19 +74,118 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         read_image = load_function("read_image", {
             "time": clock,
             "IMAGE_READ_BUDGET": 40,
+            "IMAGE_GEMINI_BUDGET": 14,
+            "IMAGE_MISTRAL_VISION_BUDGET": 10,
             "GEMINI_KEYS": ["gem-key"],
+            "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
+            "MISTRAL_VISION_MODEL": "mistral-small-latest",
+            "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
             "OCR_KEY": "ocr-key",
             "gemini_vision": fail_gemini,
             "mistral_vision": fail_mistral,
+            "mistral_ocr": fail_mistral_ocr,
             "ocr_space": use_ocr,
+            "_vision_record": lambda *_a: None,
             "VISION_PROMPT": "extract",
             "log": logger,
         })
 
         self.assertEqual(read_image(b"image", "image/jpeg"), ("سؤال مقروء", "OCR"))
-        self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "ocr"])
-        self.assertEqual({deadline for _name, deadline in calls}, {140.0})
+        self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "mistral_ocr", "ocr"])
+        self.assertEqual(calls, [
+            ("gemini", 114.0),
+            ("mistral", 110.0),
+            ("mistral_ocr", 140.0),
+            ("ocr", 140.0),
+        ])
+
+    def test_gemini_vision_falls_back_from_restricted_custom_model(self):
+        calls = []
+        class Response:
+            status_code = 200
+            def json(self):
+                return {"candidates": [{"content": {"parts": [{"text": "النص المقروء"}]}}]}
+        def gemini_call(_key, _body, timeout, **kwargs):
+            calls.append((kwargs["model_override"], timeout))
+            if kwargs["model_override"] == "gemini-2.5-flash":
+                return type("NotFound", (), {"status_code": 404})()
+            return Response()
+        class Slot:
+            def __enter__(self): return self
+            def __exit__(self, *_a): return False
+        class Clock:
+            @staticmethod
+            def time(): return 100.0
+        vision = load_function("gemini_vision", {
+            "time": Clock,
+            "IMAGE_READ_BUDGET": 40,
+            "GEMINI_KEYS": ["key-1"],
+            "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+            "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "llm_slot": lambda **_k: Slot(),
+            "_brk_open": lambda _k: False,
+            "_brk_trip": lambda *_a: None,
+            "_retry_after": lambda _r: 20,
+            "_err_msg": lambda _r: "model not available",
+            "gemini_call": gemini_call,
+            "_gem_text": lambda response: response.json()["candidates"][0]["content"]["parts"][0]["text"],
+            "base64": __import__("base64"),
+        })
+        self.assertEqual(vision(b"image", "read", deadline=140), "النص المقروء")
+        self.assertEqual([model for model, _timeout in calls], ["gemini-2.5-flash", "gemini-3.8-flash"])
+        self.assertEqual(vision.__globals__["_GEMINI_VISION_USED"].model, "gemini-3.8-flash")
+
+    def test_mistral_ocr_uses_base64_image_and_parses_markdown(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"pages": [{"markdown": "x = 2"}]}
+        requests = Mock()
+        requests.post.return_value = response
+        clock = type("Clock", (), {"time": staticmethod(lambda: 100.0)})
+        rr = type("RoundRobin", (), {"__next__": lambda self: 0})()
+        ocr = load_function("mistral_ocr", {
+            "MISTRAL_KEYS": ["mistral-key"],
+            "MISTRAL_BASE": "https://api.mistral.ai/v1",
+            "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "IMAGE_READ_BUDGET": 40,
+            "time": clock,
+            "base64": __import__("base64"),
+            "_RR": rr,
+            "_brk_open": lambda _k: False,
+            "_brk_trip": lambda *_a: None,
+            "_retry_after": lambda _r: 20,
+            "_err_msg": lambda _r: "provider error",
+            "requests": requests,
+            "re": __import__("re"),
+        })
+        self.assertEqual(ocr(b"image", "image/jpeg", 140), "x = 2")
+        args = requests.post.call_args
+        self.assertEqual(args.args[0], "https://api.mistral.ai/v1/ocr")
+        self.assertEqual(args.kwargs["json"]["model"], "mistral-ocr-latest")
+        self.assertEqual(args.kwargs["json"]["document"]["type"], "image_url")
+        self.assertTrue(args.kwargs["json"]["document"]["image_url"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(args.kwargs["timeout"], (5, 18))
+
+    def test_ocr_space_accepts_short_valid_equation(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "IsErroredOnProcessing": False,
+            "ParsedResults": [{"ParsedText": "x=2"}],
+        }
+        requests = Mock()
+        requests.post.return_value = response
+        ocr = load_function("ocr_space", {
+            "OCR_KEY": "ocr-key",
+            "OCR_URL": "https://example.test/ocr",
+            "IMAGE_READ_BUDGET": 40,
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "requests": requests,
+            "re": __import__("re"),
+            "log": type("Logger", (), {"warning": staticmethod(lambda *_a: None)})(),
+        })
+        self.assertEqual(ocr(b"image", 140), "x=2")
 
     def test_read_image_fails_fast_when_no_vision_provider_is_configured(self):
         clock = type("Clock", (), {"time": staticmethod(lambda: 100.0)})
@@ -93,6 +195,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "GEMINI_KEYS": [],
             "MISTRAL_KEYS": [],
             "OCR_KEY": "",
+            "_vision_record": lambda *_a: None,
         })
         with self.assertRaisesRegex(RuntimeError, "لا توجد خدمة لقراءة الصور"):
             read_image(b"image")
@@ -148,11 +251,14 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('stage = "read"', handler)
         self.assertIn('stage = "solve"', handler)
         self.assertIn("قريت الصورة، لكن صار خطأ أثناء حل السؤال", handler)
-        self.assertIn("ما كدرت أقرأ نص الصورة", handler)
+        self.assertIn("فشلت خدمات قراءة الصورة", handler)
+        self.assertIn("وصلت الصورة، لكن خدمات قراءة النص تعطّلت مؤقتاً", handler)
 
     def test_vision_and_answer_budgets_are_bounded_and_configurable(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)', source)
+        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 14, 5, 40)', source)
+        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 10, 5, 40)', source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
         self.assertIn("fallback_limit=0, fallback_on_429=False", source)
         self.assertIn("budget=IMAGE_ANSWER_BUDGET if from_image else None", source)
