@@ -418,6 +418,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
                 "io": io,
                 "os": os,
                 "hashlib": __import__("hashlib"),
+                "json": __import__("json"),
                 "APP_DIR": tmp,
                 "GH_FILES": [("bot.py", os.path.join(tmp, "bot.py"))],
                 "UPDATE_VALIDATION": ["نجح فحص صياغة Python: bot.py"],
