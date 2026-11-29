@@ -4074,14 +4074,23 @@ def cmd_done(m):
     reply(m, "✅ انتهى وضع الإضافة." if st else "لا يوجد وضع إضافة نشط.")
 
 def books_text():
-    rows = sources_list()
-    if not rows: return "📖 لا توجد مصادر مخزّنة بعد. استخدم /addbook"
-    lines = ["📖 <b>الكتب</b>"]; cur = None
+    # تقرير المكتبة مخصص لفحص الكتب الفعلية، ولا يخلط إجابات QA معها.
+    rows = sources_list(("book",))
+    if not rows: return "📖 لا توجد كتب مدرجة حالياً. استخدم /addbook لإضافة كتاب الطالب."
+    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ «مرشح» لا تعني أن الطبعة دُقّقت؛ راجع غلاف الكتاب والسنة."]
+    cur = None
     for r in rows:
         if r["subject"] != cur:
-            cur = r["subject"]; lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
-        lines.append(f"  <code>{r['id']}</code> · {esc(KIND_LABEL.get(r['kind'], r['kind']))} · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع)")
-    return "\n".join(lines) + "\n\nللحذف: /delbook ID"
+            cur = r["subject"]
+            lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
+        eligible = is_student_textbook_source(r)
+        status = "✅ مرشح لإجابات الكتاب" if eligible else "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
+        lines.append(
+            f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
+        )
+    lines.append("\nللحذف: /delbook ID")
+    return "\n".join(lines)
 
 @bot.message_handler(commands=["books"])
 @admin_only
