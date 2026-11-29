@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 def load_helpers(search_results=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe", "is_student_book_title", "is_student_textbook_source"}
+    wanted = {"search_textbook_chunks", "textbook_fallback_instruction", "textbook_cache_is_safe", "is_student_book_title", "is_student_textbook_source"}
     nodes = [
         node for node in tree.body
         if (
@@ -125,18 +125,36 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
         self.assertEqual(calls[0][0][1], "biology")
 
-    def test_missing_textbook_passage_does_not_guess(self):
+    def test_missing_textbook_passage_still_instructs_model_to_answer(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_miss_answer"]("biology")
-        self.assertIn("الكتاب المدرسي", message)
-        self.assertIn("ما راح أخمّن", message)
-        self.assertIn("صورة صفحة السؤال", message)
+        message = helpers["textbook_fallback_instruction"](False)
+        self.assertIn("لم يعثر البحث", message)
+        self.assertIn("لا تتوقف ولا ترفض السؤال", message)
+        self.assertIn("المعرفة العلمية الموثوقة", message)
+        self.assertIn("لا تنسب الحل إلى الكتاب", message)
 
-    def test_search_failure_is_not_reported_as_missing_textbook_content(self):
+    def test_search_failure_still_instructs_model_to_answer(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_search_error_answer"]()
-        self.assertIn("خلل مؤقت", message)
-        self.assertIn("ما راح أخمّن", message)
+        message = helpers["textbook_fallback_instruction"](True)
+        self.assertIn("تعذّر الوصول", message)
+        self.assertIn("لا تتوقف ولا ترفض السؤال", message)
+        self.assertIn("لا تخترع مرجعاً أو صفحة", message)
+
+    def test_no_textbook_result_does_not_short_circuit_before_model_call(self):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), node)
+        self.assertIn("textbook_fallback_instruction(search_failed)", source)
+        self.assertIn("ans = llm(system, history, user_msg", source)
+        self.assertNotIn("textbook_miss_answer(subject)", source)
+        self.assertNotIn("textbook_search_error_answer()", source)
+
+    def test_answers_without_book_evidence_are_not_stored_as_bookgrounded_cache(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("if generic and ck and hits and len(ans) >= 80: cache_put", source)
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
@@ -150,7 +168,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_curriculum_profile_invalidates_legacy_answer_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-v1"', source)
+        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
         self.assertIn("textbook-miss", source)
         self.assertIn("textbook-search-error", source)
