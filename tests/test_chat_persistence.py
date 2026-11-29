@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "bot (11).py"
+SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 
 def load_chat_functions(namespace):
