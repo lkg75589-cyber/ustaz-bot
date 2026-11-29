@@ -8792,7 +8792,7 @@ def api_admin_qbank(uid, user, body):
         tot = con.execute(f"SELECT COUNT(*) n FROM qbank WHERE {where}", p).fetchone()["n"]
         rows = [dict(r) for r in con.execute(f"SELECT id,subject,q,opts,ans,explain,src,status,shown FROM qbank WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?", p + [per, page * per])]
     cnt = qb_counts()
-    return {"total": tot, "page": page, "per": per, "items": rows, "on": qcfg("on", "0") == "1", "chan": bool(qcfg("chan")), "target": int(qcfg("target", "300") or 300),
+    return {"total": tot, "page": page, "per": per, "items": rows, "on": qcfg("on", "0") == "1", "chan": bool(qcfg("chan")), "target": int(qcfg("target", "100") or 100),
             "counts": [{"s": s, "name": subj_name(s), "live": v.get("live", 0), "pend": v.get("pend", 0)} for s, v in cnt.items()]}
 
 def _primary_channel():
