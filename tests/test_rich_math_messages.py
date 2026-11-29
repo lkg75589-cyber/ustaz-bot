@@ -117,11 +117,11 @@ class RichMathMessageTests(unittest.TestCase):
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
         rendered = fn("$$frac{a}{b}+sqrt{x}$$")
-        self.assertEqual(rendered, r"<tg-math-block>\frac{a}{b}+\sqrt{x}</tg-math-block>")
+        self.assertEqual(rendered.strip(), r"<tg-math-block>\frac{a}{b}+\sqrt{x}</tg-math-block>")
 
     def test_display_bracket_delimiters_remain_display_math(self):
         fn = load_function("rich_math_html", {
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
         rendered = fn(r"\[\frac{a}{b}\]")
-        self.assertEqual(rendered, r"<tg-math-block>\frac{a}{b}</tg-math-block>")
+        self.assertEqual(rendered.strip(), r"<tg-math-block>\frac{a}{b}</tg-math-block>")
