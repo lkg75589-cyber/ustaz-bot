@@ -1,0 +1,147 @@
+import ast
+import unittest
+from pathlib import Path
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
+
+
+def module_tree():
+    return ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+
+
+def find_assignment(tree, name):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            return node.value
+    raise AssertionError(f"Missing assignment: {name}")
+
+
+def literal_assignment(tree, name):
+    return ast.literal_eval(find_assignment(tree, name))
+
+
+def load_validator():
+    tree = module_tree()
+    node = next(
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "_validate_official_book_pdf"
+    )
+
+    class FakePage:
+        def __init__(self, value):
+            self.value = value
+
+        def get_text(self, _kind):
+            return self.value
+
+    class FakeDocument(list):
+        def close(self):
+            pass
+
+    class FakeFitz:
+        def __init__(self, pages):
+            self.pages = pages
+
+        def open(self, _path):
+            return FakeDocument([FakePage(x) for x in self.pages])
+
+    markers = literal_assignment(tree, "_BOOK_MARKERS")
+    namespace = {
+        "fitz": FakeFitz(["كتاب الرياضيات السادس العلمي"] * 240),
+        "ar_norm": lambda value: (value or "").replace("ة", "ه").lower(),
+        "_BOOK_MARKERS": markers,
+    }
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    return namespace, FakeFitz
+
+
+class OfficialSixthBookSyncTests(unittest.TestCase):
+    def test_manifest_contains_nine_direct_download_books_with_unique_ids(self):
+        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
+        self.assertEqual(len(books), 9)
+        ids = [item["drive_id"] for item in books]
+        self.assertEqual(len(ids), len(set(ids)))
+        for item in books:
+            self.assertRegex(item["drive_id"], r"^[A-Za-z0-9_-]{15,80}$")
+            self.assertIn(item["subject"], {
+                "math", "physics", "chemistry", "biology", "islamic",
+                "english", "arabic", "french"
+            })
+            self.assertIn("2027", item["title"])
+            self.assertGreater(item["pages"], 20)
+            self.assertTrue(item["source_page"].startswith("https://eduiiq.com/book/"))
+
+    def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
+        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
+        subjects = {item["subject"] for item in books}
+        self.assertEqual(subjects, {
+            "math", "physics", "chemistry", "biology", "islamic",
+            "english", "arabic", "french"
+        })
+        arabic = [item for item in books if item["subject"] == "arabic"]
+        self.assertEqual({item["pages"] for item in arabic}, {164, 112})
+        self.assertTrue(any("الجزء الاول" in item["title"] for item in arabic))
+        self.assertTrue(any("الجزء الثاني" in item["title"] for item in arabic))
+
+    def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
+        pending = literal_assignment(module_tree(), "SIXTH_2027_BOOKS_PENDING")
+        titles = {item["title"] for item in pending}
+        self.assertEqual(len(pending), 3)
+        self.assertTrue(any("نشاط الانكليزي" in title for title in titles))
+        self.assertTrue(any("ادب الانكليزي" in title for title in titles))
+        self.assertTrue(all(item["reason"] for item in pending))
+
+    def test_french_is_a_supported_sixth_scientific_subject(self):
+        tree = module_tree()
+        subjects = literal_assignment(tree, "SUBJECTS")
+        self.assertIn("french", subjects)
+        curriculum = ast.literal_eval(find_assignment(tree, "SIXTH_SCIENTIFIC_SUBJECTS").args[0])
+        self.assertIn("french", curriculum)
+
+    def test_drive_host_allowlist_rejects_similar_lookalike_domains(self):
+        tree = module_tree()
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_allowed_drive_host"
+        )
+        namespace = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+        allow = namespace["_allowed_drive_host"]
+        self.assertTrue(allow("drive.google.com"))
+        self.assertTrue(allow("drive.usercontent.google.com"))
+        self.assertTrue(allow("a.googleusercontent.com"))
+        self.assertFalse(allow("googleusercontent.com.evil.example"))
+        self.assertFalse(allow("drive-google.com"))
+        self.assertFalse(allow("example.com"))
+
+    def test_pdf_validation_accepts_expected_subject_and_page_count(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي"] * 240)
+        item = {"subject": "math", "pages": 240}
+        pages, has_text = namespace["_validate_official_book_pdf"]("/tmp/book.pdf", item)
+        self.assertEqual(pages, 240)
+        self.assertTrue(has_text)
+
+    def test_pdf_validation_rejects_wrong_page_count(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي"] * 220)
+        with self.assertRaisesRegex(RuntimeError, "عدد الصفحات"):
+            namespace["_validate_official_book_pdf"](
+                "/tmp/book.pdf", {"subject": "math", "pages": 240}
+            )
+
+    def test_pdf_validation_rejects_wrong_subject_cover(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الفيزياء السادس العلمي"] * 240)
+        with self.assertRaisesRegex(RuntimeError, "لا يطابق مادة"):
+            namespace["_validate_official_book_pdf"](
+                "/tmp/book.pdf", {"subject": "math", "pages": 240}
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

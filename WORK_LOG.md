@@ -314,3 +314,58 @@ This file records development work performed on the repository. Each entry disti
 - **Final CI result:** PR #49 (commit `7aec1fa4ec10910caa2f104ac7d7fe0bf7f40af5`) passed GitHub Actions run #195 (`46238483218`): Python compilation, all 116 discovered tests, JavaScript syntax, extracted PWA JavaScript, and JSON validation.
 - **Merge:** Squash-merged to `main` as `fec965d20e7ca927df4fd44c46f216afdf3165e3`.
 - **Production status:** GitHub main is updated; Wispbyte has not yet been verified. Owner must run `/update`, then test a new image in the Mini App. Do not claim live image reading is fixed until that test succeeds.
+
+
+## 2026-11-29 — Curriculum alignment scope: Iraqi sixth scientific, 2026–2027
+
+- **Owner decision:** The first curriculum-alignment release targets sixth scientific only, using the Iraqi curriculum for academic year 2026–2027. Sixth literary is explicitly deferred until the scientific track passes its acceptance tests.
+- **Problem to solve:** Current answer generation can produce generally correct explanations that diverge from the textbook's terminology, sequence, laws, or worked-solution method. The current default answer mode is flexible, and retrieved book passages are described to the model as optional supporting material; this is not sufficient for a curriculum-faithful tutor.
+- **Initial code audit:** `_ask_one()` retrieves from mixed `book`, `qa`, and `mulzama` sources; `_relevant_hits()` applies a token-coverage threshold; and the flexible answer mode explicitly permits answering from model knowledge when no passage is found. The system prompt asks for an easy Iraqi sixth-preparatory method but does not enforce a verified 2026–2027 official-book source.
+- **Important data dependency:** Code changes alone cannot establish curriculum fidelity. The live SQLite source library must contain the correct 2026–2027 official sixth-scientific textbooks, with reliable subject, edition/year, chapter, and page metadata. The deployment database and its uploaded books are not accessible through the GitHub repository, so their coverage must be audited separately without exposing student data.
+- **Implementation direction:** Build a curriculum-aware retrieval/answer path that prioritizes official ministry textbooks over notes and generic Q&A; identify source edition and subject; require relevant textbook evidence before claiming a solution is textbook-based; preserve a clear fallback when the exact method is not found; and add subject-by-subject regression fixtures based on verified textbook examples and ministerial model answers.
+- **Acceptance gate:** Do not enable sixth literary or call the scientific track complete until representative questions from every sixth-scientific subject are checked against the 2026–2027 source books, including photographed questions, calculations, definitions, explanations, and ministerial-style answers.
+- **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
+- **Code status:** This commit records the agreed scope and audit findings only. No production answer behavior has been changed yet; implementation and tests are the next work item.
+- **Deployment status:** Not merged or deployed.
+
+
+## 2026-11-29 — Enforce textbook-only sources for study answers
+
+- **Owner clarification:** Prioritize the school textbook only. Do not use study notes, worksheets, saved Q&A, or ministerial-question collections in ordinary explanations and solutions. Ministerial materials may be considered later in a separate difficult-question practice mode, after textbook coverage is established.
+- **Retrieval change:** Added a dedicated study-answer retrieval function that requests source kind `book` only. It also restricts results to the seven sixth-scientific subjects and removes cross-subject matches from the legacy search's low-result expansion. Existing `qa`, `mulzama`, literary-subject, and general-source records are excluded from explanations and solutions; the general mixed-source search remains available to unrelated legacy code paths.
+- **Book-title screening:** Reject obvious teacher guides, special-track books for the distinguished-student stream, annotated/indicator editions, and note/summary titles even if they were mistakenly imported with `kind='book'`. Keep the standard student English activity book eligible as a student curriculum companion. This is a defensive title filter, not a substitute for checking the actual uploaded file's cover/edition.
+- **Grounding policy:** Added an always-appended curriculum policy for Iraqi sixth scientific, academic year 2026–2027. It requires the assistant to follow the textbook's terminology, definitions, laws, order, and worked-solution method, and prevents flexible-answer settings or owner prompt overrides from weakening the source restriction.
+- **No-source behavior:** When a successful search finds no relevant textbook passage, the answer path returns a clear request for the chapter or textbook-page image instead of asking a model to guess from general knowledge. A separate temporary-error response distinguishes an unavailable/broken book index from a genuine no-match result.
+- **Cache safety:** Added a curriculum profile version to system/cache/fixed-answer keys so exact old answers are not reused. Newly cached source references carry the curriculum profile, and similar-answer fallback rejects legacy entries without that profile as well as any non-book source.
+- **Regression tests:** Added tests for book-only source selection, preservation of question-type filters, no-guess behavior when no book passage is found, and cache-profile invalidation.
+- **Important verification limit:** The GitHub repository does not contain Wispbyte's live SQLite book library. This code change enforces `kind='book'`, but the actual titles, editions, completeness, and correctness of the 2026–2027 sixth-scientific textbook files still need a library audit. No claim is made yet that all seven subject books are present or verified.
+- **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
+- **Deployment:** Not merged or deployed. Awaiting CI and code review.
+
+
+## 2026-11-29 — Make the owner book inventory useful for curriculum verification
+
+- **Finding:** Public 2027 catalogues list standard sixth-scientific student books separately from English activity books, teacher guides, distinguished-student editions, and other supplementary files. A generic `kind='book'` tag alone cannot prove a file is the standard student textbook.
+- **Retrieval guard:** Added conservative title screening so obvious teacher guides, distinguished-student editions, annotated/indicator copies, and note titles are not used as ordinary student-answer sources. The standard English activity book remains eligible as a student curriculum companion.
+- **Owner diagnostics:** Changed `/books` to list only records tagged as books (not saved Q&A). It shows each title, subject, page/chunk counts, stored year when present, and whether the title is eligible, missing edition proof, or automatically excluded. The report explicitly says eligibility is not proof that the uploaded file's cover/edition has been verified.
+- **Verification requirement:** After deployment of this branch is eventually approved, inspect the actual `/books` output from Wispbyte and match each candidate against the correct 2026–2027 student-book cover and edition. Do not deploy the current PR before final CI and this inventory review.
+
+- **Strict-edition rule:** Since the release target is the 2026–2027 school year, unlabelled books are not silently treated as current. The 2027 edition marker must be present in the metadata or title before retrieval accepts that source.
+- **Subject certainty:** Study retrieval now requires a known sixth-scientific subject, either from the current chat routing or confidently inferred from the question. It no longer searches across all science subjects when the subject is ambiguous.
+
+
+- **Final code validation:** GitHub Actions CI run #221 (46246525686) passed on the implementation/test commit a201fe753734005345fb50d948ef6b45a9b4d912: Python compilation, all 128 discovered unit tests, JavaScript syntax, extracted PWA JavaScript, and JSON validation succeeded. The subsequent branch-head change only records this result in this log; no answer-path code or tests changed after the passing run.
+- **Current PR state:** PR #50 remains open and unmerged. Production Wispbyte and its source library have not been changed.
+
+
+## 2026-11-29 — Curated sixth-scientific 2026–2027 textbook downloader
+
+- **Owner request:** The owner clarified that he has not uploaded the books and asked that the assistant source and add the full textbook set, rather than asking him to upload each book manually.
+- **Source research:** Located public secondary-mirror entries labelled as Iraqi Ministry student textbooks, edition 2026–2027, and recorded the associated Google Drive file IDs and expected page counts in `SIXTH_2027_BOOKS`. The manifest currently contains nine directly downloadable entries: mathematics (240), physics (284), chemistry (288), biology (228), Islamic education (164), English student book (143), Arabic part 1 (164), Arabic part 2 (112), and French (80). French was added as a supported separate subject so its content is not mixed with English.
+- **Source qualification:** These file links are from an educational mirror that labels them as Ministry textbooks, not direct links from the Ministry portal. This provenance is stated in the bot's sync report. No claim is made that the mirror itself is the Ministry.
+- **Books still pending:** English activity book (195 pages), English literature book (29 pages), and English literature activity book (24 pages) are listed in `SIXTH_2027_BOOKS_PENDING`. Their public catalogue entries identify them as 2026–2027 student materials, but the links located so far lead through a Telegram bot or do not expose a directly verifiable PDF. They are intentionally not downloaded from guessed URLs.
+- **Runtime import:** Added owner-only `/syncbooks` dry-run and `/syncbooks import` commands. The importer uses a Google Drive allowlist, streams each file to a temporary disk path (rather than loading large PDFs into RAM), supports Drive's large-file confirmation page, validates PDF magic/size/page count and available cover text, then indexes one book at a time via the existing ingestion path.
+- **Failure safety:** A failed download or pre-import PDF validation leaves the source library unchanged. If text extraction/OCR produces substantially fewer pages than expected, the newly created partial source is deleted. Existing same-title sources with conflicting edition/page metadata are not silently replaced.
+- **Regression tests:** Added `tests/test_official_book_sync.py` for manifest completeness, unique IDs, pending-file disclosure, French subject coverage, host allowlisting, and PDF page/subject validation. Removed obsolete parser tests from the former ministry-index scraper after replacing that scraper with an explicit reviewed manifest.
+- **CI:** GitHub Actions run #232 (`46249144550`) passed 136 discovered tests, Python compilation, JavaScript syntax, PWA JavaScript extraction, and JSON validation on commit `403d2fc0f36d4426cd678f67774c9cc04c1ef134`. The subsequent change to this log contains no runtime-code or test changes.
+- **Production state:** No PDFs have yet been downloaded into Wispbyte's SQLite library. The downloader exists on this feature branch and is not deployed; actual Drive access, page counts, extraction quality, and import results must be confirmed by the running bot after the feature is merged and updated.

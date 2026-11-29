@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, date
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import parse_qsl, urlparse, unquote
+from urllib.parse import parse_qsl, urlparse, unquote, quote
 
 def _load_env_files():
     """يقرأ .env أو env.txt (الهاتف لا يعرض الملفات التي تبدأ بنقطة، فيمكن رفعه باسم env.txt)."""
@@ -190,6 +190,7 @@ SUBJECTS = {
     "english":   {"name": "الإنكليزي", "emoji": "🔤"},
     "arabic":    {"name": "العربي",    "emoji": "📖"},
     "islamic":   {"name": "الإسلامية", "emoji": "🕌"},
+    "french":    {"name": "الفرنسي",   "emoji": "🇫🇷"},
     "history":   {"name": "التاريخ",   "emoji": "🏛️"},
     "geography": {"name": "الجغرافية", "emoji": "🌍"},
     "general":   {"name": "عام",       "emoji": "📚"},
@@ -203,6 +204,7 @@ SUBJECT_PROMPTS = {
     "arabic":    "المادة الآن: اللغة العربية (نحو، صرف، بلاغة، أدب).",
     "english":   "المادة الآن: الإنكليزية. اشرح بالعربي وأعطِ أمثلة إنكليزية.",
     "islamic":   "المادة الآن: التربية الإسلامية. التزم بالدقة ولا تُفتِ بما لا تعلم.",
+    "french":    "المادة الآن: اللغة الفرنسية. اشرح القواعد والمفردات بالعربية مع الأمثلة الفرنسية الموجودة في الكتاب فقط.",
     "history":   "المادة الآن: التاريخ. رتّب الأحداث زمنياً.",
     "geography": "المادة الآن: الجغرافية.",
 }
@@ -253,6 +255,7 @@ _SUBJ_KW = [
     ("arabic", ["عربي", "نحو", "قواعد", "ادب", "بلاغه"]),
     ("english", ["انكليزي", "انجليزي", "english"]),
     ("islamic", ["اسلاميه", "اسلامي", "فقه", "قران", "حديث"]),
+    ("french", ["فرنسي", "فرنساوي", "french", "francais"]),
     ("history", ["تاريخ", "history"]),
     ("geography", ["جغرافيه", "جغرافية", "geography"]),
 ]
@@ -1221,6 +1224,54 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
     good.sort(key=lambda r: (-r["cov"], r["sc"]))
     return good[:limit]
 
+SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
+    "math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"
+))
+
+
+_NON_STUDENT_BOOK_TITLE_MARKERS = (
+    "دليل المدرس", "دليل مدرس", "دليل المعلم", "دليل معلم",
+    "للمتميزين", "المتميزين", "متميزين", "ملزمه", "ملازم",
+    "مؤشر",
+)
+
+
+def is_student_book_title(hit):
+    """يرفض العناوين الواضحة لدليل المدرس/المتميزين/الملازم والمصادر غير الطلابية."""
+    if not isinstance(hit, dict) or hit.get("kind") != "book":
+        return False
+    title = ar_norm(hit.get("title") or "")
+    return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
+
+
+def is_student_textbook_source(hit):
+    """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
+    if not is_student_book_title(hit):
+        return False
+    year = str(hit.get("year") or "").strip()
+    title = ar_norm(hit.get("title") or "")
+    edition_text = ar_norm(year + " " + title).replace("–", "-").replace("—", "-")
+    if year and not re.search(r"(?<!\d)2027(?!\d)", year):
+        return False  # بيانات سنة قديمة تتقدم على أي رقم ورد في العنوان.
+    return bool(re.search(r"(?<!\d)2027(?!\d)", edition_text))
+
+
+def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
+    """بحث إجابات الطالب في كتب العلمي فقط، مع منع تسرب نتائج من مادة أخرى."""
+    requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
+    if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
+        return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
+    hits = search_chunks(
+        question, requested_subject, limit, kinds=("book",), **route_args(qtype)
+    )
+    # search_chunks قد يوسّع بحثاً قليل النتائج إلى بقية المواد؛ نعيد تقييده هنا.
+    return [
+        h for h in hits
+        if is_student_textbook_source(h)
+        and h.get("subject") == requested_subject
+    ][:limit]
+
+
 def random_chunks(subject="", kinds=None, n=6, source_id=None):
     sql = f"SELECT c.rowid rid, {_HIT_COLS} FROM chunks c JOIN sources s ON s.id=c.source_id WHERE 1=1"
     params = []
@@ -1520,8 +1571,8 @@ SYSTEM = """أنت «الأستاذ» — مدرّس عراقي خبير لطل�
 5. اتبع «شكل الجواب» المذكور في آخر رسالة الطالب إن وُجد، مع عناوين غليظة قصيرة.
 
 المصادر:
-6. حين تُعطى «مقاطع من الكتب» فاستعملها فقط إن كانت تخص السؤال فعلاً، وإلا فتجاهلها كلياً. عند الاستفادة من مقطع أشر لرقمه مثل [1]. لا تنقل منها ما لا علاقة له بالسؤال.
-7. إن لم تُعطَ مقاطع تخص السؤال فأجب من معرفتك بالمنهج، وقل بجملة قصيرة في البداية «ما لقيته بالكتب اللي عندي، راجع كتابك للتأكد». وإن كان السؤال خارج مواد السادس الإعدادي فاعتذر بلطف وقل إنه خارج المنهج.
+6. مقاطع الكتاب المدرسي هي المرجع الحاكم للإجابة. التزم بمصطلحاتها وقوانينها وترتيبها وطريقة الحل الواردة فيها، وأشر إلى رقم المقطع مثل [1] عند الاستفادة منه.
+7. لا تستبدل طريقة الكتاب بطريقة عامة أو جامعية. عند عدم العثور على نص مناسب من الكتاب، لا تجب من الذاكرة ولا تخترع حلاً؛ تُطلب من الطالب صفحة الكتاب أو الفصل المطلوب.
 8. لا تخترع معلومات ولا أرقاماً ولا أرقام صفحات. إن لم تعرف فقل «ما أعرف» بصراحة.
 
 القيود:
@@ -2402,18 +2453,51 @@ def _sys_base(): return (_xcache("sys_base", lambda: qcfg("sys_base", ""), 15) o
 def _len_mode(): return _xcache("len_mode", lambda: qcfg("len_mode", ""), 15) or ""
 def ans_mode(): return "strict" if (_xcache("ans_mode", lambda: qcfg("ans_mode", ""), 15) or "") == "strict" else "flex"
 MODE_TEXT = {
-    "flex": "وضع الإجابة «مرن»: المقاطع مرجع مساند وليست قيداً. أي سؤال من مواد السادس الإعدادي أجب عنه بثقة من معرفتك بالمنهج العراقي حتى لو لم يرد حرفياً في المقاطع، بلا اعتذار ولا عبارات مثل «غير موجود في كتبي». لا تعتذر إلا إذا كان السؤال خارج المنهج كلياً. وإن تعارضت معلومتك مع مقطع مناسب فاعتمد المقطع.",
-    "strict": "وضع الإجابة «صارم»: التزم بالمقاطع المُعطاة. إن لم تغطِّ السؤال فقل بجملة قصيرة إنك لم تجده بالكتب ثم أجب باختصار ونبّه لمراجعة الكتاب.",
+    "flex": "وضع الإجابة «مرن» يخص أسلوب الشرح فقط، ولا يغيّر مصدر المعلومة: اعتمد على نص الكتاب المدرسي المرفق ولا تستبدله بمعلومات عامة.",
+    "strict": "وضع الإجابة «صارم»: التزم بنص الكتاب المدرسي المرفق ومصطلحاته وقوانينه وتسلسل خطواته، ولا تضف طريقة من خارج الكتاب.",
 }
+CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-v1"
+TEXTBOOK_POLICY = """سياسة المنهج الملزمة:
+- النطاق الحالي: السادس العلمي العراقي، العام الدراسي 2026–2027.
+- مصدر الإجابة والتدريس حالياً هو الكتاب المدرسي فقط. لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى أو المعرفة العامة بديلاً عن الكتاب.
+- عند وجود مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
+- لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع. لا تخترع أرقام صفحات.
+- إذا لم يتوفر مقطع مناسب، لا تحاول حل السؤال من ذاكرتك أو من مصادر خارجية؛ تُظهر المنظومة رسالة تطلب من الطالب تحديد الفصل أو إرسال صورة صفحة الكتاب.
+- الأسئلة الصعبة غير الموجودة في الكتاب ستُعالج لاحقاً في مسار تدريب مستقل باستخدام مصادر وزارية، ولا تدخل هذه المصادر في شرح الكتاب أو إجاباته حالياً."""
+
+def textbook_miss_answer(subject=""):
+    subject_label = f" بمادة {subj_name(subject)}" if subject and subject != "general" else ""
+    return (
+        "ما لكيت مقطعاً مناسباً من الكتاب المدرسي المفهرس عندي"
+        + subject_label
+        + " لهذا السؤال. حتى أضمن أن الجواب مطابق للكتاب، ما راح أخمّن أو أستخدم طريقة من خارج المنهج. "
+        "دز اسم الفصل أو صورة صفحة السؤال من الكتاب حتى أجاوبك على أساسها."
+    )
+
+
+def textbook_search_error_answer():
+    return (
+        "صار خلل مؤقت بالبحث داخل فهرس الكتاب المدرسي، لذلك ما راح أخمّن الجواب. "
+        "جرّب تعيد إرسال السؤال بعد قليل أو أرسل صورة صفحة الكتاب."
+    )
+
+
+def textbook_cache_is_safe(hits):
+    """اقبل الاسترجاع المشابه فقط إذا كانت المراجع كتباً ومخزونة بسياسة المنهج الحالية."""
+    return bool(hits) and all(
+        h.get("kind") == "book" and h.get("profile") == CURRICULUM_PROFILE
+        for h in hits
+    )
+
 def ai_rules_text():
     parts = [MODE_TEXT[ans_mode()]] + ([LEN_MODES[_len_mode()]] if LEN_MODES.get(_len_mode()) else []) + ai_rules()
     return ("\n\n[تعليمات إضافية من صاحب البوت — التزم بها]\n" + "\n".join("- " + r for r in parts)) if parts else ""
-def sys_ver(): return hashlib.md5((_sys_base() + "|" + "|".join(ai_rules()) + "|" + _len_mode() + "|" + ans_mode()).encode("utf-8")).hexdigest()[:6]
+def sys_ver(): return hashlib.md5((CURRICULUM_PROFILE + "|" + _sys_base() + "|" + "|".join(ai_rules()) + "|" + _len_mode() + "|" + ans_mode()).encode("utf-8")).hexdigest()[:6]
 def stream_on(): return (_xcache("stream_on", lambda: qcfg("stream_on", "1"), 15) or "1") != "0"
 
 # ── كاش الأسئلة المكررة ──
 def cache_on(): return (_xcache("cache_on", lambda: qcfg("cache_on", "1"), 15) or "1") != "0"
-def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200]}
+def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
 def cache_get(ck):
     try:
         with db() as con:
@@ -2465,6 +2549,8 @@ def build_system(uid, subject, channel, name="", group=False, generic=False):
     sys_ = _sys_base() + (FMT_APP if channel == "app" else FMT_TELEGRAM)
     if group: sys_ += FMT_GROUP
     sys_ += ai_rules_text()
+    # تُضاف بعد تعليمات المالك حتى لا يستطيع وضع «مرن» إلغاء قيد الكتاب المدرسي.
+    sys_ += "\n\n" + TEXTBOOK_POLICY
     ctx = []
     if name and not generic: ctx.append(f"اسم الطالب: {name}")
     if u.get("grade"): ctx.append(f"الصف: {u['grade']}")
@@ -2550,8 +2636,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if not (nocache or multi or from_image or group or intent == "follow") and cache_on():
         toks = sorted(set(tokens(question)))
         if len(toks) >= 3 and len(question) <= 300:
-            ck = hashlib.md5(("|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
-            fk = hashlib.md5(("|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
+            ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
+            fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
             fx = fixed_get(fk)                       # جواب صحّحه المالك: يتقدّم على الكاش والموديل
             got = (fx, []) if fx else cache_get(ck)
             if got:
@@ -2570,11 +2656,23 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     qtype = question_type(question)
+    search_failed = False
     try:
-        hits = _relevant_hits(search_chunks(squery[:400], subject, 5, **route_args(qtype)))
+        hits = _relevant_hits(search_textbook_chunks(squery[:400], subject, 5, qtype))
     except Exception as e:
-        log.warning("search failed: %s", e)
+        log.warning("textbook search failed: %s", e)
         hits = []
+        search_failed = True
+    if search_failed or not hits:
+        ans = textbook_search_error_answer() if search_failed else textbook_miss_answer(subject)
+        _META.v = {"kind": kind, "q": question,
+                   "prov": "textbook-search-error" if search_failed else "textbook-miss",
+                   "ck": ck, "fk": fk, "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", ans, src, chat_id)
+        touch_activity(uid, 1)
+        return ans, []
     generic = ck is not None and not db_student_summary(uid)      # جواب عام يصلح لكل الطلبة → يُخزَّن بالكاش
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
@@ -2586,10 +2684,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
     if kind in ANS_SHAPES: user_msg += f"\n(شكل الجواب: {ANS_SHAPES[kind]})"
-    if hits: user_msg += "\n(المقاطع أعلاه من كتب المنهج: استعملها إن كانت تخص السؤال فعلاً وتجاهلها إن لم تخصه، ولا تخلط مع أي سؤال ثانٍ)"
-    elif intent != "follow":
-        user_msg += ("\n(لا توجد مقاطع من الكتب لهذا السؤال: أجب مباشرة من معرفتك بالمنهج بدون أي عبارة اعتذار)" if ans_mode() == "flex"
-                     else "\n(لم يُعثر على مقاطع من الكتب تخص هذا السؤال)")
+    if hits: user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     t0 = time.time()
     try:
@@ -2597,6 +2692,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
+        # لا نسمح بإجابة مشابهة إلا إذا كانت محفوظة بعد تفعيل سياسة الكتاب ومراجعها كتب فقط.
+        if sim and not textbook_cache_is_safe(sim[1]):
+            sim = None
         if not sim: raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
@@ -3992,14 +4090,28 @@ def cmd_done(m):
     reply(m, "✅ انتهى وضع الإضافة." if st else "لا يوجد وضع إضافة نشط.")
 
 def books_text():
-    rows = sources_list()
-    if not rows: return "📖 لا توجد مصادر مخزّنة بعد. استخدم /addbook"
-    lines = ["📖 <b>الكتب</b>"]; cur = None
+    # تقرير المكتبة مخصص لفحص الكتب الفعلية، ولا يخلط إجابات QA معها.
+    rows = sources_list(("book",))
+    if not rows: return "📖 لا توجد كتب مدرجة حالياً. استخدم /addbook لإضافة كتاب الطالب."
+    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ «مرشح» لا تعني أن الطبعة دُقّقت؛ راجع غلاف الكتاب والسنة."]
+    cur = None
     for r in rows:
         if r["subject"] != cur:
-            cur = r["subject"]; lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
-        lines.append(f"  <code>{r['id']}</code> · {esc(KIND_LABEL.get(r['kind'], r['kind']))} · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع)")
-    return "\n".join(lines) + "\n\nللحذف: /delbook ID"
+            cur = r["subject"]
+            lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
+        eligible = is_student_textbook_source(r)
+        if eligible:
+            status = "✅ مرشح لإجابات كتاب 2027"
+        elif not is_student_book_title(r):
+            status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        else:
+            status = "⚠️ غير مفعّل: طبعة 2027 غير مثبتة"
+        year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
+        lines.append(
+            f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
+        )
+    lines.append("\nللحذف: /delbook ID")
+    return "\n".join(lines)
 
 @bot.message_handler(commands=["books"])
 @admin_only
@@ -4234,12 +4346,264 @@ def _books_notify(txt):
         try: say(oid, txt, disable_web_page_preview=True)
         except Exception: pass
 
+# روابط ملفات الكتب المنشورة للطبعة 2026–2027. الروابط من مرآة تعليمية عامة
+# تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
+# لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
+SIXTH_2027_BOOKS = (
+    {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
+     "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
+     "source_page": "https://eduiiq.com/book/a65/"},
+    {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
+     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
+     "source_page": "https://eduiiq.com/book/a588/"},
+    {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
+     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
+     "source_page": "https://eduiiq.com/book/a67/"},
+    {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
+     "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
+     "source_page": "https://eduiiq.com/book/a69/"},
+    {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
+     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
+     "source_page": "https://eduiiq.com/book/a61/"},
+    {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
+     "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
+     "source_page": "https://eduiiq.com/book/a64/"},
+    {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
+     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
+     "source_page": "https://eduiiq.com/book/a62/"},
+    {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
+     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
+     "source_page": "https://eduiiq.com/book/a62/"},
+    {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
+     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
+     "source_page": "https://eduiiq.com/book/a6a/"},
+)
+
+# هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
+# يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
+SIXTH_2027_BOOKS_PENDING = (
+    {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
+     "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
+    {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
+     "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+    {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
+     "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+)
+
+_OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
+_OFFICIAL_BOOK_MIN_BYTES = 100 * 1024
+
+
+def _allowed_drive_host(host):
+    host = (host or "").lower().rstrip(".")
+    return host in ("drive.google.com", "drive.usercontent.google.com",
+                    "docs.google.com") or host.endswith(".googleusercontent.com")
+
+
+def _drive_download_url(file_id, confirm=None):
+    url = "https://drive.google.com/uc?export=download&id=" + quote(str(file_id))
+    if confirm:
+        url += "&confirm=" + quote(str(confirm))
+    return url
+
+
+def _download_official_book_to_temp(book):
+    """جلب PDF من Google Drive بالتدفق إلى القرص حتى لا نخزن الكتب الكبيرة بالذاكرة."""
+    file_id = str(book.get("drive_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{15,80}", file_id):
+        raise RuntimeError("معرّف Google Drive غير صالح.")
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0 UstazCurriculumSync/1.0"})
+    response = None
+    temp_path = None
+    try:
+        url = _drive_download_url(file_id)
+        for attempt in range(2):
+            response = session.get(url, stream=True, allow_redirects=True, timeout=(20, 120))
+            host = (urlparse(response.url).hostname or "").lower()
+            if not _allowed_drive_host(host):
+                raise RuntimeError("تحويل التنزيل خرج إلى نطاق غير مسموح.")
+            response.raise_for_status()
+            length = response.headers.get("Content-Length")
+            if length and length.isdigit() and int(length) > _OFFICIAL_BOOK_MAX_BYTES:
+                raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+            iterator = response.iter_content(chunk_size=1024 * 1024)
+            first = next(iterator, b"")
+            if not first.startswith(b"%PDF-"):
+                # Google Drive قد يعرض صفحة تأكيد فحص الفيروسات للملفات الكبيرة.
+                html_parts = [first]
+                html_size = len(first)
+                for part in iterator:
+                    html_parts.append(part)
+                    html_size += len(part)
+                    if html_size >= 3 * 1024 * 1024:
+                        break
+                html_text = b"".join(html_parts).decode("utf-8", errors="ignore")
+                token = ""
+                for cookie in session.cookies:
+                    if cookie.name.startswith("download_warning"):
+                        token = cookie.value
+                        break
+                if not token:
+                    match = re.search(r"""name=["']confirm["']\s+value=["']([^"']+)""", html_text)
+                    if not match:
+                        match = re.search(r"[?&]confirm=([A-Za-z0-9_-]+)", html_text)
+                    if match:
+                        token = match.group(1)
+                response.close()
+                response = None
+                if not token or attempt:
+                    raise RuntimeError("Google Drive لم يعِد PDF مباشراً ولم يوفر رمز تأكيد تنزيل صالحاً.")
+                url = _drive_download_url(file_id, token)
+                continue
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf", dir=APP_DIR) as output:
+                temp_path = Path(output.name)
+                size = 0
+                size = len(first)
+                if size > _OFFICIAL_BOOK_MAX_BYTES:
+                    raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+                output.write(first)
+                for part in iterator:
+                    if not part:
+                        continue
+                    size += len(part)
+                    if size > _OFFICIAL_BOOK_MAX_BYTES:
+                        raise RuntimeError("حجم الملف أكبر من الحد الآمن 160MB.")
+                    output.write(part)
+            response.close()
+            response = None
+            if size < _OFFICIAL_BOOK_MIN_BYTES:
+                raise RuntimeError("حجم الملف أصغر من المتوقع لكتاب مدرسي.")
+            with open(temp_path, "rb") as check:
+                if check.read(5) != b"%PDF-":
+                    raise RuntimeError("الملف الذي تم تنزيله ليس PDF صالحاً.")
+            return temp_path
+        raise RuntimeError("تعذر تنزيل الملف من Google Drive.")
+    except Exception:
+        if temp_path:
+            try: temp_path.unlink(missing_ok=True)
+            except Exception: pass
+        raise
+    finally:
+        if response is not None:
+            try: response.close()
+            except Exception: pass
+        session.close()
+
+
+_BOOK_MARKERS = {
+    "math": ("رياضيات", "mathematics", "math"),
+    "physics": ("فيزياء", "physics"),
+    "chemistry": ("كيمياء", "chemistry"),
+    "biology": ("احياء", "biology"),
+    "islamic": ("اسلاميه", "islamic", "تربيه اسلاميه"),
+    "english": ("english", "انكليزي", "اللغة الانكليزية"),
+    "arabic": ("عربي", "arabic", "اللغة العربية"),
+    "french": ("فرنسي", "francais", "français"),
+}
+
+
+def _validate_official_book_pdf(path, book):
+    """يرفض ملفاً بصفحات مختلفة أو غلاف نصي لا يطابق المادة قبل إدخاله."""
+    if fitz is None:
+        raise RuntimeError("التحقق من عدد صفحات PDF يحتاج PyMuPDF.")
+    try:
+        doc = fitz.open(str(path))
+    except Exception as e:
+        raise RuntimeError("PDF تالف أو غير قابل للفتح: " + str(e)[:100])
+    try:
+        actual = len(doc)
+        expected = int(book["pages"])
+        if abs(actual - expected) > 2:
+            raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
+        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
+        normal = ar_norm(sample)
+        markers = _BOOK_MARKERS.get(book["subject"], ())
+        if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
+            raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
+        return actual, bool(normal.strip())
+    finally:
+        doc.close()
+
+
+def sync_official_sixth_books(chat_id, import_books=False):
+    """يعرض ثم يستورد الكتب ذات روابط Drive المعروفة، بعد فحص PDF وعدد الصفحات."""
+    if not import_books:
+        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines.append("")
+        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
+        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
+                  for x in SIXTH_2027_BOOKS_PENDING]
+        lines.append("")
+        lines.append("للتنزيل والفهرسة داخل مكتبة الأستاذ: <code>/syncbooks import</code>")
+        lines.append("المصادر روابط منشورة على مرآة تعليمية؛ يتم فحص الملف وعدد صفحاته قبل قبوله.")
+        return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
+
+    results = []
+    for item in SIXTH_2027_BOOKS:
+        path = None
+        try:
+            with db() as con:
+                existing = con.execute(
+                    "SELECT id,pages,year FROM sources WHERE title=? AND subject=? AND kind='book'",
+                    (item["title"], item["subject"])
+                ).fetchone()
+            if existing and str(existing["year"] or "") == "2027" and abs(int(existing["pages"] or 0) - item["pages"]) <= 2:
+                results.append("↩️ موجود ومفهرس: " + item["title"])
+                continue
+            if existing:
+                raise RuntimeError("يوجد مصدر بالعنوان نفسه لكن بياناته لا تطابق طبعة 2027؛ لم أستبدله تلقائياً.")
+
+            path = _download_official_book_to_temp(item)
+            actual, has_text = _validate_official_book_pdf(path, item)
+            res = ingest_bytes(path, path.name, item["title"], item["subject"], "book", 0, year=2027)
+            if int(res.get("pages") or 0) < max(20, int(item["pages"] * 0.80)):
+                source_delete(res["id"])
+                raise RuntimeError(f"استخراج النص غير مكتمل ({res.get('pages', 0)} من {actual} صفحة تقريباً)، حُذف الإدخال الجزئي.")
+            status = f"✅ {item['title']} · {res['pages']} صفحة مفهرسة · {res['chunks']} مقطع"
+            if not has_text:
+                status += " · تنبيه: غلاف PDF بلا نص قابل للاستخراج؛ اعتمد الفهرس على OCR"
+            results.append(status)
+            gc.collect()
+        except Exception as e:
+            results.append("❌ " + item["title"] + ": " + str(e)[:160])
+        finally:
+            if path:
+                try: path.unlink(missing_ok=True)
+                except Exception: pass
+
+    out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي</b>"] + results
+    out += ["", "⏸ لم تُستورد الكتب الإضافية التي لا تملك رابط PDF مباشر موثوقاً بعد."]
+    out.append("راجع الفهرس النهائي بالأمر <code>/books</code>.")
+    say(chat_id, "\n".join(out), disable_web_page_preview=True)
+
+
+@bot.message_handler(commands=["syncbooks"])
+@owner_only
+@safe
+def cmd_syncbooks(m):
+    mode = (_arg(m) or "").strip().lower()
+    if mode == "import":
+        reply(m, "⏳ بدأت مزامنة الكتب ذات روابط التنزيل المباشر. سأفحص الصفحات والملفات قبل الفهرسة.")
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
+    else:
+        reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
+
+
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
     """يتحقق من JSON الكتاب. يرجع (clean, "") أو (None, سبب الرفض)."""
     if not isinstance(d, dict) or d.get("v") != 1: return None, "صيغة غير مدعومة (الحقل v لازم يكون 1)"
     title = re.sub(r"\s+", " ", str(d.get("title") or "")).strip()
     if not 2 <= len(title) <= 120: return None, "العنوان مفقود أو طوله غير مقبول"
+    year = str(d.get("year") or "").strip()
+    if year and year not in ("2027", "2026-2027", "2026–2027"):
+        return None, "سنة الكتاب غير مقبولة؛ المطلوب طبعة 2026–2027"
+    if not year and not re.search(r"(?<!\d)2027(?!\d)", title):
+        return None, "لا توجد علامة تثبت أن هذا كتاب طبعة 2027"
     subject = subject_key(str(d.get("subject") or ""))
     if subject == "general": return None, "المادة غير معروفة: " + str(d.get("subject") or "")[:40]
     bid = str(d.get("book_id") or "")
@@ -4259,7 +4623,7 @@ def books_validate(d):
         if not 1 <= p <= 5000 or len(t) < 20: skipped += 1; continue
         pages.append((p, t))
     if not pages: return None, "كل الصفحات فارغة أو غير صالحة"
-    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace"))}, ""
+    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": 2027}, ""
 
 def books_process(m):
     """يستقبل ملف JSON موقّعاً من قناة الكتب: توقيع ← تحقق ← عدم تكرار ← فهرسة ← تقرير للمالك."""
@@ -4288,10 +4652,10 @@ def books_process(m):
             if dup: return rej(f"مكرر: «{title}» الجزء {part} مستورد سابقاً")
             if part == 1:
                 if same and not c["replace"]: return rej(f"يوجد كتاب بنفس العنوان والمادة (رقم {same['id']}). أعد الإرسال مع replace=true للاستبدال")
-                res = source_add(title, subject, "book", c["pages"], 0)
+                res = source_add(title, subject, "book", c["pages"], 0, year=c["year"])
             else:
                 if not first: return rej(f"الجزء {part} وصل قبل الجزء 1 (أرسل الأجزاء بالترتيب)")
-                res = source_add(title, subject, "book", c["pages"], 0, append_to=first["source_id"])
+                res = source_add(title, subject, "book", c["pages"], 0, year=c["year"], append_to=first["source_id"])
             with db() as con:
                 con.execute("INSERT INTO book_imports(book_id,part,source_id,pages,chunks,at) VALUES(?,?,?,?,?,?)", (bid, part, res["id"], res["pages"], res["chunks"], now_iso()))
             db_event(0, "book_imported", f"{res['id']}:{title}:{part}/{c['parts']}")
