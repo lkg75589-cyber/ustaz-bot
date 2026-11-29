@@ -230,3 +230,15 @@ This file records development work performed on the repository. Each entry disti
 - **Regression coverage:** Added tests for the unauthenticated guest boot, direct player, public-only search route, auth bypass placement, and rate limits.
 - **Validation status:** Pending GitHub Actions CI. No live Android/PWA device test has been performed in this change batch.
 - **Deployment status:** Isolated on feat/guest-lecture-access; not merged or deployed yet.
+
+
+## 2026-11-29 — Image question speed and failure handling
+
+- **Root cause:** Image OCR could wait on Gemini model fallbacks (including repeated requests after 404/429), then Mistral, then two OCR.space engines with long timeouts. After OCR, image text was passed through the multi-question splitter, which could trigger up to six sequential model calls.
+- **Bounded vision path:** Added configurable shared image-read and image-answer budgets. Gemini vision now uses a separately configurable model, limits model fallback to one candidate, and does not probe alternate models after rate limiting. Mistral and OCR.space honor the same image-read deadline; provider concurrency waits fail sooner for image requests.
+- **Single-pass solving:** Image-extracted text is no longer split into up to six serial model requests. The entire readable exercise is sent in one structured solve request, while ordinary typed multi-question messages retain their existing splitting behavior.
+- **Clearer errors:** Telegram photo handling tracks whether failure happened during download, reading, or solving. Students are told separately when the image was read but the answer providers failed. The Mini App OCR route now returns a clear busy/provider-failure response after successful image reading.
+- **Owner diagnostics:** /ai status now reports the number of configured image-reading providers and the image-read deadline.
+- **Regression coverage:** Added tests for single-pass image solving, unchanged typed multi-question splitting, shared OCR fallback deadline, missing vision-provider configuration, stage-specific photo messages, and configured time budgets.
+- **Validation status:** Pending GitHub Actions CI. Actual provider-key health and live Telegram image tests require the running host and its private environment variables; those are not accessible through the repository.
+- **Deployment status:** Isolated on fix/photo-question-speed-errors; not merged or deployed yet.
