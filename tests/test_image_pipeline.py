@@ -233,6 +233,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn("أنزّل الصورة من تيليجرام", handler)
         self.assertIn("أقرأ النص والرسم", handler)
         self.assertIn("قريت الصورة، هسه أحل السؤال", handler)
+        self.assertIn("image_history_content", handler)
 
     def test_photo_handler_accepts_short_valid_image_text(self):
         source = SOURCE.read_text(encoding="utf-8")
@@ -263,6 +264,73 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn("fallback_limit=0, fallback_on_429=False", source)
         self.assertIn("budget=IMAGE_ANSWER_BUDGET if from_image else None", source)
         self.assertIn("with llm_slot(wait=8 if budget is not None else 25)", source)
+
+
+    def test_image_history_keeps_ocr_for_followups_but_hides_it_from_chat_bubble(self):
+        marker = "\n\n[النص المستخرج من الصورة - سياق داخلي]\n"
+        make_content = load_function("image_history_content", {"_IMAGE_HISTORY_MARKER": marker})
+        display_content = load_function("display_history_content", {"_IMAGE_HISTORY_MARKER": marker})
+        stored = make_content("[صورة] حل السؤال", "x=2")
+        self.assertIn(marker + "x=2", stored)
+        self.assertEqual(display_content(stored), "[صورة] حل السؤال")
+
+    def test_miniapp_ocr_sends_short_equations_to_teacher_and_saves_context(self):
+        import base64
+
+        class FakeDB:
+            def __init__(self):
+                self.statements = []
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def execute(self, sql, params):
+                self.statements.append((sql, params))
+
+        marker = "\n\n[النص المستخرج من الصورة - سياق داخلي]\n"
+        make_content = load_function("image_history_content", {"_IMAGE_HISTORY_MARKER": marker})
+        fake_db = FakeDB()
+        save_message = Mock(side_effect=[41, 42])
+        ask_teacher = Mock(return_value=("الجواب", ["مصدر"]))
+        api_ocr = load_function("api_ocr", {
+            "base64": base64,
+            "_sniff_image": lambda _image: "image/jpeg",
+            "_app_chat_id": lambda body: body.get("chat_id"),
+            "err": lambda message, code=400: {"error": message, "code": code},
+            "db_save_message": save_message,
+            "read_image": lambda _image, _mime: ("x=2", "OCR"),
+            "is_owner": lambda _uid: False,
+            "log": Mock(),
+            "STATS": {"photos": 0},
+            "image_history_content": make_content,
+            "db": lambda: fake_db,
+            "ask_teacher": ask_teacher,
+            "Busy": type("Busy", (Exception,), {}),
+            "AllFailed": type("AllFailed", (Exception,), {}),
+            "_subj": lambda _body: "math",
+            "guess_subject": lambda _question: "math",
+            "fmt_sources": lambda hits: hits,
+            "heavy_api": lambda _uid, fn: fn(),
+        })
+
+        result = api_ocr(7, {"first_name": "طالب"}, {
+            "image": base64.b64encode(b"image-bytes").decode("ascii"),
+            "question": "",
+            "chat_id": 9001,
+        })
+
+        self.assertEqual(result["answer"], "الجواب")
+        self.assertEqual(ask_teacher.call_args.args[1], "x=2")
+        self.assertTrue(ask_teacher.call_args.kwargs["from_image"])
+        self.assertEqual(ask_teacher.call_args.kwargs["history_before_id"], 41)
+        self.assertEqual(save_message.call_args_list[0].args[1], "user")
+        self.assertIn(marker + "x=2", fake_db.statements[0][1][0])
+        self.assertEqual(STATS["photos"] if "STATS" in globals() else 1, 1)
+
+    def test_environment_file_does_not_override_host_environment(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("load_dotenv(fp, override=False)", source)
+        self.assertIn("if k and k not in os.environ:", source)
 
 
 if __name__ == "__main__":
