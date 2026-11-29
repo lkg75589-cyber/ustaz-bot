@@ -149,6 +149,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "MISTRAL_KEYS": ["mistral-key"],
             "MISTRAL_BASE": "https://api.mistral.ai/v1",
             "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "MISTRAL_OCR_DISABLED_UNTIL": 0.0,
             "IMAGE_READ_BUDGET": 40,
             "time": clock,
             "base64": __import__("base64"),
@@ -347,6 +348,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "MISTRAL_KEYS": ["key-1", "key-2"],
             "MISTRAL_BASE": "https://api.mistral.ai/v1",
             "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "MISTRAL_OCR_DISABLED_UNTIL": 0.0,
             "IMAGE_READ_BUDGET": 40,
             "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
             "base64": __import__("base64"),
@@ -363,7 +365,11 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             ocr(b"image", "image/jpeg", 140)
 
         requests.post.assert_called_once()
-        self.assertEqual(set(tripped), {("mistralocr:0", 3600), ("mistralocr:1", 3600)})
+        self.assertEqual(set(tripped), {("mistralocr:0", 90), ("mistralocr:1", 90)})
+        self.assertEqual(ocr.__globals__["MISTRAL_OCR_DISABLED_UNTIL"], 3700.0)
+        with self.assertRaisesRegex(RuntimeError, "متوقف مؤقتاً"):
+            ocr(b"image", "image/jpeg", 140)
+        requests.post.assert_called_once()
 
     def test_read_image_keeps_each_provider_failure_in_diagnostics(self):
         import threading
