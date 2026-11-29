@@ -352,3 +352,7 @@ This file records development work performed on the repository. Each entry disti
 
 - **Strict-edition rule:** Since the release target is the 2026–2027 school year, unlabelled books are not silently treated as current. The 2027 edition marker must be present in the metadata or title before retrieval accepts that source.
 - **Subject certainty:** Study retrieval now requires a known sixth-scientific subject, either from the current chat routing or confidently inferred from the question. It no longer searches across all science subjects when the subject is ambiguous.
+
+
+- **Final code validation:** GitHub Actions CI run #221 (46246525686) passed on the implementation/test commit a201fe753734005345fb50d948ef6b45a9b4d912: Python compilation, all 128 discovered unit tests, JavaScript syntax, extracted PWA JavaScript, and JSON validation succeeded. The subsequent branch-head change only records this result in this log; no answer-path code or tests changed after the passing run.
+- **Current PR state:** PR #50 remains open and unmerged. Production Wispbyte and its source library have not been changed.
