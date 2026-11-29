@@ -389,4 +389,4 @@ This file records development work performed on the repository. Each entry disti
 - **Post-merge CI:** Main-branch run #236 was triggered by the merge and was still running at the time of this entry; its completion is recorded separately after verification.
 - **Production remains unchanged:** This merge changes application code only. The source PDFs have not yet been imported into Wispbyte's SQLite library, and the post-import study/answer audit has not been run against the live service.
 
-- **Verified post-merge CI:** Main-branch run #236 (46259817504), for merge commit `4799ce1038b0c952a710b034a37b83cc94efb159`, completed successfully. Run #237 (46259875895), triggered by this documentation update, also completed successfully.
+- **Verified post-merge CI:** Main-branch run #236 (46259817504), for merge commit `4799ce1038b0c952a710b034a37b83cc94efb159`, completed successfully. Run #237 (46259875895) also completed successfully.
