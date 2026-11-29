@@ -86,6 +86,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "mistral_vision": fail_mistral,
             "mistral_ocr": fail_mistral_ocr,
             "ocr_space": use_ocr,
+            "_vision_begin": lambda: None,
             "_vision_record": lambda *_a: None,
             "VISION_PROMPT": "extract",
             "log": logger,
@@ -195,6 +196,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "GEMINI_KEYS": [],
             "MISTRAL_KEYS": [],
             "OCR_KEY": "",
+            "_vision_begin": lambda: None,
             "_vision_record": lambda *_a: None,
         })
         with self.assertRaisesRegex(RuntimeError, "لا توجد خدمة لقراءة الصور"):
