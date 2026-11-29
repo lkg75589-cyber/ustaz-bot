@@ -76,10 +76,10 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         logger = type("Logger", (), {"warning": staticmethod(lambda *_a: None)})
         read_image = load_function("read_image", {
             "time": clock,
-            "IMAGE_READ_BUDGET": 45,
-            "IMAGE_GEMINI_BUDGET": 16,
-            "IMAGE_MISTRAL_VISION_BUDGET": 12,
-            "IMAGE_OPENROUTER_BUDGET": 12,
+            "IMAGE_READ_BUDGET": 55,
+            "IMAGE_GEMINI_BUDGET": 20,
+            "IMAGE_MISTRAL_VISION_BUDGET": 14,
+            "IMAGE_OPENROUTER_BUDGET": 18,
             "GEMINI_KEYS": ["gem-key"],
             "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
@@ -103,10 +103,10 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertEqual(read_image(b"image", "image/jpeg"), ("سؤال مقروء", "OCR"))
         self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "openrouter", "ocr"])
         self.assertEqual(calls, [
-            ("gemini", 116.0),
-            ("mistral", 112.0),
-            ("openrouter", 112.0),
-            ("ocr", 145.0),
+            ("gemini", 119.8),
+            ("mistral", 114.0),
+            ("openrouter", 114.85),
+            ("ocr", 155.0),
         ])
 
     def test_gemini_vision_falls_back_from_restricted_custom_model(self):
@@ -350,10 +350,10 @@ class ImageQuestionPipelineTests(unittest.TestCase):
 
     def test_vision_and_answer_budgets_are_bounded_and_configurable(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 45, 20, 90)', source)
-        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 16, 5, 40)', source)
-        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 12, 5, 40)', source)
-        self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 12, 5, 35)', source)
+        self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 55, 20, 90)', source)
+        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 20, 5, 40)', source)
+        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 14, 5, 40)', source)
+        self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 18, 5, 35)', source)
         self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
         self.assertIn("def openrouter_vision(", source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
