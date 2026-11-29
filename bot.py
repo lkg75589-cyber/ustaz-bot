@@ -308,7 +308,7 @@ _LATEX_CMD = re.compile(r"\\(frac|dfrac|sqrt|sum|int|lim|times|cdot|le|ge|leq|ge
 _HAS_AR = re.compile("[\u0600-\u06FF]")
 
 def normalize_math(t):
-    """يوحّد حدود المعادلات إلى $$...$$ و $$$...$$$ ويجمع الأسطر الرياضية العارية المتتالية في معادلة واحدة."""
+    """يوحّد حدود المعادلات إلى $...$ و $$...$$ ويجمع الأسطر الرياضية العارية المتتالية في معادلة واحدة."""
     t = re.sub(r"\\\[(.+?)\\\]", lambda m: "\n$$" + repair_latex_formula(" ".join(m.group(1).split())) + "$$\n", t, flags=re.S)
     t = re.sub(r"\\\((.+?)\\\)", lambda m: "$" + repair_latex_formula(" ".join(m.group(1).split())) + "$", t, flags=re.S)
     t = re.sub(r"\$\$(.+?)\$\$", lambda m: "\n$$" + repair_latex_formula(" ".join(m.group(1).split())) + "$$\n", t, flags=re.S)
