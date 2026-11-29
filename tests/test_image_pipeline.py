@@ -206,7 +206,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         vision = load_function("openrouter_vision", {
             "OPENROUTER_KEYS": ["or-key"],
             "OPENROUTER_BASE": "https://openrouter.ai/api/v1",
-            "OPENROUTER_VISION_MODELS": ["bad/vision-model", "mistralai/ministral-14b-2512", "third/unused-model"],
+            "OPENROUTER_VISION_MODELS": ["nvidia/nemotron-3.5-super-vl:free", "bad/vision-model", "mistralai/ministral-14b-2512"],
             "IMAGE_READ_BUDGET": 45,
             "WEB": {"url": ""},
             "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
@@ -357,7 +357,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 16, 5, 35)', source)
         self.assertIn('timeout=min(6, left)', source)
         self.assertIn('google/gemma-4-31b-it:free', source)
-        self.assertIn('mخرجات reasoning بلا نص نهائي', source)
+        self.assertIn('مخرجات reasoning بلا نص نهائي', source)
         self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
         self.assertIn("def openrouter_vision(", source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
