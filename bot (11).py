@@ -1660,7 +1660,7 @@ def _health_probe_oai(name, base, key, model, headers=None):
 
 def _health_probe_gemini(key, model):
     payload = {"contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
-               "generationConfig": {"maxOutputTokens": 1, "temperature": 0}}
+               "generationConfig": {"maxOutputTokens": 8, "temperature": 0}}
     started = time.monotonic()
     response = gemini_call(key, payload, 8, fallback_limit=0, fallback_on_429=False, model_override=model)
     elapsed = (time.monotonic() - started) * 1000
