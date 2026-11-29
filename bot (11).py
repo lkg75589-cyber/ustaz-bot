@@ -142,7 +142,9 @@ DAILY_MAX = _int("DAILY_MAX", 200)             # أقصى حد يصله الطا
 PUBLISH_CHANNEL = _env("PUBLISH_CHANNEL")      # قناة نشر مساهمات الطلاب (اختياري؛ وإلا أول قناة معتمدة)
 BOT_USERNAME = ""
 LLM_BUDGET = 70                      # أقصى زمن كلي (ثانية) لمحاولة الإجابة عبر كل المزودين
-IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)       # مهلة قراءة الصورة عبر مزودي الرؤية
+IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)       # المهلة الكلية لقراءة الصورة
+IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 14, 5, 40)   # لا تدع Gemini يستهلك مهلة الاحتياط كلها
+IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 10, 5, 40)
 IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)  # مهلة حل نص الصورة بعد قراءته
 LLM_CONCURRENCY = _int("LLM_CONCURRENCY", 6)
 JOB_WORKERS = _int("JOB_WORKERS", 8)
@@ -1807,9 +1809,12 @@ def ai_whisper(audio, filename="audio.ogg"):
                     errors.append(f"{model}: {str(e)[:60]}")
     raise RuntimeError("فشل تحويل الصوت: " + " | ".join(errors[:4]))
 
+_GEMINI_VISION_USED = threading.local()
+
 def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
     """قراءة الصورة مع تجربة موديلات Gemini مستقرة عند رفض الموديل المضبوط."""
     deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
+    _GEMINI_VISION_USED.model = ""
     last = None
     # إذا كان موديل مخصص قديماً أو غير متاح لهذا المشروع، لا نتوقف عنده.
     models = list(dict.fromkeys([GEMINI_VISION_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]))
@@ -1827,7 +1832,9 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                     r = gemini_call(key, body, min(16, left), fallback_limit=0, fallback_on_429=False, model_override=model)
                     if r.status_code == 200:
                         t = _gem_text(r)
-                        if t: return t
+                        if t:
+                            _GEMINI_VISION_USED.model = model
+                            return t
                         try:
                             payload = r.json()
                             reason = (payload.get("promptFeedback") or {}).get("blockReason") or (payload.get("candidates") or [{}])[0].get("finishReason")
@@ -1976,10 +1983,18 @@ def read_image(image, mime="image/jpeg"):
             return None
 
     if GEMINI_KEYS:
-        result = attempt("Gemini/" + GEMINI_VISION_MODEL, lambda: gemini_vision(image, VISION_PROMPT, mime, deadline), "رؤية ذكية")
-        if result: return result
+        gemini_window = min(IMAGE_GEMINI_BUDGET, max(4.0, IMAGE_READ_BUDGET * 0.35))
+        gemini_deadline = min(deadline, time.time() + gemini_window)
+        result = attempt("Gemini", lambda: gemini_vision(image, VISION_PROMPT, mime, gemini_deadline), "رؤية ذكية")
+        if result:
+            actual_model = getattr(_GEMINI_VISION_USED, "model", "")
+            if actual_model:
+                with _VISION_LOCK: VISION_LAST["provider"] = "Gemini/" + actual_model
+            return result
     if time.time() < deadline and MISTRAL_KEYS:
-        result = attempt("Mistral Vision/" + MISTRAL_VISION_MODEL, lambda: mistral_vision(image, VISION_PROMPT, mime, deadline), "رؤية ذكية")
+        mistral_window = min(IMAGE_MISTRAL_VISION_BUDGET, max(4.0, IMAGE_READ_BUDGET * 0.25))
+        mistral_deadline = min(deadline, time.time() + mistral_window)
+        result = attempt("Mistral Vision/" + MISTRAL_VISION_MODEL, lambda: mistral_vision(image, VISION_PROMPT, mime, mistral_deadline), "رؤية ذكية")
         if result: return result
     if time.time() < deadline and MISTRAL_KEYS:
         result = attempt("Mistral OCR/" + MISTRAL_OCR_MODEL, lambda: mistral_ocr(image, mime, deadline), "OCR")
@@ -6045,7 +6060,7 @@ def ai_status():
          "قواعد إضافية: <b>" + str(len(ai_rules())) + "</b> · البرومبت: <b>" + custom + "</b>",
          "قواطع مفتوحة الآن: <b>" + str(brk) + "</b> · " + gov_line(),
          "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>",
-         "قراءة الصور: Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + ") · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + ") · Mistral OCR <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_OCR_MODEL) + ") · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · مهلة القراءة <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
+         "قراءة الصور: Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + " · " + str(IMAGE_GEMINI_BUDGET) + "ث حد أقصى) · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + " · " + str(IMAGE_MISTRAL_VISION_BUDGET) + "ث حد أقصى) · Mistral OCR <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_OCR_MODEL) + ") · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · المهلة الكلية <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
     with _VISION_LOCK: vision_last = dict(VISION_LAST)
     if vision_last["at"]:
         age = max(0, int(time.time() - vision_last["at"]))
