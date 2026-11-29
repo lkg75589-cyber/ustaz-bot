@@ -2,7 +2,7 @@
 import ast
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ def load_function(name, namespace):
 
 class AIProviderHealthTests(unittest.TestCase):
     def test_model_ranking_prefers_healthy_fast_model(self):
-        lock = Mock()
+        lock = MagicMock()
         lock.__enter__ = Mock(return_value=None)
         lock.__exit__ = Mock(return_value=False)
         state = {
