@@ -210,3 +210,81 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def load_batch_reader(page_texts, vision_keys=None):
+    tree = module_tree()
+    node = function_node(tree, "_read_official_book_batch")
+    calls = {"ocr": 0}
+
+    class FakePage:
+        def __init__(self, text):
+            self.text = text
+        def get_text(self, _kind):
+            return self.text
+
+    class FakeDocument:
+        def __init__(self, texts):
+            self.pages = [FakePage(x) for x in texts]
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def __getitem__(self, index):
+            return self.pages[index]
+
+    class FakeFitz:
+        def open(self, _path):
+            return FakeDocument(page_texts)
+
+    def fake_ocr(*_args, **_kwargs):
+        calls["ocr"] += 1
+        return [], len(_args[1] if len(_args) > 1 else [])
+
+    namespace = {
+        "fitz": FakeFitz(),
+        "unicodedata": __import__("unicodedata"),
+        "page_corrupt": lambda _text: False,
+        "GEMINI_KEYS": list((vision_keys or {}).get("gemini", [])),
+        "MISTRAL_KEYS": list((vision_keys or {}).get("mistral", [])),
+        "OPENROUTER_KEYS": list((vision_keys or {}).get("openrouter", [])),
+        "OCR_KEY": (vision_keys or {}).get("ocr", ""),
+        "ocr_pdf_pages": fake_ocr,
+        "_fix_reversed": lambda text: (text, False),
+    }
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    return namespace["_read_official_book_batch"], calls
+
+
+class OfficialSixthBookSyncResourceTests(unittest.TestCase):
+    def test_image_only_pages_do_not_abort_when_no_vision_provider_is_configured(self):
+        text = "هذا نص عربي مستخرج من الصفحة ويكفي لفحص المسار. " * 2
+        reader, calls = load_batch_reader([text, ""])
+        pages, weak = reader("/tmp/book.pdf", 1, 2)
+        self.assertEqual(weak, 2)
+        self.assertEqual(calls["ocr"], 0)
+        self.assertEqual([p for p, _ in pages], [1])
+
+    def test_weak_pages_use_single_page_ocr_only_when_provider_exists(self):
+        reader, calls = load_batch_reader(["", "نص واضح " * 30], {"gemini": ["test-key"]})
+        pages, weak = reader("/tmp/book.pdf", 1, 2)
+        self.assertEqual(weak, 1)
+        self.assertEqual(calls["ocr"], 1)
+        self.assertEqual([p for p, _ in pages], [2])
+
+    def test_existing_books_with_at_least_eighty_percent_coverage_are_skipped(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("indexed_pages >= max(20, int(expected_pages * 0.80))", source)
+        self.assertNotIn('abs(int(ready["pages"] or 0) - int(item["pages"])) <= 2', source)
+
+    def test_active_question_generator_is_paused_during_import(self):
+        node = function_node(module_tree(), "sync_official_sixth_books")
+        names = {
+            item.func.id for item in ast.walk(node)
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+        }
+        self.assertIn("qcfg", names)
+        self.assertIn("qcfg_set", names)
+        self.assertIn("qb_was_on", {
+            item.id for item in ast.walk(node) if isinstance(item, ast.Name)
+        })
