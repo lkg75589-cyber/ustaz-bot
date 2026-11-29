@@ -3615,7 +3615,9 @@ def cmd_update(m):
     if not is_owner(m.from_user.id): return
     if not GH_REPO: return say(m.chat.id, "ما مربوط GitHub. ضيف GITHUB_REPO=owner/repo بملف الإعدادات.")
     try: ch = selfupdate()
-    except Exception as e: return say(m.chat.id, "❌ فشل التحديث: " + esc(str(e)[:300]))
+    except Exception as e:
+        send_update_report([], error=e, trigger="manual")
+        return say(m.chat.id, "❌ فشل التحديث: " + esc(_safe_update_error(e)[:300]))
     st = []
     for n in ("world.js", "atlas.png", "atlas.json"):
         p = os.path.join(STATIC_DIR, n)
@@ -3625,7 +3627,8 @@ def cmd_update(m):
     st.append("الرسم الجديد: " + ("✅" if nw else "❌ ارفع atlas.json و atlas.png الجديدين"))
     stl = "\n" + "\n".join(st)
     if not ch: return say(m.chat.id, "✅ أنت على آخر نسخة." + stl)
-    say(m.chat.id, "✅ تحدّث: " + ", ".join(ch) + stl + "\nجاري إعادة التشغيل…"); threading.Thread(target=_restart, daemon=True).start()
+    send_update_report(ch, trigger="manual")
+    say(m.chat.id, "✅ تحدّث: " + ", ".join(ch) + stl + "\n📄 أرسلت تقرير HTML للمالك.\nجاري إعادة التشغيل…"); threading.Thread(target=_restart, daemon=True).start()
 
 @bot.message_handler(commands=["admin"])
 @admin_only
@@ -9504,7 +9507,10 @@ def update_loop():
     while True:
         try:
             ch = selfupdate()
-            if ch: log.info("GitHub: تحدّث %s", ", ".join(ch)); _wait_idle(); _restart()
+            if ch:
+                log.info("GitHub: تحدّث %s", ", ".join(ch))
+                send_update_report(ch, trigger="automatic")
+                _wait_idle(); _restart()
         except Exception as e: log.warning("GitHub update: %s", str(e)[:160])
         time.sleep(GH_EVERY * 60)
 
