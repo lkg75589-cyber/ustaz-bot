@@ -276,3 +276,11 @@ This file records development work performed on the repository. Each entry disti
 - **Deployment status:** Isolated on `fix/reliable-image-reading-pipeline`; not merged or deployed.
 - **Next steps:** Pass CI, merge the fix, update Wispbyte once, then test one real Telegram image and inspect `/ai status`. If all providers reject the configured keys, the status output will now identify the precise provider/model error rather than reporting a generic OCR failure.
 
+## 2026-11-29 — Merge image-reading reliability fix after successful CI
+
+- **Pull request:** PR #44 (`Make image reading reliable with isolated vision fallbacks`) was squash-merged into `main` as `8b007c90b5134506b293347110c1727cbb680920`.
+- **Final CI:** Run #185 (`46236933085`) passed. Python compilation, the complete discovered unit-test suite, JavaScript syntax, extracted PWA JavaScript, and JSON asset validation all succeeded.
+- **Post-merge verification:** Confirmed `main/bot.py` contains the isolated Gemini Vision breaker, the OpenRouter image route, free-first vision model defaults, explicit Mistral OCR opt-in, and the new image deadline configuration. Confirmed `.env.example` documents the same defaults.
+- **Important runtime boundary:** GitHub CI does not have access to Wispbyte's private API environment. The code is merged but the running bot is not verified until the owner triggers `/update`, submits a real image, and checks `/ai status`.
+- **Next verification:** After deployment, one real photo should be sent. A successful read confirms the live provider path; if it fails, `/ai status` will expose the exact Gemini Vision, Mistral Vision, and OpenRouter Vision provider errors for the next targeted correction.
+
