@@ -27,6 +27,7 @@ def load_sync_helpers():
         "HTMLParser": HTMLParser,
         "urljoin": urljoin,
         "urlparse": urlparse,
+        "RuntimeError": RuntimeError,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
