@@ -443,7 +443,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             args, kwargs = bot.send_document.call_args
             self.assertEqual(args[0], 12345)
             self.assertTrue(args[1].name.endswith(".html"))
-            self.assertIn("تقرير تحديث الأستاذ", args[1].getvalue().decode("utf-8"))
+            self.assertIn("تقرير تحديث المدرّس الذكي", args[1].getvalue().decode("utf-8"))
             self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
             self.assertTrue(os.path.isfile(os.path.join(tmp, ".update-report-sent.json")))
 
