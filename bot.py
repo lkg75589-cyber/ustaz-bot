@@ -9612,7 +9612,7 @@ def _update_report_html(changed, error="", trigger="manual"):
         )
 
     actions_url = "https://github.com/" + str(GH_REPO).strip("/") + "/actions"
-    workflow_url = actions_url + "?query=branch%3A" + requests.utils.quote(str(GH_BRANCH))
+    workflow_url = actions_url + "?query=branch%3A" + str(GH_BRANCH).replace("/", "%2F")
     try:
         memory_text = gov_line() if "GOV" in globals() else "غير متاح"
     except Exception:
