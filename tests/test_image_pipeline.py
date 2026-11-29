@@ -75,6 +75,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "time": clock,
             "IMAGE_READ_BUDGET": 40,
             "GEMINI_KEYS": ["gem-key"],
+            "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
             "OCR_KEY": "ocr-key",
             "gemini_vision": fail_gemini,
@@ -239,7 +240,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('stage = "read"', handler)
         self.assertIn('stage = "solve"', handler)
         self.assertIn("قريت الصورة، لكن صار خطأ أثناء حل السؤال", handler)
-        self.assertIn("ما كدرت أقرأ نص الصورة", handler)
+        self.assertIn("فشلت خدمات قراءة الصورة", handler)
+        self.assertIn("وصلت الصورة، لكن خدمات قراءة النص تعطّلت مؤقتاً", handler)
 
     def test_vision_and_answer_budgets_are_bounded_and_configurable(self):
         source = SOURCE.read_text(encoding="utf-8")
