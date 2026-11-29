@@ -4380,8 +4380,8 @@ class _OfficialBookAnchorParser(HTMLParser):
             self._text = []
 
 
-def official_student_book_spec(label, href, page_is_2027=False):
-    """يرجع وصف كتاب طالب سادس علمي فقط؛ يرفض الأدلة والمتميزين والملازم والسنوات القديمة."""
+def official_student_book_spec(label, href):
+    """يرجع وصف كتاب طالب سادس علمي فقط؛ سنة الطبعة يجب أن تكون مثبتة في رابط هذا الكتاب نفسه."""
     combined = ar_norm(html.unescape((label or "") + " " + (href or "")))
     banned = ("دليل مدرس", "دليل المعلم", "المتميزين", "ملزمه", "ملزمة",
               "مؤشر", "مراجعه", "وزاري", "واجبات")
@@ -4391,8 +4391,8 @@ def official_student_book_spec(label, href, page_is_2027=False):
         return None
     if "الادبي فقط" in combined or ("السادس الادبي" in combined and "العلمي" not in combined):
         return None
-    has_year = bool(re.search(r"(?<!\d)2027(?!\d)", combined)) or bool(page_is_2027)
-    if not has_year:
+    # لا نرث سنة الصفحة العامة: قد تجمع الصفحة روابط طبعات قديمة وجديدة معاً.
+    if not re.search(r"(?<!\\d)2027(?!\\d)", combined):
         return None
 
     specs = (
@@ -4409,12 +4409,12 @@ def official_student_book_spec(label, href, page_is_2027=False):
             if subject == "english" and ("نشاط" in combined or "activity" in combined):
                 title = "كتاب نشاط الانكليزي السادس الاعدادي 2027"
             elif subject == "arabic":
-                if re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الثاني|2)", combined):
+                if re.search(r"(الجزء|جزء|part)[^\\d]{0,8}(الثاني|2)", combined):
                     title = "كتاب العربي الجزء الثاني السادس الاعدادي 2027"
-                elif re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الاول|1)", combined):
+                elif re.search(r"(الجزء|جزء|part)[^\\d]{0,8}(الاول|1)", combined):
                     title = "كتاب العربي الجزء الاول السادس الاعدادي 2027"
                 else:
-                    return None  # لا ندمج جزأي العربي في مصدر واحد بالخطأ.
+                    return None
             return {"subject": subject, "title": title, "year": 2027, "url": href, "label": label}
     return None
 
@@ -4458,7 +4458,6 @@ def sync_official_sixth_books(chat_id, import_books=False):
                                 headers={"User-Agent": "UstazCurriculumSync/1.0"})
         response.raise_for_status()
         page = response.text[:5 * 1024 * 1024]
-        page_is_2027 = bool(re.search(r"العام الدراسي.{0,80}2026\s*[-–/]\s*2027", ar_norm(page)))
     except Exception as e:
         return say(chat_id, "❌ ما كدرت أوصل إلى فهرس المديرية العامة للمناهج: " + esc(str(e)[:180])
                    + "\nما راح أستعمل مواقع إعادة رفع غير رسمية بدلاً عنه.")
@@ -4467,7 +4466,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
     parser.feed(page)
     candidates, seen = [], set()
     for label, href in parser.items:
-        spec = official_student_book_spec(label, href, page_is_2027)
+        spec = official_student_book_spec(label, href)
         if not spec:
             continue
         try:
