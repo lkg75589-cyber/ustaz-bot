@@ -1438,7 +1438,7 @@ def read_pdf_pages(path, max_pages=None):
         raise RuntimeError("مكتبة قراءة PDF غير مثبتة (pymupdf أو pypdf)")
     return pages
 
-def ocr_pdf_pages(path, progress=None, only=None, batch_size=12, max_workers=None, dpi=110):
+def ocr_pdf_pages(path, progress=None, only=None, batch_size=12, max_workers=None, dpi=110, checkpoint=None):
     """للـ PDF الممسوح ضوئياً: يحوّل صفحات محددة إلى صور ويقرؤها. يدعم دفعات وعاملاً واحداً للمزامنة منخفضة الذاكرة."""
     if fitz is None: raise RuntimeError("قراءة الصفحات الممسوحة تحتاج مكتبة pymupdf (pip install pymupdf)")
     if not (GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY):
@@ -1471,7 +1471,8 @@ def ocr_pdf_pages(path, progress=None, only=None, batch_size=12, max_workers=Non
             raise last
         done = 0
         for b0 in range(0, n, batch_size):
-            gov_checkpoint("ocr")
+            if checkpoint: checkpoint()
+            else: gov_checkpoint("ocr")
             batch = idx[b0:b0 + batch_size]
             ex = ThreadPoolExecutor(max_workers=workers)
             futs = {ex.submit(work, i): i for i in batch}
@@ -4917,7 +4918,7 @@ def _read_official_book_batch(path, start_page, end_page):
     ocr_available = bool(GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY)
     if weak and ocr_available:
         got, _total = ocr_pdf_pages(
-            str(path), only=weak, batch_size=1, max_workers=1, dpi=100
+            str(path), only=weak, batch_size=1, max_workers=1, dpi=100, checkpoint=_book_sync_checkpoint
         )
         fixed = {int(page): text for page, text in got if text and len(text.strip()) >= 20}
         pages = [
