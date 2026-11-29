@@ -406,3 +406,14 @@ This file records development work performed on the repository. Each entry disti
 - **Final regression correction:** Updated the fallback wording assertion and aligned cache fixtures with the new curriculum profile.
 - **Final CI:** GitHub Actions run #244 (ID `46267981834`) passed on commit `30bf322b467f4f09f2a2ee18bd853923605eab24`: Python compilation, all 144 unit tests, JavaScript syntax, extracted Mini App JavaScript, and JSON asset validation.
 - **Live deployment remains unverified:** The change is on GitHub `main`; no authenticated connection to the Wispbyte production process or its SQLite library was available during this work. Run `/update` in the bot if the self-updater is active, then inspect `/ai status` and test a real image. Do not infer production success from CI alone.
+
+## 2026-11-29 — Rich mathematical answers in Telegram
+
+- **Root cause:** The Telegram response path explicitly told the model not to emit LaTeX, then converted any LaTeX delimiters into plain Unicode/text before sending. This destroyed the structure of fractions, roots, exponents, and grouped expressions; the PWA already had KaTeX rendering, so the visible defect was primarily in Telegram's text-message path.
+- **Telegram rendering:** Added a Rich Message sender using the official Bot API `sendRichMessage` method and `<tg-math>` / `<tg-math-block>` tags. Inline and display LaTeX delimiters are converted to native rich math blocks while surrounding Markdown is retained.
+- **Editing and replies:** Final answers can replace the temporary “working” message through `editMessageText` with `rich_message`. New multi-part answers use `reply_parameters` for the first part. Existing reply keyboards and source footers are preserved.
+- **Compatibility:** If Telegram rejects Rich Messages or the endpoint is unavailable, the existing HTML/plain-text delivery path remains as a fallback. No Telegram SDK dependency was added; the Bot API is called through the existing `requests` dependency.
+- **Prompt alignment:** Updated the Telegram answer-format instructions to request valid LaTeX in display/inline delimiters rather than forbidding LaTeX.
+- **Regression coverage:** Added tests for display math, inline math, alternate delimiters, escaping of HTML-sensitive formula characters, reply preservation, and API rejection fallback.
+- **CI:** GitHub Actions run `46269245467` passed on code commit `4fe8bbca34e9534fc6934d1415c4447fc95c8efd`; all 150 unit tests passed, plus Python compilation, JavaScript syntax, PWA inline JavaScript, and JSON validation.
+- **Deployment boundary:** The changes are committed to GitHub `main`. They are not yet confirmed on the live Wispbyte process. After deployment, test the exact photographed expression and verify it renders as a fraction with the entire numerator/denominator inside the parentheses and exponent `-200` outside.
