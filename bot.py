@@ -2384,8 +2384,8 @@ def is_math_image_question(text):
     """تمييز السؤال الرياضي الذي يحتوي أعداداً وعلاقاتاً حسابية أو مفردات رياضية."""
     raw = str(text or "")
     normalized = ar_norm(raw)
-    has_number = bool(re.search(r"\\d", raw))
-    has_operator = bool(re.search(r"[=+*/^×÷√∑∫π<>]", raw)) or bool(re.search(r"\\d\\s*[-−]\\s*\\d", raw))
+    has_number = bool(re.search(r"\d", raw))
+    has_operator = bool(re.search(r"[=+*/^×÷√∑∫π<>]", raw)) or bool(re.search(r"\d\s*[-−]\s*\d", raw))
     cues = bool(re.search(r"(جد قيم|اوجد|احسب|حل المعادل|المعادله|مساله|عدد مركب|قوة|اس سالب|جذر|تكامل|مشتق)", normalized))
     return bool(has_number and (has_operator or cues))
 
