@@ -2380,6 +2380,58 @@ def read_image(image, mime="image/jpeg"):
         raise RuntimeError("لا توجد خدمة لقراءة الصور؛ يلزم ضبط مفتاح Gemini أو Mistral أو OpenRouter")
     raise RuntimeError("فشلت جميع مسارات قراءة الصورة: " + " | ".join(errors[:6]))
 
+def is_math_image_question(text):
+    """تمييز السؤال الرياضي الذي يحتوي أعداداً وعلاقاتاً حسابية أو مفردات رياضية."""
+    raw = str(text or "")
+    normalized = ar_norm(raw)
+    has_number = bool(re.search(r"\\d", raw))
+    has_operator = bool(re.search(r"[=+*/^×÷√∑∫π<>]", raw)) or bool(re.search(r"\\d\\s*[-−]\\s*\\d", raw))
+    cues = bool(re.search(r"(جد قيم|اوجد|احسب|حل المعادل|المعادله|مساله|عدد مركب|قوة|اس سالب|جذر|تكامل|مشتق)", normalized))
+    return bool(has_number and (has_operator or cues))
+
+
+def verify_math_image(image, transcription, mime="image/jpeg"):
+    """يعيد قراءة صورة المسألة الرياضية عبر مزود رؤية آخر، ويحتفظ بالنص الأول إذا فشل التحقق."""
+    transcription = str(transcription or "").strip()
+    if not image or not is_math_image_question(transcription): return ""
+    deadline = time.time() + IMAGE_MATH_VERIFY_BUDGET
+    with _VISION_LOCK: primary = str(VISION_LAST.get("provider") or "").lower()
+    providers = {
+        "gemini": (bool(GEMINI_KEYS), gemini_vision),
+        "mistral": (bool(MISTRAL_KEYS), mistral_vision),
+        "openrouter": (bool(OPENROUTER_KEYS), openrouter_vision),
+    }
+    primary_name = "gemini" if "gemini" in primary else ("mistral" if "mistral" in primary else ("openrouter" if "openrouter" in primary else ""))
+    order = [name for name in ("gemini", "mistral", "openrouter") if providers[name][0] and name != primary_name]
+    # إذا لم يتوفر مزود ثانٍ، نعيد الفحص بالمزود الوحيد بدلاً من تعطيل الحل.
+    if not order: order = [name for name in ("gemini", "mistral", "openrouter") if providers[name][0]]
+    prompt = math_verify_prompt(transcription)
+    for name in order:
+        left = deadline - time.time()
+        if left < 4: break
+        started = time.time()
+        try:
+            corrected = str(providers[name][1](image, prompt, mime, min(deadline, time.time() + left)) or "").strip()
+            corrected = re.sub(r"^```(?:text|latex)?\\s*|\\s*```$", "", corrected, flags=re.I).strip()
+            if len(corrected) < max(6, int(len(transcription) * 0.35)):
+                _vision_record("لم يكتمل التحقق الرياضي", name, "النص المصحح أقصر من المتوقع")
+                continue
+            _vision_record("تم التحقق الرياضي", name, f"{len(corrected)} حرف · {time.time() - started:.1f}ث")
+            return corrected
+        except Exception as e:
+            _vision_record("تعذر التحقق الرياضي", name, str(e)[:150])
+            log.info("math image verification via %s failed: %s", name, str(e)[:120])
+    return ""
+
+
+def read_image_for_question(image, mime="image/jpeg"):
+    """قراءة الصورة مع مراجعة إضافية للمعادلات فقط؛ الصور العادية تحتفظ بكلفة القراءة المعتادة."""
+    text, kind = read_image(image, mime)
+    if is_math_image_question(text):
+        verified = verify_math_image(image, text, mime)
+        if verified: text = verified
+    return text, kind
+
 _IMAGE_HISTORY_MARKER = "\n\n[النص المستخرج من الصورة - سياق داخلي]\n"
 
 def image_history_content(label, extracted_text):
