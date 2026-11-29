@@ -217,3 +217,16 @@ This file records development work performed on the repository. Each entry disti
 - Set the self-updater's default repository to `lkg75589-cyber/ustaz-bot` when `GITHUB_REPO` is unset or blank; an explicit repository setting still takes precedence.
 - Added a focused test for GET/POST route registration, visible retry action, and blank-setting updater fallback.
 - Validation status: Awaiting CI for the compatibility-only follow-up. The running production host and Android app remain outside the available test environment.
+
+
+## 2026-11-29 — Guest lecture access without login
+
+- **Problem:** When the PWA opened outside Telegram with no valid local session, startup stopped at the Telegram login screen before students could reach the YouTube lecture library.
+- **Guest viewing:** Unauthenticated visitors now land on a focused lecture library, can search the public teacher/video catalogue, and can play embedded YouTube lectures immediately without creating an account or entering a login flow.
+- **Account boundary:** Guest mode exposes only public lecture discovery and playback. Personal chat history, profile, saved progress, subscriptions, and other account features remain behind Telegram authentication.
+- **Public API boundary:** Added a dedicated public lecture-discovery endpoint that uses a non-user guest identity and forces the public all catalogue. It does not call the normal authenticated API dispatcher or return personal user records.
+- **Abuse protection:** The public endpoint is rate-limited per IP (12 requests/minute) and globally (60 requests/minute) to reduce YouTube API quota abuse. Request sizes remain bounded by the existing API body limit.
+- **Session recovery:** An expired standalone PWA session falls back to guest lecture access rather than blocking video viewing behind another login screen. Telegram WebApp authentication behavior remains unchanged.
+- **Regression coverage:** Added tests for the unauthenticated guest boot, direct player, public-only search route, auth bypass placement, and rate limits.
+- **Validation status:** Pending GitHub Actions CI. No live Android/PWA device test has been performed in this change batch.
+- **Deployment status:** Isolated on feat/guest-lecture-access; not merged or deployed yet.
