@@ -327,3 +327,16 @@ This file records development work performed on the repository. Each entry disti
 - **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
 - **Code status:** This commit records the agreed scope and audit findings only. No production answer behavior has been changed yet; implementation and tests are the next work item.
 - **Deployment status:** Not merged or deployed.
+
+
+## 2026-11-29 — Enforce textbook-only sources for study answers
+
+- **Owner clarification:** Prioritize the school textbook only. Do not use study notes, worksheets, saved Q&A, or ministerial-question collections in ordinary explanations and solutions. Ministerial materials may be considered later in a separate difficult-question practice mode, after textbook coverage is established.
+- **Retrieval change:** Added a dedicated study-answer retrieval function that requests source kind `book` only. Existing `qa` and `mulzama` records are excluded from explanations and solutions; the general mixed-source search remains available to unrelated legacy code paths.
+- **Grounding policy:** Added an always-appended curriculum policy for Iraqi sixth scientific, academic year 2026–2027. It requires the assistant to follow the textbook's terminology, definitions, laws, order, and worked-solution method, and prevents flexible-answer settings or owner prompt overrides from weakening the source restriction.
+- **No-source behavior:** When no relevant textbook passage is retrieved, the answer path now returns a clear request for the chapter or textbook-page image instead of asking a model to guess from general knowledge.
+- **Cache safety:** Added a curriculum profile version to system/cache/fixed-answer keys so answers saved under the former mixed-source behavior are not reused. Similar-answer fallback is accepted only when stored references identify book sources exclusively.
+- **Regression tests:** Added tests for book-only source selection, preservation of question-type filters, no-guess behavior when no book passage is found, and cache-profile invalidation.
+- **Important verification limit:** The GitHub repository does not contain Wispbyte's live SQLite book library. This code change enforces `kind='book'`, but the actual titles, editions, completeness, and correctness of the 2026–2027 sixth-scientific textbook files still need a library audit. No claim is made yet that all seven subject books are present or verified.
+- **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
+- **Deployment:** Not merged or deployed. Awaiting CI and code review.
