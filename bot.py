@@ -96,7 +96,7 @@ GEMINI_VISION_MODEL = _env("GEMINI_VISION_MODEL", "gemini-3.8-flash")
 OPENROUTER_KEYS = _keys("OPENROUTER_API_KEY", _env("OPENROUTER_API_KEY"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_MODELS = [m.strip() for m in _env("OPENROUTER_MODELS", "openrouter/free,meta-llama/llama-3.3-70b-instruct:free").split(",") if m.strip()]
-OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "google/gemini-3.8-flash,mistralai/ministral-14b-2512").split(",") if m.strip()]
+OPENROUTER_VISION_MODELS = [m.strip() for m in _env("OPENROUTER_VISION_MODELS", "nvidia/nemotron-3.5-super-vl:free,openrouter/free").split(",") if m.strip()]
 
 MISTRAL_KEYS = _keys("MISTRAL_API_KEY", _env("MISTRAL_API_KEY"))
 MISTRAL_BASE = "https://api.mistral.ai/v1"
