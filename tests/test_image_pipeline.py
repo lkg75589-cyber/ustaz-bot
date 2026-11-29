@@ -402,7 +402,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "_app_chat_id": lambda body: body.get("chat_id"),
             "err": lambda message, code=400: {"error": message, "code": code},
             "db_save_message": save_message,
-            "read_image": lambda _image, _mime: ("x=2", "OCR"),
+            "read_image_for_question": lambda _image, _mime: ("x=2", "OCR"),
             "is_owner": lambda _uid: False,
             "log": Mock(),
             "STATS": stats,
@@ -561,6 +561,96 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             self.assertIn("تقرير تحديث المدرّس الذكي", args[1].getvalue().decode("utf-8"))
             self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
             self.assertTrue(os.path.isfile(os.path.join(tmp, ".update-report-sent.json")))
+
+
+    def test_math_image_detector_recognizes_iraqi_math_questions(self):
+        detector = load_function("is_math_image_question", {
+            "re": __import__("re"),
+            "ar_norm": lambda value: str(value or "").lower(),
+        })
+        self.assertTrue(detector("جد قيمة (1+i)/sqrt(2)^-200"))
+        self.assertTrue(detector("احسب قيمة 4 + 7"))
+        self.assertFalse(detector("اشرح وظيفة الميتوكوندريا"))
+
+    def test_math_image_verification_uses_a_second_vision_provider(self):
+        import threading
+
+        corrected = "جد قيمة $\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}$ مع الحفاظ على الأس خارج القوس"
+        mistral = Mock(return_value=corrected)
+        gemini = Mock(side_effect=AssertionError("primary provider must not be repeated when an alternative exists"))
+        verifier = load_function("verify_math_image", {
+            "re": __import__("re"),
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "IMAGE_MATH_VERIFY_BUDGET": 10,
+            "_VISION_LOCK": threading.Lock(),
+            "VISION_LAST": {"provider": "Gemini/gemini-3.8-flash"},
+            "GEMINI_KEYS": ["gem-key"],
+            "MISTRAL_KEYS": ["mis-key"],
+            "OPENROUTER_KEYS": [],
+            "gemini_vision": gemini,
+            "mistral_vision": mistral,
+            "openrouter_vision": Mock(),
+            "is_math_image_question": lambda _text: True,
+            "math_verify_prompt": lambda value: "راجع النص: " + value,
+            "_vision_record": Mock(),
+            "log": Mock(),
+        })
+
+        result = verifier(b"original-image", "قراءة أولية", "image/jpeg")
+
+        self.assertEqual(result, corrected)
+        gemini.assert_not_called()
+        mistral.assert_called_once()
+        self.assertEqual(mistral.call_args.args[:3], (b"original-image", "راجع النص: قراءة أولية", "image/jpeg"))
+
+    def test_math_image_verifier_falls_back_without_blocking_question_when_unavailable(self):
+        import threading
+
+        verifier = load_function("verify_math_image", {
+            "re": __import__("re"),
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "IMAGE_MATH_VERIFY_BUDGET": 10,
+            "_VISION_LOCK": threading.Lock(),
+            "VISION_LAST": {"provider": "Gemini/gemini-3.8-flash"},
+            "GEMINI_KEYS": [],
+            "MISTRAL_KEYS": [],
+            "OPENROUTER_KEYS": [],
+            "gemini_vision": Mock(),
+            "mistral_vision": Mock(),
+            "openrouter_vision": Mock(),
+            "is_math_image_question": lambda _text: True,
+            "math_verify_prompt": lambda value: value,
+            "_vision_record": Mock(),
+            "log": Mock(),
+        })
+        self.assertEqual(verifier(b"image", "initial text"), "")
+
+    def test_image_question_reader_uses_verification_only_for_math(self):
+        read = Mock(return_value=("سؤال رياضي 2+2", "Vision"))
+        verify = Mock(return_value="النص الرياضي بعد التحقق")
+        wrapper = load_function("read_image_for_question", {
+            "read_image": read,
+            "is_math_image_question": lambda text: "2+2" in text,
+            "verify_math_image": verify,
+        })
+        self.assertEqual(wrapper(b"image", "image/png"), ("النص الرياضي بعد التحقق", "Vision"))
+        verify.assert_called_once_with(b"image", "سؤال رياضي 2+2", "image/png")
+
+        read.return_value = ("اشرح الخلية", "Vision")
+        verify.reset_mock()
+        self.assertEqual(wrapper(b"image", "image/png"), ("اشرح الخلية", "Vision"))
+        verify.assert_not_called()
+
+    def test_telegram_and_miniapp_use_the_same_math_image_pipeline(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        start = source.index("def on_photo(m):")
+        end = source.index("def on_voice(m):", start)
+        self.assertIn("read_image_for_question(image)", source[start:end])
+
+        start = source.index("def api_ocr(uid, user, body):")
+        end = source.index("def api_opinion(uid, user, body):", start)
+        self.assertIn("read_image_for_question(img, mime)", source[start:end])
+        self.assertIn("MATH_IMAGE_ANSWER_POLICY", source[source.index("def _ask_one("):source.index("def parse_quiz_json(")])
 
 
 if __name__ == "__main__":
