@@ -151,3 +151,20 @@ class RichMathMessageTests(unittest.TestCase):
         formula = r"\begin{aligned} x &= \frac{-b}{2a} \\ &= \frac{-b\pm\sqrt{b^2-4ac}}{2a} \end{aligned}"
         rendered = fn("$$" + formula + "$$")
         self.assertEqual(rendered.strip(), "<tg-math-block>" + formula + "</tg-math-block>")
+
+
+    def test_telegram_prompt_requests_aligned_display_math_for_long_solutions(self):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+        assignment = next(
+            node for node in tree.body
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "FMT_TELEGRAM"
+                for target in node.targets
+            )
+        )
+        prompt = eval(compile(ast.Expression(assignment.value), str(SOURCE), "eval"), {})
+        self.assertIn(r"\begin{aligned}", prompt)
+        self.assertIn("$$...$$", prompt)
+        self.assertIn("&=", prompt)
+        self.assertIn(r"\\", prompt)
+        self.assertIn("سطر مستقل", prompt)
