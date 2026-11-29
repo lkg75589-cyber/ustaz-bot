@@ -285,6 +285,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "GEMINI_KEYS": [],
             "MISTRAL_KEYS": [],
             "OPENROUTER_KEYS": [],
+            "MISTRAL_OCR_ENABLED": False,
             "OCR_KEY": "",
             "_vision_begin": lambda: None,
             "_vision_record": lambda *_a: None,
