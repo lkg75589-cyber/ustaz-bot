@@ -30,12 +30,15 @@ def _load_env_files():
         if not os.path.isfile(fp): continue
         try:
             from dotenv import load_dotenv
-            load_dotenv(fp, override=True)
+            load_dotenv(fp, override=False)
         except ImportError:
             for ln in open(fp, encoding="utf-8", errors="ignore"):
                 ln = ln.strip()
                 if ln and not ln.startswith("#") and "=" in ln:
-                    k, v = ln.split("=", 1); os.environ[k.strip()] = v.strip().strip("'\"")
+                    k, v = ln.split("=", 1)
+                    k = k.strip()
+                    if k and k not in os.environ:
+                        os.environ[k] = v.strip().strip("'\"")
         break
 _load_env_files()
 
@@ -2006,6 +2009,32 @@ def read_image(image, mime="image/jpeg"):
         _vision_record("غير متاح", "الإعدادات", "لا توجد مفاتيح لخدمات قراءة الصور")
         raise RuntimeError("لا توجد خدمة لقراءة الصور؛ أضف GEMINI_API_KEY أو MISTRAL_API_KEY أو OCR_API_KEY")
     raise RuntimeError("فشلت خدمات قراءة الصورة ضمن المهلة: " + " | ".join(errors[:4]))
+
+
+_IMAGE_HISTORY_MARKER = "\n\n[النص المستخرج من الصورة - سياق داخلي]\n"
+
+def image_history_content(label, extracted_text):
+    """يحفظ نص الصورة كسياق للمتابعة، مع إبقاء فقاعة المحادثة مختصرة."""
+    label = str(label or "[صورة]").strip() or "[صورة]"
+    extracted_text = str(extracted_text or "").strip()[:6000]
+    return label + _IMAGE_HISTORY_MARKER + extracted_text if extracted_text else label
+
+
+def display_history_content(content):
+    """يخفي كتلة OCR الداخلية عن واجهة المحادثة، ولا يخفيها عن ذاكرة النموذج."""
+    return str(content or "").split(_IMAGE_HISTORY_MARKER, 1)[0]
+
+
+def _safe_vision_error(error):
+    """يعرض تشخيص القراءة للمالك فقط بعد تنقيح مفاتيح الخدمات."""
+    detail = str(error or "")
+    secrets_to_hide = [BOT_TOKEN, OCR_KEY, *GROQ_KEYS, *GEMINI_KEYS, *MISTRAL_KEYS,
+                       *OPENROUTER_KEYS, *QWEN_KEYS, *CEREBRAS_KEYS]
+    for secret in secrets_to_hide:
+        if secret:
+            detail = detail.replace(secret, "[مخفي]")
+    return detail[:700] or "سبب غير محدد"
+
 
 
 # ── رأي صريح من السوشيال ميديا (ملازم / مدرّسون) ──
@@ -6281,7 +6310,7 @@ def on_photo(m):
             stage = "solve"
             try: edit_msg(wait.chat.id, wait.message_id, "🧠 قريت الصورة، هسه أحل السؤال...")
             except Exception: pass
-            ans, hits = ask_teacher(uid, q, guess_subject(q) or "", cid, "telegram", display_name(m.from_user), group, shown=("[صورة] " + caption).strip(), from_image=True, max_tokens=1800)
+            ans, hits = ask_teacher(uid, q, guess_subject(q) or "", cid, "telegram", display_name(m.from_user), group, shown=image_history_content(("[صورة] " + caption).strip(), text), from_image=True, max_tokens=1800)
             del_msg(wait)
             send_answer(m.chat.id, ans, m=m, hits=hits, kb=kb_for(uid, q, ans, group))     # النص المقروء لا يُعرض؛ الجواب فقط
         except Exception as e:
@@ -6292,7 +6321,7 @@ def on_photo(m):
                 msg = "⏳ خدمة قراءة الصور مزدحمة حالياً. أعد إرسال الصورة بعد لحظات."
             elif stage == "read":
                 if is_owner(uid):
-                    msg = "❌ فشلت خدمات قراءة الصورة؛ هذا مو دليل أن الصورة مو واضحة.\n<code>" + esc(str(e)[:900]) + "</code>"
+                    msg = "❌ فشلت خدمات قراءة الصورة؛ هذا مو دليل أن الصورة مو واضحة.\n<code>" + esc(_safe_vision_error(e)) + "</code>"
                 else:
                     msg = "⚠️ وصلت الصورة، لكن خدمات قراءة النص تعطّلت مؤقتاً. جرّب بعد دقيقة أو أرسل السؤال كصورة مقصوصة."
             elif isinstance(e, Busy):
@@ -6770,8 +6799,11 @@ def api_chat_history(uid, user, body):
             "AND source='miniapp' ORDER BY id DESC LIMIT 120) ORDER BY id ASC",
             (int(uid), chat_id),
         ).fetchall()
-    return {"chat_id": chat_id, "messages": [dict(r) for r in rows]}
-
+    messages = [dict(r) for r in rows]
+    for item in messages:
+        if item.get("role") == "user":
+            item["content"] = display_history_content(item.get("content"))
+    return {"chat_id": chat_id, "messages": messages}
 
 def api_chat_delete(uid, user, body):
     chat_id = _app_chat_id(body)
@@ -7046,23 +7078,46 @@ def _sniff_image(b):
 
 def api_ocr(uid, user, body):
     raw = str(body.get("image") or "")
-    if raw.startswith("data:"): raw = raw.partition(",")[2]
-    if len(raw) > 6_500_000: return err("الصورة كبيرة. جرّب صورة أصغر.", 413)
-    try: img = base64.b64decode(raw, validate=True)
-    except Exception: return err("صورة غير صالحة")
+    if raw.startswith("data:"):
+        raw = raw.partition(",")[2]
+    if len(raw) > 6_500_000:
+        return err("الصورة كبيرة. جرّب صورة أصغر.", 413)
+    try:
+        img = base64.b64decode(raw, validate=True)
+    except Exception:
+        return err("صورة غير صالحة")
     mime = _sniff_image(img)
-    if not mime: return err("الصيغة المدعومة: JPG / PNG / WEBP")
+    if not mime:
+        return err("الصيغة المدعومة: JPG / PNG / WEBP")
     question = str(body.get("question") or "").strip()[:500]
     chat_id = _app_chat_id(body)
-    if chat_id is None: return err("معرّف المحادثة غير صالح.")
+    if chat_id is None:
+        return err("معرّف المحادثة غير صالح.")
+
     def run():
         shown = ("[صورة] " + question).strip()
         message_id = db_save_message(uid, "user", shown or "[صورة]", "miniapp", chat_id)
-        try: text, _ = read_image(img, mime)
+        try:
+            text, _ = read_image(img, mime)
+            text = str(text or "").strip()
+            if not text:
+                raise RuntimeError("خدمات قراءة الصورة لم تستخرج نصاً.")
         except Exception as e:
-            log.warning("api ocr: %s", e); return err("ما كدرت أقرأ الصورة، جرّب صورة أوضح. تم حفظ رسالتك بالمحادثة.", 422)
-        if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، تم حفظ رسالتك. جرّب صورة أوضح وأقرب.", 422)
+            log.warning("api ocr: %s", _safe_vision_error(e))
+            if is_owner(uid):
+                return err("فشلت قراءة الصورة: " + _safe_vision_error(e) + " · راجع /ai status.", 422)
+            return err("وصلت الصورة، لكن خدمات قراءة النص تعطّلت مؤقتاً. جرّب بعد دقيقة أو أرسل صورة أقرب للسؤال.", 422)
+
         STATS["photos"] += 1
+        # خزّن النص المستخرج مع رسالة الصورة حتى يفهم الأستاذ المتابعات اللاحقة،
+        # بينما تبقى فقاعة المستخدم في التطبيق مختصرة إلى [صورة] وشرحها.
+        with db() as con:
+            con.execute(
+                "UPDATE messages SET content=? WHERE id=? AND user_id=? AND chat_id=? "
+                "AND source='miniapp' AND role='user'",
+                (image_history_content(shown, text), int(message_id), int(uid), int(chat_id)),
+            )
+
         q = (question + "\n" if question else "") + text[:6000]
         try:
             ans, hits = ask_teacher(
@@ -7074,7 +7129,7 @@ def api_ocr(uid, user, body):
         except AllFailed:
             return err("قريت الصورة، بس مزوّدي الذكاء ما قدروا يحلونها هسه. حاول بعد دقيقة.", 502)
         db_save_message(uid, "assistant", ans, "miniapp", chat_id)
-        return {"answer": ans, "sources": fmt_sources(hits), "message_saved": True}       # النص المقروء لا يُرجَع أبداً
+        return {"answer": ans, "sources": fmt_sources(hits), "message_saved": True}
     return heavy_api(uid, run)
 
 def api_opinion(uid, user, body):
