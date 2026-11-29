@@ -3364,7 +3364,7 @@ def split_long(text, limit=MAX_LEN):
 
 def rich_math_html(text):
     """تحويل Markdown مع صيغ LaTeX إلى Rich HTML يفهمه Telegram Bot API 10.1+."""
-    text = (text or "").replace("\\\\[", "$").replace("\\\\]", "$").replace("\\\\(", "$").replace("\\\\)", "$")
+    text = (text or "").replace("\\[", "$$").replace("\\]", "$$").replace("\\(", "$").replace("\\)", "$")
     pattern = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$(?!\$)(.+?)(?<!\\)\$(?!\$)", re.S)
     out, pos = [], 0
     for match in pattern.finditer(text):
