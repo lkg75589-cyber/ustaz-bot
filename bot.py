@@ -2435,6 +2435,14 @@ def textbook_search_error_answer():
         "جرّب تعيد إرسال السؤال بعد قليل أو أرسل صورة صفحة الكتاب."
     )
 
+
+def textbook_cache_is_safe(hits):
+    """اقبل الاسترجاع المشابه فقط إذا كانت المراجع كتباً ومخزونة بسياسة المنهج الحالية."""
+    return bool(hits) and all(
+        h.get("kind") == "book" and h.get("profile") == CURRICULUM_PROFILE
+        for h in hits
+    )
+
 def ai_rules_text():
     parts = [MODE_TEXT[ans_mode()]] + ([LEN_MODES[_len_mode()]] if LEN_MODES.get(_len_mode()) else []) + ai_rules()
     return ("\n\n[تعليمات إضافية من صاحب البوت — التزم بها]\n" + "\n".join("- " + r for r in parts)) if parts else ""
@@ -2443,7 +2451,7 @@ def stream_on(): return (_xcache("stream_on", lambda: qcfg("stream_on", "1"), 15
 
 # ── كاش الأسئلة المكررة ──
 def cache_on(): return (_xcache("cache_on", lambda: qcfg("cache_on", "1"), 15) or "1") != "0"
-def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200]}
+def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
 def cache_get(ck):
     try:
         with db() as con:
@@ -2638,8 +2646,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
-        # لا نسمح بإجابة قديمة مشابهة إلا إذا كانت محفوظة مع مراجع كتب فقط.
-        if sim and (not sim[1] or any(h.get("kind") != "book" for h in sim[1])):
+        # لا نسمح بإجابة مشابهة إلا إذا كانت محفوظة بعد تفعيل سياسة الكتاب ومراجعها كتب فقط.
+        if sim and not textbook_cache_is_safe(sim[1]):
             sim = None
         if not sim: raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
