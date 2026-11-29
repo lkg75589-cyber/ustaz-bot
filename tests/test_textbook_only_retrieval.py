@@ -8,7 +8,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 def load_helpers(search_results=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe"}
+    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe", "is_student_textbook_source"}
     nodes = [
         node for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name in wanted
@@ -25,6 +25,7 @@ def load_helpers(search_results=None):
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات"}.get(subject, "عام"),
         "CURRICULUM_PROFILE": "iq-sixth-scientific-2026-2027-textbook-v1",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
+        "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace, calls
@@ -55,6 +56,28 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         ])
         hits = helpers["search_textbook_chunks"]("اشرح", "biology")
         self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
+
+    def test_student_textbook_classifier_keeps_student_activity_book(self):
+        helpers, _calls = load_helpers()
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الانكليزي النشاط للصف السادس العلمي"
+        }))
+
+    def test_student_textbook_classifier_rejects_teacher_guides_enrichment_and_notes(self):
+        helpers, _calls = load_helpers()
+        for title in (
+            "كتاب دليل مدرس الرياضيات السادس العلمي",
+            "كتاب الفيزياء السادس العلمي للمتميزين",
+            "ملزمة كيمياء السادس العلمي",
+            "كتاب الاحياء المؤشر",
+        ):
+            with self.subTest(title=title):
+                self.assertFalse(helpers["is_student_textbook_source"]({
+                    "kind": "book", "title": title
+                }))
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "qa", "title": "كتاب الاحياء"
+        }))
 
     def test_unknown_subject_is_still_limited_to_scientific_books(self):
         helpers, _calls = load_helpers([
