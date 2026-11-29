@@ -4409,9 +4409,15 @@ def official_student_book_spec(label, href):
             if subject == "english" and ("نشاط" in combined or "activity" in combined):
                 title = "كتاب نشاط الانكليزي السادس الاعدادي 2027"
             elif subject == "arabic":
-                if re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الثاني|2)", combined):
+                part_two = any(marker in combined for marker in (
+                    "الجزء الثاني", "جزء ثاني", "part2", "part 2", "part-2", "part_2"
+                ))
+                part_one = any(marker in combined for marker in (
+                    "الجزء الاول", "جزء اول", "part1", "part 1", "part-1", "part_1"
+                ))
+                if part_two and not part_one:
                     title = "كتاب العربي الجزء الثاني السادس الاعدادي 2027"
-                elif re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الاول|1)", combined):
+                elif part_one and not part_two:
                     title = "كتاب العربي الجزء الاول السادس الاعدادي 2027"
                 else:
                     return None
