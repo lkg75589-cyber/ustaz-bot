@@ -3701,10 +3701,19 @@ show(0);
     return widget
 
 
+WIDGET_LAST_ERROR = ""
+
 def send_answer_widget(chat_id, text, m=None, kb=None, hits=None):
     """يرسل الحل كواجهة HTML داخل فقاعة تيليغرام؛ لا ينشئ ملفاً أو رابطاً."""
+    global WIDGET_LAST_ERROR
+    WIDGET_LAST_ERROR = ""
     widget = answer_widget_html(text, hits)
-    if not widget or not BOT_TOKEN:
+    if not widget:
+        WIDGET_LAST_ERROR = "حجم HTML تجاوز الحد المسموح (32KB أو 4KB بعد الضغط)."
+        log.warning("Telegram HTML widget skipped: %s", WIDGET_LAST_ERROR)
+        return False
+    if not BOT_TOKEN:
+        WIDGET_LAST_ERROR = "BOT_TOKEN غير مضبوط."
         return False
     payload = {"chat_id": chat_id, "html": widget, "caption": "🎓 حل تعليمي من الأستاذ الذكي — الخطوات والنتيجة داخل الواجهة."}
     if m is not None:
@@ -3715,13 +3724,17 @@ def send_answer_widget(chat_id, text, m=None, kb=None, hits=None):
     try:
         response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendWidget",
                                  json=payload, timeout=(5, 20))
-        data = response.json()
+        try:
+            data = response.json()
+        except Exception:
+            data = {}
         if response.status_code == 200 and data.get("ok"):
             return True
-        log.info("Telegram HTML widget unavailable (%s): %s",
-                 response.status_code, str(data.get("description", ""))[:180])
+        WIDGET_LAST_ERROR = f"Telegram API HTTP {response.status_code}: {str(data.get('description') or response.text or 'unknown error')[:220]}"
+        log.warning("Telegram HTML widget rejected: %s", WIDGET_LAST_ERROR)
     except Exception as e:
-        log.info("Telegram HTML widget failed: %s", str(e)[:140])
+        WIDGET_LAST_ERROR = f"Network error: {str(e)[:180]}"
+        log.warning("Telegram HTML widget request failed: %s", WIDGET_LAST_ERROR)
     return False
 
 
@@ -3736,6 +3749,8 @@ def send_answer(chat_id, text, m=None, kb=None, hits=None):
             if send_answer_widget(chat_id, part, m=m if first else None, kb=k,
                                   hits=hits if last else None):
                 continue
+            if first and is_owner(getattr(getattr(m, "from_user", None), "id", 0)):
+                say(chat_id, "⚠️ واجهة الألوان لم تُرسل، فاستعملت التنسيق الاحتياطي. سبب الفشل: " + esc(WIDGET_LAST_ERROR or "غير معروف"))
         if send_rich_message(chat_id, part, m=m if first else None, kb=k,
                              hits=hits if last else None):
             continue
@@ -4377,6 +4392,26 @@ def _parts(m, n): return [x.strip() for x in _arg(m).split("|", n - 1)]
 @admin_only
 @safe
 def cmd_ownerhelp(m): say(m.chat.id, owner_help_text())
+
+@bot.message_handler(commands=["widgettest"])
+@safe
+def cmd_widgettest(m):
+    if not is_owner(m.from_user.id): return
+    payload = {
+        "chat_id": m.chat.id,
+        "html": '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>body{font:18px system-ui;background:#17212b;color:#fff;padding:16px} .a{background:#263d32;border-right:4px solid #4ade80;padding:12px;border-radius:10px}.b{background:#26334b;border-right:4px solid #60a5fa;padding:12px;border-radius:10px}</style></head><body><div class="a"><b>المعطيات</b><p>اختبار واجهة الأستاذ الذكي</p></div><div class="b"><b>النتيجة</b><p>إذا ظهرت هذه البطاقات الملونة فالواجهة تعمل.</p></div></body></html>',
+        "caption": "اختبار واجهة HTML الملونة"
+    }
+    try:
+        response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendWidget", json=payload, timeout=(5, 20))
+        try: data = response.json()
+        except Exception: data = {}
+        if response.status_code == 200 and data.get("ok"):
+            return say(m.chat.id, "✅ Telegram قبل واجهة HTML بنجاح. افحص الرسالة السابقة: هل ظهرت البطاقات الملونة؟")
+        reason = str(data.get("description") or response.text or "unknown error")[:350]
+        return say(m.chat.id, "❌ Telegram رفض واجهة HTML.\nHTTP: " + str(response.status_code) + "\nالسبب: " + esc(reason))
+    except Exception as e:
+        return say(m.chat.id, "❌ تعذر الاتصال باختبار HTML: " + esc(str(e)[:250]))
 
 @bot.message_handler(commands=["update"])
 @safe
