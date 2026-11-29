@@ -160,6 +160,7 @@ JOB_QUEUE_MAX = _int("JOB_QUEUE_MAX", 60)
 HTTP_WORKERS = _int("HTTP_WORKERS", 48)
 OCR_MAX_PAGES = _int("OCR_MAX_PAGES", 600)
 OCR_WORKERS = _int("OCR_WORKERS", 2, 1, 6)
+BOOK_SYNC_BATCH_PAGES = _int("BOOK_SYNC_BATCH_PAGES", 4, 1, 8)
 _FITZ_LOCK = threading.Lock()
 MAX_UPLOAD = _int("MAX_UPLOAD_MB", 40, 1, 200) * 1024 * 1024     # رفع الكتب من التطبيق
 UPLOAD_DEADLINE = 300
@@ -438,6 +439,11 @@ def db_init():
         CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT,
             kind TEXT NOT NULL DEFAULT 'book', pages INTEGER DEFAULT 0, chars INTEGER DEFAULT 0, chunks INTEGER DEFAULT 0,
             added_by INTEGER DEFAULT 0, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS book_sync_jobs(
+            drive_id TEXT PRIMARY KEY, title TEXT NOT NULL, subject TEXT NOT NULL,
+            expected_pages INTEGER NOT NULL, source_id INTEGER, next_page INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'pending', last_error TEXT DEFAULT '',
+            updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS channels(chat_id INTEGER PRIMARY KEY, title TEXT, username TEXT, approved INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, event TEXT NOT NULL, details TEXT DEFAULT '', created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,day));
@@ -1432,21 +1438,25 @@ def read_pdf_pages(path, max_pages=None):
         raise RuntimeError("مكتبة قراءة PDF غير مثبتة (pymupdf أو pypdf)")
     return pages
 
-def ocr_pdf_pages(path, progress=None, only=None):
-    """للـ PDF الممسوح ضوئياً (شائع في الوزاريات): يحوّل كل صفحة لصورة ويقرؤها بالرؤية الذكية/OCR. يرجع (pages, total)."""
+def ocr_pdf_pages(path, progress=None, only=None, batch_size=12, max_workers=None, dpi=110):
+    """للـ PDF الممسوح ضوئياً: يحوّل صفحات محددة إلى صور ويقرؤها. يدعم دفعات وعاملاً واحداً للمزامنة منخفضة الذاكرة."""
     if fitz is None: raise RuntimeError("قراءة الصفحات الممسوحة تحتاج مكتبة pymupdf (pip install pymupdf)")
-    if not (GEMINI_KEYS or MISTRAL_KEYS or OCR_KEY): raise RuntimeError("الملف ممسوح ضوئياً ويحتاج GEMINI_API_KEY_1 أو MISTRAL_API_KEY_1 أو OCR_API_KEY لقراءته")
+    if not (GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY):
+        raise RuntimeError("الملف ممسوح ضوئياً ويحتاج مفتاح Gemini أو Mistral Vision أو OpenRouter Vision أو OCR.space")
     pages, fails = [], 0
     from concurrent.futures import ThreadPoolExecutor, wait as fwait
+    workers = max(1, min(2, int(max_workers if max_workers is not None else OCR_WORKERS)))
+    batch_size = max(1, min(12, int(batch_size or 1)))
+    dpi = max(72, min(130, int(dpi or 110)))
     with fitz.open(path) as d:
         total = len(d); idx = list(only)[:OCR_MAX_PAGES] if only is not None else list(range(min(total, OCR_MAX_PAGES))); n = len(idx)
         _ck = _ocr_filekey(path); _cd = os.path.join(APP_DIR, "ocr_cache", "pg", _ck) if _ck else ""
         def work(i):
-            if _cd:                                           # صفحة مقروءة سابقاً (قبل انقطاع/قتل البوت) لا تُعاد ولا تصرف حصة
+            if _cd:
                 try:
                     with open(os.path.join(_cd, "%d.txt" % i), encoding="utf-8") as f: return i, f.read()
                 except OSError: pass
-            with _FITZ_LOCK: img = d[i].get_pixmap(dpi=110).tobytes("jpeg")
+            with _FITZ_LOCK: img = d[i].get_pixmap(dpi=dpi).tobytes("jpeg")
             last = None
             for _try in range(3):
                 try:
@@ -1460,20 +1470,21 @@ def ocr_pdf_pages(path, progress=None, only=None):
                 except Exception as e: last = e; time.sleep(2 + 3 * _try)
             raise last
         done = 0
-        for b0 in range(0, n, 12):                      # دفعات صغيرة: ذاكرة ثابتة وما يعلّق البوت لو صفحة تعلّقت
+        for b0 in range(0, n, batch_size):
             gov_checkpoint("ocr")
-            batch = idx[b0:b0 + 12]
-            ex = ThreadPoolExecutor(max_workers=OCR_WORKERS)
+            batch = idx[b0:b0 + batch_size]
+            ex = ThreadPoolExecutor(max_workers=workers)
             futs = {ex.submit(work, i): i for i in batch}
             fin, pend = fwait(list(futs), timeout=240)
             for f in fin:
                 try: pg, txt = f.result(); pages.append((pg + 1, txt))
                 except Exception as e:
                     fails += 1; log.warning("ocr page %d: %s", futs[f] + 1, str(e)[:80])
-            for f in pend: fails += 1; f.cancel(); log.warning("ocr page %d: انتهت المهلة", futs[f] + 1)
-            ex.shutdown(wait=False, cancel_futures=True)
+            for f in pend:
+                fails += 1; f.cancel(); log.warning("ocr page %d: انتهت المهلة", futs[f] + 1)
+            ex.shutdown(wait=not bool(pend), cancel_futures=True)
             done += len(batch)
-            if fails >= 6 and not pages: raise RuntimeError("فشلت قراءة الصفحات (تحقق من مفاتيح Gemini/Mistral/OCR)")
+            if fails >= 6 and not pages: raise RuntimeError("فشلت قراءة الصفحات (تحقق من مفاتيح Gemini/Mistral/OpenRouter/OCR)")
             if progress:
                 try: progress(done, n)
                 except Exception: pass
@@ -4789,142 +4800,329 @@ _SYNC_BOOKS_STOP = threading.Event()
 _SYNC_BOOK_PAUSE_SEC = _int("SYNC_BOOK_PAUSE_SEC", 6, 2, 30)
 
 
-def sync_official_sixth_books(chat_id, import_books=False):
-    """مزامنة كتب على دفعات: كتاب واحد، نص PDF فقط، توقف بين الكتب، واستئناف آمن."""
-    if not _SYNC_BOOKS_LOCK.acquire(blocking=False):
-        say(chat_id, "⏳ توجد مزامنة كتب قيد التشغيل بالفعل؛ لن أشغّل نسخة ثانية حتى لا يتضاعف استهلاك الموارد.")
-        return
-    previous_qb_state = qcfg("on", "0")
-    paused_qb = False
+_OFFICIAL_BOOK_SYNC_LOCK = threading.Lock()
+_BOOK_SYNC_STOP = threading.Event()
+_BOOK_SYNC_BATCH_PAGES = _int("BOOK_SYNC_BATCH_PAGES", 4, 1, 8)
+_BOOK_SYNC_PAUSE_SECONDS = 1.0
+
+
+def _book_sync_checkpoint():
+    """لا تبدأ دفعة جديدة إذا اقتربت الذاكرة من حد الاستضافة؛ انتظر الانخفاض أو أوقف الاستيراد بأمان."""
+    started = time.time()
+    while True:
+        if _BOOK_SYNC_STOP.is_set():
+            raise InterruptedError("أوقف المالك المزامنة بأمان.")
+        state = _gov_update()
+        if state == "ok":
+            return
+        gc.collect()
+        if time.time() - started > 900:
+            raise RuntimeError("ضغط الذاكرة مستمر؛ أوقفت المزامنة عند آخر صفحة محفوظة حتى لا يتوقف البوت.")
+        time.sleep(8 if state == "soft" else 15)
+
+
+def _book_sync_job(item):
+    drive_id = str(item["drive_id"])
+    with db() as con:
+        return con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
+
+
+def _book_sync_prepare(item):
+    """ينشئ مصدراً مؤقتاً غير قابل للاسترجاع للطلاب، أو يعيد استخدام نقطة التوقف."""
+    drive_id = str(item["drive_id"])
+    title = clean_title(item["title"])
+    with db() as con:
+        ready = con.execute(
+            "SELECT id,pages,chunks,year FROM sources WHERE title=? AND subject=? AND kind='book'",
+            (title, item["subject"])
+        ).fetchone()
+        if ready:
+            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and abs(int(ready["pages"] or 0) - int(item["pages"])) <= 2:
+                return {"done": True, "source_id": int(ready["id"]), "next_page": int(item["pages"]) + 1}
+            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن بيانات فهرسته لا تطابق الطبعة المتوقعة؛ لم أستبدله.")
+
+        job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
+        source_id = int(job["source_id"]) if job and job["source_id"] else 0
+        next_page = int(job["next_page"] or 1) if job else 1
+        source = con.execute("SELECT id,kind FROM sources WHERE id=?", (source_id,)).fetchone() if source_id else None
+        if not source or source["kind"] != "book_sync":
+            source_id = 0
+            next_page = 1
+        if not source_id:
+            orphan = con.execute(
+                "SELECT id FROM sources WHERE title=? AND subject=? AND kind='book_sync'",
+                (title, item["subject"])
+            ).fetchone()
+            if orphan:
+                con.execute("DELETE FROM chunks WHERE source_id=?", (int(orphan["id"]),))
+                con.execute("DELETE FROM sources WHERE id=?", (int(orphan["id"]),))
+            cur = con.execute(
+                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,2027)",
+                (title, item["subject"], now_iso())
+            )
+            source_id = int(cur.lastrowid)
+            next_page = 1
+        con.execute(
+            "INSERT INTO book_sync_jobs(drive_id,title,subject,expected_pages,source_id,next_page,status,last_error,updated_at) "
+            "VALUES(?,?,?,?,?,?, 'downloading','',?) "
+            "ON CONFLICT(drive_id) DO UPDATE SET title=excluded.title,subject=excluded.subject,"
+            "expected_pages=excluded.expected_pages,source_id=excluded.source_id,next_page=excluded.next_page,"
+            "status='downloading',last_error='',updated_at=excluded.updated_at",
+            (drive_id, title, item["subject"], int(item["pages"]), source_id, next_page, now_iso())
+        )
+    return {"done": False, "source_id": source_id, "next_page": next_page}
+
+
+def _book_sync_reconcile(source_id, next_page):
+    """يحذف فقط الصفحات التي ربما أُضيفت قبل انقطاع مفاجئ وقبل حفظ نقطة التقدم."""
+    with db() as con:
+        stale = con.execute(
+            "SELECT rowid FROM chunks WHERE source_id=? AND CAST(page AS INTEGER)>=?",
+            (int(source_id), int(next_page))
+        ).fetchall()
+        if stale and _CM.get("ok"):
+            con.executemany("DELETE FROM chunk_meta WHERE rid=?", [(int(x["rowid"]),) for x in stale])
+        con.execute(
+            "DELETE FROM chunks WHERE source_id=? AND CAST(page AS INTEGER)>=?",
+            (int(source_id), int(next_page))
+        )
+        stats = con.execute(
+            "SELECT COUNT(DISTINCT page) pages,COUNT(*) chunks,COALESCE(SUM(length(raw)),0) chars "
+            "FROM chunks WHERE source_id=?",
+            (int(source_id),)
+        ).fetchone()
+        con.execute(
+            "UPDATE sources SET pages=?,chunks=?,chars=? WHERE id=?",
+            (int(stats["pages"] or 0), int(stats["chunks"] or 0), int(stats["chars"] or 0), int(source_id))
+        )
+
+
+def _read_official_book_batch(path, start_page, end_page):
+    """يقرأ بضع صفحات فقط؛ الصور الضعيفة تُرسل للرؤية صفحة واحدة في كل مرة."""
+    if fitz is None:
+        raise RuntimeError("PyMuPDF غير مثبت؛ لا أبدأ فهرسة كتاب كامل على الذاكرة.")
+    pages = []
+    weak = []
+    with fitz.open(str(path)) as doc:
+        for zero_index in range(int(start_page) - 1, int(end_page)):
+            try:
+                txt = unicodedata.normalize("NFKC", doc[zero_index].get_text("text") or "")
+            except Exception:
+                txt = ""
+            pages.append((zero_index + 1, txt))
+            if len(txt.strip()) < 120 or page_corrupt(txt):
+                weak.append(zero_index)
+    if weak:
+        got, _total = ocr_pdf_pages(
+            str(path), only=weak, batch_size=1, max_workers=1, dpi=100
+        )
+        fixed = {int(page): text for page, text in got if text and len(text.strip()) >= 20}
+        pages = [
+            (page, fixed.get(page, txt) if len(fixed.get(page, "")) > len(txt) else txt)
+            for page, txt in pages
+        ]
+    cleaned = []
+    for page, txt in pages:
+        txt, _flipped = _fix_reversed(txt)
+        if len((txt or "").strip()) >= 25:
+            cleaned.append((page, txt))
+    return cleaned, len(weak)
+
+
+def _book_sync_index_one(item, path, chat_id):
+    actual, _has_text = _validate_official_book_pdf(path, item)
+    state = _book_sync_prepare(item)
+    if state["done"]:
+        return {"done": True, "pages": actual, "chunks": 0, "source_id": state["source_id"]}
+    source_id = int(state["source_id"])
+    next_page = int(state["next_page"])
+    if next_page < 1 or next_page > actual + 1:
+        next_page = 1
+    _book_sync_reconcile(source_id, next_page)
+    with db() as con:
+        con.execute(
+            "UPDATE book_sync_jobs SET status='processing',expected_pages=?,next_page=?,updated_at=? WHERE drive_id=?",
+            (actual, next_page, now_iso(), str(item["drive_id"]))
+        )
+
+    total_weak = indexed_batches = 0
+    while next_page <= actual:
+        _book_sync_checkpoint()
+        end_page = min(actual, next_page + _BOOK_SYNC_BATCH_PAGES - 1)
+        batch_pages, weak_count = _read_official_book_batch(path, next_page, end_page)
+        total_weak += weak_count
+        if batch_pages:
+            # Add raw chunks without re-classifying the entire growing book after every small batch.
+            _source_add_raw(
+                clean_title(item["title"]), item["subject"], "book_sync",
+                batch_pages, 0, year=2027, append_to=source_id
+            )
+        next_page = end_page + 1
+        with db() as con:
+            con.execute(
+                "UPDATE book_sync_jobs SET next_page=?,status='processing',last_error='',updated_at=? WHERE drive_id=?",
+                (next_page, now_iso(), str(item["drive_id"]))
+            )
+        indexed_batches += 1
+        if indexed_batches % 5 == 0 or next_page > actual:
+            with db() as con:
+                count = con.execute("SELECT COUNT(DISTINCT page) n FROM chunks WHERE source_id=?", (source_id,)).fetchone()["n"]
+            say(chat_id, f"📚 {esc(item['title'])}: فهرست {min(actual, next_page - 1)}/{actual} صفحة، والمفهرس فعلياً {count} صفحة. المزامنة تعمل بدفعات خفيفة.")
+        del batch_pages
+        gc.collect()
+        time.sleep(_BOOK_SYNC_PAUSE_SECONDS)
+
+    with db() as con:
+        coverage = con.execute(
+            "SELECT COUNT(DISTINCT page) n,COUNT(*) chunks FROM chunks WHERE source_id=?",
+            (source_id,)
+        ).fetchone()
+        indexed_pages, chunk_count = int(coverage["n"] or 0), int(coverage["chunks"] or 0)
+    if chunk_count <= 0 or indexed_pages < max(20, int(actual * 0.80)):
+        source_delete(source_id)
+        with db() as con:
+            con.execute(
+                "UPDATE book_sync_jobs SET source_id=NULL,next_page=1,status='needs_retry',last_error=?,updated_at=? WHERE drive_id=?",
+                (f"استخراج {indexed_pages} صفحة فقط من أصل {actual}؛ لم أعرض الكتاب على الأستاذ.", now_iso(), str(item["drive_id"]))
+            )
+        raise RuntimeError(f"استخراج النص غير مكتمل ({indexed_pages}/{actual} صفحة). حُذفت النسخة الجزئية ولن تُستخدم في الإجابات.")
+
+    # تصنيف المقاطع مرة واحدة بعد اكتمال الكتاب، بدلاً من مسح المكتبة بعد كل دفعة.
     try:
-        if not import_books:
-            lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
-            lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
-            lines.append("")
-            lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-            lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
-                      for x in SIXTH_2027_BOOKS_PENDING]
-            lines.append("")
-            lines.append("للتنزيل والفهرسة داخل مكتبة الأستاذ: <code>/syncbooks import</code>")
-            lines.append("وضع الاستيراد الخفيف لا يشغّل OCR أو إصلاح النص المكلف أثناء تنزيل الكتب.")
-            return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
+        meta_fill(source_id, batch=100)
+    except Exception as e:
+        log.warning("book sync meta_fill %s: %s", item["title"], str(e)[:120])
+    with db() as con:
+        con.execute("UPDATE sources SET kind='book',year=2027 WHERE id=?", (source_id,))
+        con.execute(
+            "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
+            (source_id, actual + 1, now_iso(), str(item["drive_id"]))
+        )
+    return {"done": False, "pages": indexed_pages, "chunks": chunk_count, "source_id": source_id}
 
-        _SYNC_BOOKS_STOP.clear()
-        # أوقف مولّد الأسئلة أثناء تنزيل الكتب وفهرستها؛ يمكن تشغيله لاحقاً بعد استقرار المكتبة.
-        if previous_qb_state == "1":
-            qcfg_set("on", "0")
-            paused_qb = True
-            say(chat_id, "⏸ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على ذاكرة ومعالج الاستضافة.")
-        say(chat_id, "🛡️ بدأت المزامنة بوضع خفيف: كتاب واحد كل مرة، بدون OCR تلقائي أو إصلاح PDF مكلف، مع فاصل بين الكتب. الكتب المكتملة لن تتكرر عند إعادة المحاولة.")
 
-        results = []
-        imported = skipped = failed = 0
+def official_book_sync_status():
+    with db() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT title,expected_pages,next_page,status,last_error FROM book_sync_jobs ORDER BY rowid"
+        ).fetchall()]
+    if not rows:
+        return "ماكو عملية استيراد مسجلة حالياً. الكتب ما زالت بانتظار بدء المزامنة."
+    labels = {
+        "downloading": "ينزّل الملف",
+        "processing": "يفهرس الصفحات",
+        "paused": "متوقف مؤقتاً وقابل للاستكمال",
+        "error": "تعذّر، ويمكن إعادة المحاولة",
+        "needs_retry": "استخراج غير مكتمل؛ يحتاج إعادة المحاولة",
+        "complete": "مكتمل",
+        "pending": "بانتظار المعالجة",
+    }
+    out = ["📚 <b>حالة مزامنة الكتب</b>"]
+    for row in rows:
+        expected = int(row["expected_pages"] or 0)
+        processed = min(expected, max(0, int(row["next_page"] or 1) - 1))
+        out.append(
+            f"• <b>{esc(row['title'])}</b>: {esc(labels.get(row['status'], row['status']))} "
+            f"({processed}/{expected})"
+            + (f"\n  {esc(row['last_error'][:180])}" if row.get("last_error") else "")
+        )
+    return "\n".join(out)
+
+
+def sync_official_sixth_books(chat_id, import_books=False):
+    """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
+    if not import_books:
+        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines.append("")
+        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
+        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_2027_BOOKS_PENDING]
+        lines.append("")
+        lines.append("تُستورد الكتب بالتدريج، وتُحفظ نقطة التوقف بعد كل دفعة صفحات.")
+        return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
+
+    if not _OFFICIAL_BOOK_SYNC_LOCK.acquire(blocking=False):
+        return say(chat_id, "⏳ توجد مزامنة كتب تعمل حالياً. ما راح أشغّل نسخة ثانية حتى لا نستهلك الذاكرة.")
+    _BOOK_SYNC_STOP.clear()
+    results = []
+    stopped = False
+    try:
+        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
         for index, item in enumerate(SIXTH_2027_BOOKS, 1):
-            if _SYNC_BOOKS_STOP.is_set():
-                results.append("⏸ أُوقفت المزامنة بطلب المالك؛ الكتب المكتملة محفوظة.")
+            if _BOOK_SYNC_STOP.is_set():
+                stopped = True
                 break
             path = None
-            title = item["title"]
             try:
-                with db() as con:
-                    existing = con.execute(
-                        "SELECT id,pages,year FROM sources WHERE title=? AND subject=? AND kind='book'",
-                        (title, item["subject"])
-                    ).fetchone()
-                if existing:
-                    existing_pages = int(existing["pages"] or 0)
-                    expected = int(item["pages"])
-                    if str(existing["year"] or "") == "2027" and existing_pages >= int(expected * 0.80):
-                        skipped += 1
-                        status = f"↩️ موجود مسبقاً: {title} · {existing_pages}/{expected} صفحة"
-                        results.append(status)
-                        say(chat_id, f"📚 {index}/{len(SIXTH_2027_BOOKS)} — {status}")
-                        continue
-                    if str(existing["year"] or "") == "2027" and existing_pages < int(expected * 0.80):
-                        source_delete(existing["id"])
-                        say(chat_id, f"♻️ حذفت إدخالاً جزئياً غير مكتمل للكتاب {esc(title)} وأعيد المحاولة من البداية.")
-                    else:
-                        raise RuntimeError("يوجد مصدر بالعنوان نفسه لكن بيانات الطبعة لا تطابق 2027؛ لم أستبدله تلقائياً.")
-
-                say(chat_id, f"⬇️ {index}/{len(SIXTH_2027_BOOKS)} — أنزّل {esc(title)} ({item['pages']} صفحة).")
+                state = _book_sync_prepare(item)
+                if state["done"]:
+                    results.append("↩️ موجود ومفهرس: " + item["title"])
+                    continue
+                say(chat_id, f"⬇️ ({index}/{len(SIXTH_2027_BOOKS)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
-                actual, has_text = _validate_official_book_pdf(path, item)
-                res = ingest_bytes(
-                    path, path.name, title, item["subject"], "book", 0,
-                    year=2027, safe_book_import=True
-                )
-                indexed = int(res.get("pages") or 0)
-                minimum = max(20, int(item["pages"] * 0.80))
-                if indexed < minimum:
-                    source_delete(res["id"])
-                    raise RuntimeError(
-                        f"النص المتاح غير كافٍ ({indexed}/{actual} صفحة). حُذف الإدخال الجزئي ولم أعتبر الكتاب مكتملاً."
+                result = _book_sync_index_one(item, path, chat_id)
+                if result.get("done"):
+                    results.append("↩️ موجود ومفهرس: " + item["title"])
+                else:
+                    results.append(f"✅ {item['title']} · {result['pages']} صفحة مفهرسة · {result['chunks']} مقطع")
+                gc.collect()
+                time.sleep(2)
+            except InterruptedError as e:
+                stopped = True
+                with db() as con:
+                    con.execute(
+                        "UPDATE book_sync_jobs SET status='paused',last_error=?,updated_at=? WHERE drive_id=?",
+                        (str(e)[:250], now_iso(), str(item["drive_id"]))
                     )
-                status = f"✅ {title} · {indexed}/{actual} صفحة مفهرسة · {res['chunks']} مقطع"
-                if not has_text:
-                    status += " · الغلاف بلا نص مستخرج"
-                if res.get("notes"):
-                    status += " · " + "؛ ".join(str(x) for x in res["notes"] if x)[:180]
-                results.append(status)
-                imported += 1
-                say(chat_id, f"✅ {index}/{len(SIXTH_2027_BOOKS)} — {esc(status)}")
+                results.append("⏸️ أُوقفت بأمان عند آخر دفعة محفوظة: " + item["title"])
+                break
             except Exception as e:
-                failed += 1
-                status = "❌ " + title + ": " + str(e)[:180]
-                results.append(status)
-                say(chat_id, f"⚠️ {index}/{len(SIXTH_2027_BOOKS)} — تعذّر استيراد {esc(title)}: {esc(str(e)[:180])}")
+                msg = str(e)[:180]
+                log.exception("official book sync %s", item["title"])
+                with db() as con:
+                    con.execute(
+                        "UPDATE book_sync_jobs SET status='error',last_error=?,updated_at=? WHERE drive_id=? AND status!='complete'",
+                        (msg, now_iso(), str(item["drive_id"]))
+                    )
+                results.append("⚠️ " + item["title"] + ": " + msg)
+                if "الذاكرة" in msg or "MEMORY" in msg.upper():
+                    stopped = True
+                    break
             finally:
                 if path:
                     try: path.unlink(missing_ok=True)
                     except Exception: pass
                 gc.collect()
-            # أعطِ البوت والاستضافة وقتاً لاستعادة الذاكرة قبل الكتاب التالي.
-            if index < len(SIXTH_2027_BOOKS) and not _SYNC_BOOKS_STOP.is_set():
-                time.sleep(_SYNC_BOOK_PAUSE_SEC)
-
         with db() as con:
-            available = [dict(r) for r in con.execute(
-                "SELECT subject,title,kind,year,chunks FROM sources WHERE kind='book' AND chunks>0"
-            ).fetchall()]
-        available = [
-            r for r in available
-            if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)
-        ]
-        out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي — الوضع الخفيف</b>"]
-        out += [esc(x) for x in results]
-        out += [
-            "",
-            f"اكتمل بهذه الجلسة: {imported} · كانت موجودة: {skipped} · تعذّر استيرادها: {failed}",
-            f"عدد كتب/أجزاء الطالب المقبولة حالياً في الفهرس: {len(available)}",
-            "لم أشغّل توليد بنك الأسئلة تلقائياً؛ نفعّله بعد استقرار الفهرسة ومراجعة الموارد.",
-            "الصفحات المصوّرة أو ضعيفة النص تُذكر في تقرير الكتاب وتحتاج معالجة OCR منفصلة لاحقاً.",
-            "راجع المكتبة بالأمر <code>/books</code>."
-        ]
-        if _SYNC_BOOKS_STOP.is_set():
-            out.append("⏸ المزامنة متوقفة بطلب المالك. أعد /syncbooks import لاستكمال الكتب غير المكتملة.")
-        else:
-            out.append("✅ انتهت هذه الجولة. إعادة الأمر آمنة: الكتب المكتملة ستُتجاوز.")
+            ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND year=2027 AND chunks>0").fetchone()["n"])
+        out = ["📚 <b>تقرير مزامنة كتب السادس العلمي</b>"] + results
+        out.append(f"\nالكتب المفهرسة والمعتمدة حالياً: {ready}")
+        out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حسب قرارك.")
+        out.append("حالة الصفحات ونقاط الاستكمال: <code>/syncbooks status</code>")
+        if stopped: out.append("يمكن متابعة الدفعات لاحقاً بالأمر <code>/syncbooks import</code> دون إعادة الصفحات المحفوظة.")
+        out.append("راجع الكتب المكتملة فقط بالأمر <code>/books</code>.")
         say(chat_id, "\n".join(out), disable_web_page_preview=True)
     finally:
-        _SYNC_BOOKS_LOCK.release()
-
+        _OFFICIAL_BOOK_SYNC_LOCK.release()
 @bot.message_handler(commands=["syncbooks"])
 @owner_only
 @safe
 def cmd_syncbooks(m):
     mode = (_arg(m) or "").strip().lower()
     if mode == "stop":
-        if not _SYNC_BOOKS_LOCK.locked():
-            return reply(m, "ماكو مزامنة كتب شغّالة حالياً.")
-        _SYNC_BOOKS_STOP.set()
-        return reply(m, "⏸ وصل طلب الإيقاف؛ راح أتوقف بعد إنهاء الكتاب الجاري وأحافظ على الكتب المكتملة.")
-    if mode == "import":
-        reply(m, "⏳ بدأت مزامنة الكتب بالوضع الخفيف. كتاب واحد في كل مرة، والـ OCR وتوليد الأسئلة متوقفان أثناء الاستيراد.")
-        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
-    else:
+        _BOOK_SYNC_STOP.set()
+        return reply(m, "⏸ طلبت إيقاف المزامنة. ستنتهي الدفعة الحالية ثم تحفظ نقطة الاستكمال.")
+    if mode == "status":
+        return say(m.chat.id, official_book_sync_status())
+    if mode in ("", "list"):
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
-
+        return
+    if mode in ("import", "resume"):
+        reply(m, "⏳ سأبدأ/أستكمل المزامنة بالدفعات الصغيرة. لن أعيد الصفحات التي حُفظت سابقاً.")
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
+        return
+    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
 
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
