@@ -5191,7 +5191,7 @@ def _book_audit_choice(answer_text, options):
         if len(winners) == 1:
             return next(iter(winners))
     match = re.search(
-        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：-]?\s*([ابجدABCD])",
+        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：]\s*([ابجدABCD])",
         answer, re.I
     )
     if match:
