@@ -8,7 +8,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 def load_helpers(search_results=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe", "is_student_textbook_source"}
+    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe", "is_student_book_title", "is_student_textbook_source"}
     nodes = [
         node for node in tree.body
         if (
@@ -66,26 +66,41 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         hits = helpers["search_textbook_chunks"]("اشرح", "biology")
         self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
 
-    def test_student_textbook_classifier_keeps_student_activity_book(self):
+    def test_student_textbook_classifier_keeps_current_student_activity_book(self):
         helpers, _calls = load_helpers()
         self.assertTrue(helpers["is_student_textbook_source"]({
-            "kind": "book", "title": "كتاب الانكليزي النشاط للصف السادس العلمي"
+            "kind": "book", "title": "كتاب الانكليزي النشاط للصف السادس العلمي 2027"
+        }))
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الرياضيات السادس العلمي", "year": 2027
+        }))
+
+    def test_student_textbook_classifier_rejects_unknown_or_old_editions(self):
+        helpers, _calls = load_helpers()
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الفيزياء السادس العلمي"
+        }))
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الفيزياء السادس العلمي 2026"
+        }))
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الفيزياء السادس العلمي 2027", "year": 2025
         }))
 
     def test_student_textbook_classifier_rejects_teacher_guides_enrichment_and_notes(self):
         helpers, _calls = load_helpers()
         for title in (
-            "كتاب دليل مدرس الرياضيات السادس العلمي",
-            "كتاب الفيزياء السادس العلمي للمتميزين",
-            "ملزمة كيمياء السادس العلمي",
-            "كتاب الاحياء المؤشر",
+            "كتاب دليل مدرس الرياضيات السادس العلمي 2027",
+            "كتاب الفيزياء السادس العلمي للمتميزين 2027",
+            "ملزمة كيمياء السادس العلمي 2027",
+            "كتاب الاحياء المؤشر 2027",
         ):
             with self.subTest(title=title):
                 self.assertFalse(helpers["is_student_textbook_source"]({
                     "kind": "book", "title": title
                 }))
         self.assertFalse(helpers["is_student_textbook_source"]({
-            "kind": "qa", "title": "كتاب الاحياء"
+            "kind": "qa", "title": "كتاب الاحياء 2027"
         }))
 
     def test_unknown_subject_is_still_limited_to_scientific_books(self):
