@@ -34,7 +34,7 @@ def load_helpers(search_results=None):
         "search_chunks": fake_search_chunks,
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات"}.get(subject, "عام"),
-        "CURRICULUM_PROFILE": "iq-sixth-scientific-2026-2027-textbook-v1",
+        "CURRICULUM_PROFILE": "iq-sixth-scientific-2026-2027-textbook-first-v2",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
@@ -158,9 +158,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
-        current_book = {"kind": "book", "profile": "iq-sixth-scientific-2026-2027-textbook-v1"}
+        current_book = {"kind": "book", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
         legacy_book = {"kind": "book"}
-        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-2026-2027-textbook-v1"}
+        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
         self.assertTrue(helpers["textbook_cache_is_safe"]([current_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([legacy_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([worksheet]))
@@ -170,8 +170,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
-        self.assertIn("textbook-miss", source)
-        self.assertIn("textbook-search-error", source)
+        self.assertIn("def textbook_fallback_instruction", source)
+        self.assertNotIn("def textbook_miss_answer", source)
+        self.assertNotIn("def textbook_search_error_answer", source)
 
 
 if __name__ == "__main__":
