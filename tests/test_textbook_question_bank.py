@@ -26,7 +26,7 @@ def load_function(name, namespace=None):
 def normalize(value):
     value = unicodedata.normalize("NFKC", str(value or "")).lower()
     value = value.translate(str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"}))
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 class TextbookQuestionBankTests(unittest.TestCase):
