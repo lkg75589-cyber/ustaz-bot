@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "bot (11).py"
+SOURCE = ROOT / "bot.py"
 
 
 class NoSource(Exception):

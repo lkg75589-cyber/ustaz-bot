@@ -13,7 +13,7 @@ class ChatListMethodTests(unittest.TestCase):
         self.assertNotIn("api('/api/chats')", html)
 
     def test_chat_list_endpoint_is_registered_as_post(self):
-        backend = (ROOT / "bot (11).py").read_text(encoding="utf-8")
+        backend = (ROOT / "bot.py").read_text(encoding="utf-8")
         self.assertIn('"/api/chats": api_chat_list', backend)
         routes = backend.split("ROUTES_POST =", 1)[1].split("\n", 1)[0]
         self.assertIn('"/api/chats": api_chat_list', routes)

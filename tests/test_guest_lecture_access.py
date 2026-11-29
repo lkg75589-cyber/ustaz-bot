@@ -22,7 +22,7 @@ class GuestLectureAccessTests(unittest.TestCase):
         self.assertIn("guestYoutube:", html)
 
     def test_public_endpoint_is_handled_before_authentication(self):
-        backend = (ROOT / "bot (11).py").read_text(encoding="utf-8")
+        backend = (ROOT / "bot.py").read_text(encoding="utf-8")
         handler = backend.split("    def do_POST(self):", 1)[1].split("\ndef web_supervisor", 1)[0]
         public_at = handler.index('if path == "/api/public/yt_home":')
         auth_at = handler.index("user = self._auth()")
@@ -31,7 +31,7 @@ class GuestLectureAccessTests(unittest.TestCase):
         self.assertIn('hit_limited(_API_HITS, ("public-yt-global",), 60, 60)', handler)
 
     def test_public_handler_forces_general_discovery_without_user_identity(self):
-        backend = (ROOT / "bot (11).py").read_text(encoding="utf-8")
+        backend = (ROOT / "bot.py").read_text(encoding="utf-8")
         self.assertIn('def api_public_yt_home(body):', backend)
         self.assertIn('public_body["mode"] = "all"', backend)
         self.assertIn('return api_yt_home(0, {"first_name": "زائر"}, public_body)', backend)

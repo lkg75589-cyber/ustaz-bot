@@ -7,12 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_chat_search_helper():
-    source = (ROOT / "bot (11).py").read_text(encoding="utf-8")
+    source = (ROOT / "bot.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_chat_search_pattern")
     module = ast.Module(body=[node], type_ignores=[])
     namespace = {}
-    exec(compile(module, "bot (11).py", "exec"), namespace)
+    exec(compile(module, "bot.py", "exec"), namespace)
     return namespace["_chat_search_pattern"]
 
 
@@ -33,7 +33,7 @@ class ChatMessageSearchTests(unittest.TestCase):
         self.assertEqual(len(pattern), 122)
 
     def test_search_is_owner_scoped_and_includes_message_content(self):
-        backend = (ROOT / "bot (11).py").read_text(encoding="utf-8")
+        backend = (ROOT / "bot.py").read_text(encoding="utf-8")
         self.assertIn("content LIKE ? ESCAPE", backend)
         self.assertIn("t.user_id=messages.user_id", backend)
         self.assertIn("t.chat_id=messages.chat_id", backend)

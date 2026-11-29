@@ -4,7 +4,7 @@
 
 ## ملفات المشروع
 
-- `bot (11).py`: نقطة تشغيل بوت تيليجرام والخادم وواجهات API.
+- `bot.py`: نقطة تشغيل بوت تيليجرام والخادم وواجهات API.
 - `index.html`: واجهة التطبيق.
 - `world.js`: محرك اللعبة/العرض التفاعلي.
 - `atlas.json` و`atlas.png`: بيانات وأصول الأطلس.
@@ -27,7 +27,7 @@
 
    ```bash
    python -m pip install -r requirements.txt
-   python "bot (11).py"
+   python "bot.py"
    ```
 
 4. لتفعيل التطبيق المصغّر، عيّن `WEBAPP_URL` إلى رابط HTTPS عام صالح.
@@ -63,7 +63,7 @@
 يمكن تشغيل فحوصات CI محلياً:
 
 ```bash
-python -m compileall -q "bot (11).py" tests
+python -m compileall -q "bot.py" tests
 python -m unittest discover -s tests -v
 node --check world.js
 python -m json.tool atlas.json > /dev/null
