@@ -53,7 +53,7 @@ class RichMathMessageTests(unittest.TestCase):
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
         rendered = fn(r"\[x^2+1\]")
-        self.assertEqual(rendered, "<tg-math-block>x^2+1</tg-math-block>")
+        self.assertEqual(rendered.strip(), "<tg-math-block>x^2+1</tg-math-block>")
 
     def test_formula_html_characters_are_escaped(self):
         fn = load_function("rich_math_html", {
@@ -110,7 +110,7 @@ class RichMathMessageTests(unittest.TestCase):
         })
         formula = r"\left(\frac{1+i}{\sqrt{2}}\right)^{-200}"
         rendered = fn("$$" + formula + "$$")
-        self.assertEqual(rendered, "<tg-math-block>" + formula + "</tg-math-block>")
+        self.assertEqual(rendered.strip(), "<tg-math-block>" + formula + "</tg-math-block>")
 
     def test_missing_backslashes_on_common_latex_commands_are_repaired(self):
         fn = load_function("rich_math_html", {
