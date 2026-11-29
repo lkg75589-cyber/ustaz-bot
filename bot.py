@@ -1516,7 +1516,7 @@ def read_doc_text(path, suffix, limit=22000):
 
 _INGEST_LOCK = threading.Semaphore(1)       # قراءة كتاب واحد في وقت واحد (حماية الذاكرة)
 
-def ingest_bytes(raw, filename, title, subject, kind, added_by, year=None, rnd=None, progress=None, append_to=None, start_page=None):
+def ingest_bytes(raw, filename, title, subject, kind, added_by, year=None, rnd=None, progress=None, append_to=None, start_page=None, safe_book_import=False):
     """يقرأ ملفاً ويفهرسه. append_to: إضافته كجزء من كتاب موجود. start_page: رقم أول صفحة في هذا الجزء."""
     suffix = Path(filename or "").suffix.lower()
     if suffix not in (".pdf", ".docx", ".txt"): raise RuntimeError("المدعوم: PDF / DOCX / TXT")
@@ -1529,20 +1529,25 @@ def ingest_bytes(raw, filename, title, subject, kind, added_by, year=None, rnd=N
                     f.write(raw); tmp = f.name
                 src_path = tmp
             pages, notes = read_pages(src_path, suffix)
-            if suffix == ".pdf" and sum(len(t.strip()) for _, t in pages) >= 200:
+            text_chars = sum(len(t.strip()) for _, t in pages)
+            if suffix == ".pdf" and text_chars >= 200 and not safe_book_import:
                 try:
                     pages, rn = ar_repair_pages(pages, src_path)
                     if rn: notes.append(rn)
                 except Exception as e: log.warning("ar_repair: %s", str(e)[:100])
-            if sum(len(t.strip()) for _, t in pages) < 200:
+            if text_chars < 200:
                 if suffix != ".pdf": raise RuntimeError("الملف لا يحتوي نصاً قابلاً للاستخراج.")
+                if safe_book_import:
+                    raise RuntimeError("الكتاب مصوّر بلا طبقة نص كافية؛ أوقفت OCR التلقائي لحماية موارد الاستضافة. لم يُستورد هذا الملف.")
                 pages, total = ocr_pdf_pages(src_path, progress)
                 notes.append("الملف ممسوح ضوئياً وقُرئ بالرؤية الذكية")
                 if total > OCR_MAX_PAGES:
                     notes.append(f"قرأت أول {OCR_MAX_PAGES} صفحة من {total}. قسّم الملف وأضف الباقي كجزء ثانٍ من نفس الكتاب")
             elif suffix == ".pdf" and fitz is not None and (GEMINI_KEYS or MISTRAL_KEYS or OCR_KEY):
-                weak = [i for i, (_, t) in enumerate(pages) if len(t.strip()) < 120 or page_corrupt(t)]      # صفحات مصوّرة داخل ملف نصي (مسائل وأشكال)
-                if weak:
+                weak = [i for i, (_, t) in enumerate(pages) if len(t.strip()) < 120 or page_corrupt(t)]
+                if weak and safe_book_import:
+                    notes.append(f"تجاوزت OCR عن {len(weak)} صفحة مصوّرة/ضعيفة النص في وضع الاستيراد الخفيف لحماية موارد الاستضافة.")
+                elif weak:
                     try:
                         got, _tot = ocr_pdf_pages(src_path, progress, only=weak)
                         add = {pg: t for pg, t in got if t and len(t.strip()) >= 20}
@@ -4779,78 +4784,142 @@ def _validate_official_book_pdf(path, book):
         doc.close()
 
 
+_SYNC_BOOKS_LOCK = threading.Lock()
+_SYNC_BOOKS_STOP = threading.Event()
+_SYNC_BOOK_PAUSE_SEC = _int("SYNC_BOOK_PAUSE_SEC", 6, 2, 30)
+
+
 def sync_official_sixth_books(chat_id, import_books=False):
-    """يعرض ثم يستورد الكتب ذات روابط Drive المعروفة، بعد فحص PDF وعدد الصفحات."""
-    if not import_books:
-        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
-        lines.append("")
-        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
-                  for x in SIXTH_2027_BOOKS_PENDING]
-        lines.append("")
-        lines.append("للتنزيل والفهرسة داخل مكتبة الأستاذ: <code>/syncbooks import</code>")
-        lines.append("المصادر روابط منشورة على مرآة تعليمية؛ يتم فحص الملف وعدد صفحاته قبل قبوله.")
-        return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
+    """مزامنة كتب على دفعات: كتاب واحد، نص PDF فقط، توقف بين الكتب، واستئناف آمن."""
+    if not _SYNC_BOOKS_LOCK.acquire(blocking=False):
+        say(chat_id, "⏳ توجد مزامنة كتب قيد التشغيل بالفعل؛ لن أشغّل نسخة ثانية حتى لا يتضاعف استهلاك الموارد.")
+        return
+    previous_qb_state = qcfg("on", "0")
+    paused_qb = False
+    try:
+        if not import_books:
+            lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
+            lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+            lines.append("")
+            lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
+            lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
+                      for x in SIXTH_2027_BOOKS_PENDING]
+            lines.append("")
+            lines.append("للتنزيل والفهرسة داخل مكتبة الأستاذ: <code>/syncbooks import</code>")
+            lines.append("وضع الاستيراد الخفيف لا يشغّل OCR أو إصلاح النص المكلف أثناء تنزيل الكتب.")
+            return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
 
-    results = []
-    for item in SIXTH_2027_BOOKS:
-        path = None
-        try:
-            with db() as con:
-                existing = con.execute(
-                    "SELECT id,pages,year FROM sources WHERE title=? AND subject=? AND kind='book'",
-                    (item["title"], item["subject"])
-                ).fetchone()
-            if existing and str(existing["year"] or "") == "2027" and abs(int(existing["pages"] or 0) - item["pages"]) <= 2:
-                results.append("↩️ موجود ومفهرس: " + item["title"])
-                continue
-            if existing:
-                raise RuntimeError("يوجد مصدر بالعنوان نفسه لكن بياناته لا تطابق طبعة 2027؛ لم أستبدله تلقائياً.")
+        _SYNC_BOOKS_STOP.clear()
+        # أوقف مولّد الأسئلة أثناء تنزيل الكتب وفهرستها؛ يمكن تشغيله لاحقاً بعد استقرار المكتبة.
+        if previous_qb_state == "1":
+            qcfg_set("on", "0")
+            paused_qb = True
+            say(chat_id, "⏸ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على ذاكرة ومعالج الاستضافة.")
+        say(chat_id, "🛡️ بدأت المزامنة بوضع خفيف: كتاب واحد كل مرة، بدون OCR تلقائي أو إصلاح PDF مكلف، مع فاصل بين الكتب. الكتب المكتملة لن تتكرر عند إعادة المحاولة.")
 
-            path = _download_official_book_to_temp(item)
-            actual, has_text = _validate_official_book_pdf(path, item)
-            res = ingest_bytes(path, path.name, item["title"], item["subject"], "book", 0, year=2027)
-            if int(res.get("pages") or 0) < max(20, int(item["pages"] * 0.80)):
-                source_delete(res["id"])
-                raise RuntimeError(f"استخراج النص غير مكتمل ({res.get('pages', 0)} من {actual} صفحة تقريباً)، حُذف الإدخال الجزئي.")
-            status = f"✅ {item['title']} · {res['pages']} صفحة مفهرسة · {res['chunks']} مقطع"
-            if not has_text:
-                status += " · تنبيه: غلاف PDF بلا نص قابل للاستخراج؛ اعتمد الفهرس على OCR"
-            results.append(status)
-            gc.collect()
-        except Exception as e:
-            results.append("❌ " + item["title"] + ": " + str(e)[:160])
-        finally:
-            if path:
-                try: path.unlink(missing_ok=True)
-                except Exception: pass
+        results = []
+        imported = skipped = failed = 0
+        for index, item in enumerate(SIXTH_2027_BOOKS, 1):
+            if _SYNC_BOOKS_STOP.is_set():
+                results.append("⏸ أُوقفت المزامنة بطلب المالك؛ الكتب المكتملة محفوظة.")
+                break
+            path = None
+            title = item["title"]
+            try:
+                with db() as con:
+                    existing = con.execute(
+                        "SELECT id,pages,year FROM sources WHERE title=? AND subject=? AND kind='book'",
+                        (title, item["subject"])
+                    ).fetchone()
+                if existing:
+                    existing_pages = int(existing["pages"] or 0)
+                    expected = int(item["pages"])
+                    if str(existing["year"] or "") == "2027" and existing_pages >= int(expected * 0.80):
+                        skipped += 1
+                        status = f"↩️ موجود مسبقاً: {title} · {existing_pages}/{expected} صفحة"
+                        results.append(status)
+                        say(chat_id, f"📚 {index}/{len(SIXTH_2027_BOOKS)} — {status}")
+                        continue
+                    if str(existing["year"] or "") == "2027" and existing_pages < int(expected * 0.80):
+                        source_delete(existing["id"])
+                        say(chat_id, f"♻️ حذفت إدخالاً جزئياً غير مكتمل للكتاب {esc(title)} وأعيد المحاولة من البداية.")
+                    else:
+                        raise RuntimeError("يوجد مصدر بالعنوان نفسه لكن بيانات الطبعة لا تطابق 2027؛ لم أستبدله تلقائياً.")
 
-    # بعد اكتمال الاستيراد، فعّل بناء بنك أسئلة مستند حصراً إلى كتب الطالب المقبولة.
-    with db() as con:
-        available = [dict(r) for r in con.execute(
-            "SELECT subject,title,kind,year,chunks FROM sources WHERE kind='book' AND chunks>0"
-        ).fetchall()]
-    available = [r for r in available if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
-    out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي</b>"] + results
-    out += ["", "⏸ لم تُستورد الكتب الإضافية التي لا تملك رابط PDF مباشر موثوقاً بعد."]
-    if available:
-        qcfg_set("on", "1")
-        out.append(f"🧠 فُهرست {len(available)} كتب/أجزاء صالحة؛ شغّلت توليد بنك الأسئلة منها فقط (الهدف الافتراضي 100 سؤال لكل مادة).")
-        out.append("افحص التقدم بالأمر <code>/qs</code>، ودقّق إجابات الأستاذ بالأمر <code>/bookaudit 20</code>.")
-    else:
-        out.append("لم أفعّل بنك الأسئلة؛ لا توجد كتب طالب 2027 مفهرسة يمكن الاعتماد عليها.")
-    out.append("راجع الفهرس النهائي بالأمر <code>/books</code>.")
-    say(chat_id, "\n".join(out), disable_web_page_preview=True)
+                say(chat_id, f"⬇️ {index}/{len(SIXTH_2027_BOOKS)} — أنزّل {esc(title)} ({item['pages']} صفحة).")
+                path = _download_official_book_to_temp(item)
+                actual, has_text = _validate_official_book_pdf(path, item)
+                res = ingest_bytes(
+                    path, path.name, title, item["subject"], "book", 0,
+                    year=2027, safe_book_import=True
+                )
+                indexed = int(res.get("pages") or 0)
+                minimum = max(20, int(item["pages"] * 0.80))
+                if indexed < minimum:
+                    source_delete(res["id"])
+                    raise RuntimeError(
+                        f"النص المتاح غير كافٍ ({indexed}/{actual} صفحة). حُذف الإدخال الجزئي ولم أعتبر الكتاب مكتملاً."
+                    )
+                status = f"✅ {title} · {indexed}/{actual} صفحة مفهرسة · {res['chunks']} مقطع"
+                if not has_text:
+                    status += " · الغلاف بلا نص مستخرج"
+                if res.get("notes"):
+                    status += " · " + "؛ ".join(str(x) for x in res["notes"] if x)[:180]
+                results.append(status)
+                imported += 1
+                say(chat_id, f"✅ {index}/{len(SIXTH_2027_BOOKS)} — {esc(status)}")
+            except Exception as e:
+                failed += 1
+                status = "❌ " + title + ": " + str(e)[:180]
+                results.append(status)
+                say(chat_id, f"⚠️ {index}/{len(SIXTH_2027_BOOKS)} — تعذّر استيراد {esc(title)}: {esc(str(e)[:180])}")
+            finally:
+                if path:
+                    try: path.unlink(missing_ok=True)
+                    except Exception: pass
+                gc.collect()
+            # أعطِ البوت والاستضافة وقتاً لاستعادة الذاكرة قبل الكتاب التالي.
+            if index < len(SIXTH_2027_BOOKS) and not _SYNC_BOOKS_STOP.is_set():
+                time.sleep(_SYNC_BOOK_PAUSE_SEC)
 
+        with db() as con:
+            available = [dict(r) for r in con.execute(
+                "SELECT subject,title,kind,year,chunks FROM sources WHERE kind='book' AND chunks>0"
+            ).fetchall()]
+        available = [
+            r for r in available
+            if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)
+        ]
+        out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي — الوضع الخفيف</b>"]
+        out += [esc(x) for x in results]
+        out += [
+            "",
+            f"اكتمل بهذه الجلسة: {imported} · كانت موجودة: {skipped} · تعذّر استيرادها: {failed}",
+            f"عدد كتب/أجزاء الطالب المقبولة حالياً في الفهرس: {len(available)}",
+            "لم أشغّل توليد بنك الأسئلة تلقائياً؛ نفعّله بعد استقرار الفهرسة ومراجعة الموارد.",
+            "الصفحات المصوّرة أو ضعيفة النص تُذكر في تقرير الكتاب وتحتاج معالجة OCR منفصلة لاحقاً.",
+            "راجع المكتبة بالأمر <code>/books</code>."
+        ]
+        if _SYNC_BOOKS_STOP.is_set():
+            out.append("⏸ المزامنة متوقفة بطلب المالك. أعد /syncbooks import لاستكمال الكتب غير المكتملة.")
+        else:
+            out.append("✅ انتهت هذه الجولة. إعادة الأمر آمنة: الكتب المكتملة ستُتجاوز.")
+        say(chat_id, "\n".join(out), disable_web_page_preview=True)
+    finally:
+        _SYNC_BOOKS_LOCK.release()
 
 @bot.message_handler(commands=["syncbooks"])
 @owner_only
 @safe
 def cmd_syncbooks(m):
     mode = (_arg(m) or "").strip().lower()
+    if mode == "stop":
+        if not _SYNC_BOOKS_LOCK.locked():
+            return reply(m, "ماكو مزامنة كتب شغّالة حالياً.")
+        _SYNC_BOOKS_STOP.set()
+        return reply(m, "⏸ وصل طلب الإيقاف؛ راح أتوقف بعد إنهاء الكتاب الجاري وأحافظ على الكتب المكتملة.")
     if mode == "import":
-        reply(m, "⏳ بدأت مزامنة الكتب ذات روابط التنزيل المباشر. سأفحص الصفحات والملفات قبل الفهرسة.")
+        reply(m, "⏳ بدأت مزامنة الكتب بالوضع الخفيف. كتاب واحد في كل مرة، والـ OCR وتوليد الأسئلة متوقفان أثناء الاستيراد.")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
     else:
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
