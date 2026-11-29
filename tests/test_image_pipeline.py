@@ -62,6 +62,9 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         def fail_mistral(_image, _prompt, _mime, deadline):
             calls.append(("mistral", deadline))
             raise TimeoutError("provider timeout")
+        def fail_openrouter(_image, _prompt, _mime, deadline):
+            calls.append(("openrouter", deadline))
+            raise TimeoutError("provider timeout")
         def fail_mistral_ocr(_image, _mime, deadline):
             calls.append(("mistral_ocr", deadline))
             raise TimeoutError("OCR timeout")
@@ -73,17 +76,22 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         logger = type("Logger", (), {"warning": staticmethod(lambda *_a: None)})
         read_image = load_function("read_image", {
             "time": clock,
-            "IMAGE_READ_BUDGET": 40,
-            "IMAGE_GEMINI_BUDGET": 14,
-            "IMAGE_MISTRAL_VISION_BUDGET": 10,
+            "IMAGE_READ_BUDGET": 45,
+            "IMAGE_GEMINI_BUDGET": 16,
+            "IMAGE_MISTRAL_VISION_BUDGET": 12,
+            "IMAGE_OPENROUTER_BUDGET": 12,
             "GEMINI_KEYS": ["gem-key"],
             "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_KEYS": ["mis-key"],
             "MISTRAL_VISION_MODEL": "mistral-small-latest",
             "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "MISTRAL_OCR_ENABLED": False,
+            "OPENROUTER_KEYS": ["or-key"],
+            "OPENROUTER_VISION_MODELS": ["google/gemini-3.8-flash"],
             "OCR_KEY": "ocr-key",
             "gemini_vision": fail_gemini,
             "mistral_vision": fail_mistral,
+            "openrouter_vision": fail_openrouter,
             "mistral_ocr": fail_mistral_ocr,
             "ocr_space": use_ocr,
             "_vision_begin": lambda: None,
@@ -93,12 +101,12 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         })
 
         self.assertEqual(read_image(b"image", "image/jpeg"), ("سؤال مقروء", "OCR"))
-        self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "mistral_ocr", "ocr"])
+        self.assertEqual([name for name, _deadline in calls], ["gemini", "mistral", "openrouter", "ocr"])
         self.assertEqual(calls, [
-            ("gemini", 114.0),
-            ("mistral", 110.0),
-            ("mistral_ocr", 140.0),
-            ("ocr", 140.0),
+            ("gemini", 116.0),
+            ("mistral", 112.0),
+            ("openrouter", 112.0),
+            ("ocr", 145.0),
         ])
 
     def test_gemini_vision_falls_back_from_restricted_custom_model(self):
@@ -118,12 +126,14 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         class Clock:
             @staticmethod
             def time(): return 100.0
+        rr = type("RoundRobin", (), {"__next__": lambda self: 0})()
         vision = load_function("gemini_vision", {
             "time": Clock,
-            "IMAGE_READ_BUDGET": 40,
+            "IMAGE_READ_BUDGET": 45,
             "GEMINI_KEYS": ["key-1"],
             "GEMINI_VISION_MODEL": "gemini-2.5-flash",
             "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "_RR": rr,
             "llm_slot": lambda **_k: Slot(),
             "_brk_open": lambda _k: False,
             "_brk_trip": lambda *_a: None,
@@ -136,6 +146,84 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertEqual(vision(b"image", "read", deadline=140), "النص المقروء")
         self.assertEqual([model for model, _timeout in calls], ["gemini-2.5-flash", "gemini-3.8-flash"])
         self.assertEqual(vision.__globals__["_GEMINI_VISION_USED"].model, "gemini-3.8-flash")
+
+    def test_gemini_vision_has_breakers_separate_from_text_provider(self):
+        calls = []
+        tripped = []
+        class Response:
+            status_code = 200
+            def json(self):
+                return {"candidates": [{"content": {"parts": [{"text": "قُرئت الصورة"}]}}]}
+        class Denied:
+            status_code = 403
+        def gemini_call(key, _body, _timeout, **_kwargs):
+            calls.append(key)
+            return Denied() if key == "text-busy-key" else Response()
+        class Slot:
+            def __enter__(self): return self
+            def __exit__(self, *_a): return False
+        rr = type("RoundRobin", (), {"__next__": lambda self: 0})()
+        vision = load_function("gemini_vision", {
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "IMAGE_READ_BUDGET": 45,
+            "GEMINI_KEYS": ["text-busy-key", "image-ok-key"],
+            "GEMINI_VISION_MODEL": "gemini-3.8-flash",
+            "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "_RR": rr,
+            "llm_slot": lambda **_k: Slot(),
+            # Simulate text Gemini key 1 being open; image breaker must remain independent.
+            "_brk_open": lambda name: name == "gem1",
+            "_brk_trip": lambda name, secs: tripped.append((name, secs)),
+            "_retry_after": lambda _r: 20,
+            "_err_msg": lambda _r: "permission denied",
+            "gemini_call": gemini_call,
+            "_gem_text": lambda response: response.json()["candidates"][0]["content"]["parts"][0]["text"],
+            "base64": __import__("base64"),
+        })
+        self.assertEqual(vision(b"image", "read", deadline=140), "قُرئت الصورة")
+        self.assertEqual(calls, ["text-busy-key", "image-ok-key"])
+        self.assertIn(("gemv:1", 90), tripped)
+
+    def test_openrouter_vision_falls_back_to_second_image_model(self):
+        import base64
+        calls = []
+        class Response:
+            def __init__(self, status, body=None):
+                self.status_code = status
+                self._body = body or {}
+            def json(self):
+                return self._body
+        requests = Mock()
+        requests.post.side_effect = [
+            Response(404, {"error": {"message": "model unavailable"}}),
+            Response(200, {"choices": [{"message": {"content": "النص المستخرج عبر OpenRouter"}}]}),
+        ]
+        class Slot:
+            def __enter__(self): return self
+            def __exit__(self, *_a): return False
+        rr = type("RoundRobin", (), {"__next__": lambda self: 0})()
+        vision = load_function("openrouter_vision", {
+            "OPENROUTER_KEYS": ["or-key"],
+            "OPENROUTER_BASE": "https://openrouter.ai/api/v1",
+            "OPENROUTER_VISION_MODELS": ["bad/vision-model", "mistralai/ministral-14b-2512"],
+            "IMAGE_READ_BUDGET": 45,
+            "WEB": {"url": ""},
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "_RR": rr,
+            "llm_slot": lambda **_k: Slot(),
+            "_brk_open": lambda _name: False,
+            "_brk_trip": lambda *_a: None,
+            "_retry_after": lambda _r: 20,
+            "_err_msg": lambda r: r.json()["error"]["message"],
+            "requests": requests,
+            "base64": base64,
+            "_clean_ans": lambda text: text.strip(),
+            "_OPENROUTER_VISION_USED": type("UsedModel", (), {"model": ""})(),
+        })
+        self.assertEqual(vision(b"img", "read", deadline=140), "النص المستخرج عبر OpenRouter")
+        self.assertEqual([call.kwargs["json"]["model"] for call in requests.post.call_args_list],
+                         ["bad/vision-model", "mistralai/ministral-14b-2512"])
+        self.assertEqual(vision.__globals__["_OPENROUTER_VISION_USED"].model, "mistralai/ministral-14b-2512")
 
     def test_mistral_ocr_uses_base64_image_and_parses_markdown(self):
         response = Mock()
@@ -196,6 +284,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             "IMAGE_READ_BUDGET": 40,
             "GEMINI_KEYS": [],
             "MISTRAL_KEYS": [],
+            "OPENROUTER_KEYS": [],
+            "MISTRAL_OCR_ENABLED": False,
             "OCR_KEY": "",
             "_vision_begin": lambda: None,
             "_vision_record": lambda *_a: None,
@@ -260,11 +350,15 @@ class ImageQuestionPipelineTests(unittest.TestCase):
 
     def test_vision_and_answer_budgets_are_bounded_and_configurable(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 40, 15, 90)', source)
-        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 14, 5, 40)', source)
-        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 10, 5, 40)', source)
+        self.assertIn('IMAGE_READ_BUDGET = _int("IMAGE_READ_BUDGET", 45, 20, 90)', source)
+        self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 16, 5, 40)', source)
+        self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 12, 5, 40)', source)
+        self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 12, 5, 35)', source)
+        self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
+        self.assertIn("def openrouter_vision(", source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
-        self.assertIn("fallback_limit=0, fallback_on_429=False", source)
+        self.assertIn("fallback_on_429=False", source)
+        self.assertIn("fallback_limit=0", source)
         self.assertIn("budget=IMAGE_ANSWER_BUDGET if from_image else None", source)
         self.assertIn("with llm_slot(wait=8 if budget is not None else 25)", source)
 
@@ -376,40 +470,47 @@ class ImageQuestionPipelineTests(unittest.TestCase):
 
         ns = {
             "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
-            "IMAGE_READ_BUDGET": 40,
-            "IMAGE_GEMINI_BUDGET": 14,
-            "IMAGE_MISTRAL_VISION_BUDGET": 10,
+            "IMAGE_READ_BUDGET": 45,
+            "IMAGE_GEMINI_BUDGET": 16,
+            "IMAGE_MISTRAL_VISION_BUDGET": 12,
+            "IMAGE_OPENROUTER_BUDGET": 12,
             "GEMINI_KEYS": ["gemini-key"],
             "MISTRAL_KEYS": ["mistral-key"],
+            "OPENROUTER_KEYS": ["openrouter-key"],
+            "OPENROUTER_VISION_MODELS": ["google/gemini-3.8-flash"],
+            "MISTRAL_OCR_ENABLED": False,
             "OCR_KEY": "",
             "GEMINI_VISION_MODEL": "gemini-3.8-flash",
             "MISTRAL_VISION_MODEL": "mistral-small-latest",
             "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
             "VISION_PROMPT": "extract",
             "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "_MISTRAL_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "_OPENROUTER_VISION_USED": type("UsedModel", (), {"model": ""})(),
             "VISION_LAST": {"at": 0.0, "state": "", "provider": "", "detail": "", "attempts": []},
             "_VISION_LOCK": threading.Lock(),
             "_safe_vision_error": lambda error: str(error),
             "gemini_vision": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Gemini HTTP 403")),
             "mistral_vision": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Mistral vision HTTP 429")),
-            "mistral_ocr": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Mistral OCR HTTP 402")),
-            "ocr_space": lambda *_a, **_k: "unused",
+            "openrouter_vision": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("OpenRouter HTTP 402")),
+            "mistral_ocr": lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("paid OCR must stay disabled")),
+            "ocr_space": lambda *_a: "unused",
             "log": type("Logger", (), {"warning": staticmethod(lambda *_a: None)})(),
         }
         load_function("_vision_begin", ns)
         load_function("_vision_record", ns)
         read_image = load_function("read_image", ns)
 
-        with self.assertRaisesRegex(RuntimeError, "فشلت خدمات قراءة الصورة"):
+        with self.assertRaisesRegex(RuntimeError, "فشلت جميع مسارات قراءة الصورة"):
             read_image(b"image", "image/jpeg")
 
         attempts = ns["VISION_LAST"]["attempts"]
         self.assertEqual([item["provider"] for item in attempts], [
-            "Gemini", "Mistral Vision/mistral-small-latest", "Mistral OCR/mistral-ocr-latest"
+            "Gemini Vision", "Mistral Vision", "OpenRouter Vision"
         ])
         self.assertIn("Gemini HTTP 403", attempts[0]["detail"])
         self.assertIn("Mistral vision HTTP 429", attempts[1]["detail"])
-        self.assertIn("Mistral OCR HTTP 402", attempts[2]["detail"])
+        self.assertIn("OpenRouter HTTP 402", attempts[2]["detail"])
 
     def test_update_report_is_html_and_is_sent_only_to_owner_ids(self):
         import html
