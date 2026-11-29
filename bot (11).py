@@ -7475,6 +7475,12 @@ def api_yt_home(uid, user, body):
             "channel_suggest": (yt_channel_search(channel_q, 8) if mode == "all" and len(channel_q) >= 2 else []),
             "api": bool(YT_KEY)}
 
+def api_public_yt_home(body):
+    """قائمة محاضرات عامة للزائر؛ لا تُحمّل أي بيانات أو تفضيلات شخصية."""
+    public_body = dict(body or {})
+    public_body["mode"] = "all"
+    return api_yt_home(0, {"first_name": "زائر"}, public_body)
+
 # ── اقتراحات تيوب عبر YouTube Data API (مفتاح YOUTUBE_API_KEY) ──
 YT_SUG_TTL = 6 * 3600
 _YT_SUG = {}
@@ -8881,6 +8887,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"token": tok, "code": code, "link": f"https://t.me/{BOT_USERNAME}?start=login_{tok}", "expires": LOGIN_TTL})
         if path == "/api/auth/logout":
             self.close_connection = True; session_revoke(self.headers.get("X-Session", "")); return self._json(200, {"ok": True})
+        if path == "/api/public/yt_home":
+            # مشاهدة المحاضرات العامة لا تتطلب حساباً، مع حواجز للحد من استهلاك YouTube API.
+            if hit_limited(_IP_HITS, ("public-yt", self._ip()), 12, 60) or hit_limited(_API_HITS, ("public-yt-global",), 60, 60):
+                return self._json(429, {"error": "طلبات البحث كثيرة حالياً. انتظر دقيقة وحاول مرة ثانية."})
+            try: n = int(self.headers.get("Content-Length") or 0)
+            except ValueError: n = -1
+            if n < 0 or n > MAX_BODY:
+                self.close_connection = True; return self._json(413, {"error": "الطلب كبير جداً"})
+            self._arm(self.BODY_DEADLINE)
+            try: body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            except Exception:
+                return self._json(400, {"error": "JSON غير صالح"})
+            finally: self._disarm()
+            if not isinstance(body, dict): return self._json(400, {"error": "طلب غير صالح"})
+            result = api_public_yt_home(body)
+            code = result.pop("_code", 200) if isinstance(result, dict) else 200
+            return self._json(code, result)
         if path == "/api/admin/upload":
             user = self._auth()
             if not user:
