@@ -428,14 +428,14 @@ class ImageQuestionPipelineTests(unittest.TestCase):
                 "log": Mock(),
                 "_safe_update_error": lambda error: str(error),
             }
-        report_html = load_function("_update_report_html", ns)
-        send_report = load_function("send_update_report", ns)
+            report_html = load_function("_update_report_html", ns)
+            send_report = load_function("send_update_report", ns)
 
-        document = report_html(["bot.py", "<script>.js"], trigger="manual")
-        self.assertIn("<!doctype html>", document)
-        self.assertIn("&lt;script&gt;.js", document)
-        self.assertIn("نجح فحص صياغة Python", document)
-        self.assertIn("لا تُنفّذ على خادم الاستضافة", document)
+            document = report_html(["bot.py", "<script>.js"], trigger="manual")
+            self.assertIn("<!doctype html>", document)
+            self.assertIn("&lt;script&gt;.js", document)
+            self.assertIn("نجح فحص صياغة Python", document)
+            self.assertIn("لا تُنفّذ على خادم الاستضافة", document)
 
             self.assertEqual(send_report(["bot.py"], trigger="manual"), 1)
             bot.send_document.assert_called_once()
@@ -445,8 +445,6 @@ class ImageQuestionPipelineTests(unittest.TestCase):
             self.assertIn("تقرير تحديث الأستاذ", args[1].getvalue().decode("utf-8"))
             self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
             self.assertTrue(os.path.isfile(os.path.join(tmp, ".update-report-sent.json")))
-
-
 
 
 if __name__ == "__main__":
