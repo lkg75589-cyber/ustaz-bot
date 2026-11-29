@@ -131,10 +131,10 @@ class RichMathMessageTests(unittest.TestCase):
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
         nested = r"\frac{\frac{a}{b}+\frac{c}{d}}{\sqrt{x^2+1}}"
-        rendered = fn("$" + nested + "$")
+        rendered = fn("$$" + nested + "$$")
         self.assertEqual(rendered.strip(), "<tg-math-block>" + nested + "</tg-math-block>")
         quadratic = r"x_1=\frac{-b\pm\sqrt{b^2-4ac}}{2a}"
-        rendered = fn("$" + quadratic + "$")
+        rendered = fn("$$" + quadratic + "$$")
         self.assertEqual(rendered.strip(), "<tg-math-block>" + quadratic + "</tg-math-block>")
 
     def test_inline_math_does_not_consume_adjacent_arabic_text(self):
@@ -149,5 +149,5 @@ class RichMathMessageTests(unittest.TestCase):
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
         formula = r"\begin{aligned} x &= \frac{-b}{2a} \\ &= \frac{-b\pm\sqrt{b^2-4ac}}{2a} \end{aligned}"
-        rendered = fn("$" + formula + "$")
+        rendered = fn("$$" + formula + "$$")
         self.assertEqual(rendered.strip(), "<tg-math-block>" + formula + "</tg-math-block>")
