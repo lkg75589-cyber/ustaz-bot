@@ -36,6 +36,7 @@ def load_helpers(search_results=None):
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات"}.get(subject, "عام"),
         "CURRICULUM_PROFILE": "iq-sixth-scientific-2026-2027-textbook-v1",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
+        "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
@@ -66,7 +67,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح", "biology")
-        self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
+        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
 
     def test_student_textbook_classifier_keeps_current_student_activity_book(self):
         helpers, _calls = load_helpers()
@@ -105,14 +106,24 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             "kind": "qa", "title": "كتاب الاحياء 2027"
         }))
 
-    def test_unknown_subject_is_still_limited_to_scientific_books(self):
-        helpers, _calls = load_helpers([
+    def test_unknown_subject_does_not_search_across_all_books(self):
+        helpers, calls = load_helpers([
             {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
             {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
             {"kind": "book", "subject": "general", "title": "كتاب عام 2027"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح")
-        self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
+        self.assertEqual(hits, [])
+        self.assertEqual(calls, [])
+
+    def test_subject_can_be_inferred_from_question_text(self):
+        helpers, calls = load_helpers([
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+        ])
+        hits = helpers["search_textbook_chunks"]("اشرح الوراثة")
+        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
+        self.assertEqual(calls[0][0][1], "biology")
 
     def test_missing_textbook_passage_does_not_guess(self):
         helpers, _calls = load_helpers()
