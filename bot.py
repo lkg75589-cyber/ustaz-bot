@@ -2791,28 +2791,58 @@ def _qb_json(text):
 
 def _qb_fix_ar(s): return re.sub(r"\s+", " ", ar_norm(str(s or "")))
 
-def qb_good_chunk(h):
+def qb_good_chunk(h, subject=""):
+    """يفحص مقطعاً تعليمياً من لغة الكتاب؛ العربي للمواد العربية واللاتيني للإنكليزي/الفرنسي."""
     raw = h.get("raw") or ""; n = len(raw)
     if not 350 <= n <= 2000: return False
-    letters = len(re.findall(r"[؀-ۿ]", raw)); body = len(re.sub(r"\s", "", raw))
-    if body == 0 or letters / body < 0.55: return False
+    body = len(re.sub(r"\\s", "", raw))
+    if not body: return False
+    arabic = len(re.findall(r"[؀-ۿ]", raw))
+    latin = len(re.findall(r"[A-Za-z]", raw))
+    if subject in ("english", "french"):
+        if latin / body < 0.22: return False
+    elif arabic / body < 0.55:
+        return False
     low = raw.lower()
     return not any(b.lower() in low for b in QB_BAD_CHUNK)
 
 def qb_counts():
+    """يعرض فقط الأسئلة المرتبطة بكتب الطالب المقبولة للعام 2027."""
     with db() as con:
-        rows = con.execute("SELECT subject,status,COUNT(*) n FROM qbank WHERE q!='—' GROUP BY subject,status").fetchall()
+        rows = con.execute(
+            "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
+            "JOIN sources s ON s.id=q.source_id WHERE q.q!='—'"
+        ).fetchall()
     out = {}
-    for r in rows: out.setdefault(r["subject"], {})[r["status"]] = r["n"]
+    for r in rows:
+        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"]}
+        if r["subject"] not in SIXTH_SCIENTIFIC_SUBJECTS or not is_student_textbook_source(meta):
+            continue
+        bucket = out.setdefault(r["subject"], {})
+        bucket[r["status"]] = bucket.get(r["status"], 0) + 1
     return out
 
 def qb_pick_subject():
+    """يختار مادة لديها كتاب طالب 2027 مفهرس فقط، ويحسب أسئلتها من تلك الكتب حصراً."""
     with db() as con:
-        subs = [r["subject"] for r in con.execute("SELECT DISTINCT subject FROM sources WHERE subject IS NOT NULL AND subject!='general' AND chunks>0")]
-    if not subs: return None
-    tgt = int(qcfg("target", "300") or 300); cnt = qb_counts()
-    need = sorted(((sum(v for k, v in cnt.get(s, {}).items() if k in ("live", "pend")), s) for s in subs))
-    return next((s for n, s in need if n < tgt), None)
+        sources = [dict(r) for r in con.execute(
+            "SELECT id,subject,title,kind,year FROM sources "
+            "WHERE kind='book' AND subject IS NOT NULL AND subject!='general' AND chunks>0"
+        ).fetchall()]
+    valid = [r for r in sources if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
+    if not valid:
+        return None
+    ids = [int(r["id"]) for r in valid]
+    marks = ",".join("?" for _ in ids)
+    with db() as con:
+        rows = con.execute(
+            f"SELECT subject,COUNT(*) n FROM qbank WHERE q!='—' AND status IN ('live','pend') "
+            f"AND source_id IN ({marks}) GROUP BY subject", ids
+        ).fetchall()
+    counts = {r["subject"]: int(r["n"]) for r in rows}
+    tgt = int(qcfg("target", "100") or 100)
+    need = sorted((counts.get(sub, 0), sub) for sub in {r["subject"] for r in valid})
+    return next((sub for n, sub in need if n < tgt), None)
 
 def qb_dup(subject, q):
     toks = set(t for t in tokens(q) if len(t) >= 3)
