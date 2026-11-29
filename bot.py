@@ -1254,7 +1254,9 @@ def is_student_textbook_source(hit):
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     """بحث إجابات الطالب في كتب العلمي فقط، مع منع تسرب نتائج من مادة أخرى."""
-    requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else ""
+    requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
+    if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
+        return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
     hits = search_chunks(
         question, requested_subject, limit, kinds=("book",), **route_args(qtype)
     )
@@ -1262,8 +1264,7 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     return [
         h for h in hits
         if is_student_textbook_source(h)
-        and h.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS
-        and (not requested_subject or h.get("subject") == requested_subject)
+        and h.get("subject") == requested_subject
     ][:limit]
 
 
