@@ -2791,28 +2791,58 @@ def _qb_json(text):
 
 def _qb_fix_ar(s): return re.sub(r"\s+", " ", ar_norm(str(s or "")))
 
-def qb_good_chunk(h):
+def qb_good_chunk(h, subject=""):
+    """يفحص مقطعاً تعليمياً من لغة الكتاب؛ العربي للمواد العربية واللاتيني للإنكليزي/الفرنسي."""
     raw = h.get("raw") or ""; n = len(raw)
     if not 350 <= n <= 2000: return False
-    letters = len(re.findall(r"[؀-ۿ]", raw)); body = len(re.sub(r"\s", "", raw))
-    if body == 0 or letters / body < 0.55: return False
+    body = len(re.sub(r"\s", "", raw))
+    if not body: return False
+    arabic = len(re.findall(r"[؀-ۿ]", raw))
+    latin = len(re.findall(r"[A-Za-z]", raw))
+    if subject in ("english", "french"):
+        if latin / body < 0.22: return False
+    elif arabic / body < 0.55:
+        return False
     low = raw.lower()
     return not any(b.lower() in low for b in QB_BAD_CHUNK)
 
 def qb_counts():
+    """يعرض فقط الأسئلة المرتبطة بكتب الطالب المقبولة للعام 2027."""
     with db() as con:
-        rows = con.execute("SELECT subject,status,COUNT(*) n FROM qbank WHERE q!='—' GROUP BY subject,status").fetchall()
+        rows = con.execute(
+            "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
+            "JOIN sources s ON s.id=q.source_id WHERE q.q!='—'"
+        ).fetchall()
     out = {}
-    for r in rows: out.setdefault(r["subject"], {})[r["status"]] = r["n"]
+    for r in rows:
+        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"]}
+        if r["subject"] not in SIXTH_SCIENTIFIC_SUBJECTS or not is_student_textbook_source(meta):
+            continue
+        bucket = out.setdefault(r["subject"], {})
+        bucket[r["status"]] = bucket.get(r["status"], 0) + 1
     return out
 
 def qb_pick_subject():
+    """يختار مادة لديها كتاب طالب 2027 مفهرس فقط، ويحسب أسئلتها من تلك الكتب حصراً."""
     with db() as con:
-        subs = [r["subject"] for r in con.execute("SELECT DISTINCT subject FROM sources WHERE subject IS NOT NULL AND subject!='general' AND chunks>0")]
-    if not subs: return None
-    tgt = int(qcfg("target", "300") or 300); cnt = qb_counts()
-    need = sorted(((sum(v for k, v in cnt.get(s, {}).items() if k in ("live", "pend")), s) for s in subs))
-    return next((s for n, s in need if n < tgt), None)
+        sources = [dict(r) for r in con.execute(
+            "SELECT id,subject,title,kind,year FROM sources "
+            "WHERE kind='book' AND subject IS NOT NULL AND subject!='general' AND chunks>0"
+        ).fetchall()]
+    valid = [r for r in sources if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
+    if not valid:
+        return None
+    ids = [int(r["id"]) for r in valid]
+    marks = ",".join("?" for _ in ids)
+    with db() as con:
+        rows = con.execute(
+            f"SELECT subject,COUNT(*) n FROM qbank WHERE q!='—' AND status IN ('live','pend') "
+            f"AND source_id IN ({marks}) GROUP BY subject", ids
+        ).fetchall()
+    counts = {r["subject"]: int(r["n"]) for r in rows}
+    tgt = int(qcfg("target", "100") or 100)
+    need = sorted((counts.get(sub, 0), sub) for sub in {r["subject"] for r in valid})
+    return next((sub for n, sub in need if n < tgt), None)
 
 def qb_dup(subject, q):
     toks = set(t for t in tokens(q) if len(t) >= 3)
@@ -2823,12 +2853,17 @@ def qb_dup(subject, q):
         if o and len(toks & o) / max(1, len(toks | o)) > 0.66: return True
     return False
 
-def qb_gen_prompt(chunk, n):
-    return ("اكتب " + str(n) + " أسئلة اختيار من متعدد بالعربية من المقطع التالي فقط (لا تستخدم أي معلومة من خارجه).\n\n[المقطع]\n" + chunk["raw"][:1800] + "\n[نهاية المقطع]\n\n"
-            "القواعد:\n- كل سؤال يختبر فهماً أو معلومة علمية مهمة (تعريف، قانون، سبب، تعليل، حساب، مقارنة، خاصية) وليس تفصيلاً شكلياً.\n"
+def qb_gen_prompt(chunk, n, subject=""):
+    language_note = ""
+    if subject == "english":
+        language_note = "المصدر من كتاب الإنكليزي. اكتب السؤال والشرح بالعربية، واختبر القواعد أو المفردات أو الفهم الوارد بالنص، واترك الخيارات بالإنكليزية عندما يكون ذلك أدق. "
+    elif subject == "french":
+        language_note = "المصدر من كتاب الفرنسي. اكتب السؤال والشرح بالعربية، واختبر القواعد أو المفردات أو الفهم الوارد بالنص، واترك الخيارات بالفرنسية عندما يكون ذلك أدق. "
+    return ("اكتب " + str(n) + " أسئلة اختيار من متعدد بالعربية حصراً من المقطع التالي فقط. " + language_note + "ممنوع استخدام أي معلومة من خارج المقطع.\n\n[المقطع]\n" + chunk["raw"][:1800] + "\n[نهاية المقطع]\n\n"
+            "القواعد:\n- كل سؤال يختبر فهماً أو معلومة مهمة (تعريف، قانون، سبب، تعليل، حساب، مقارنة، خاصية، قاعدة أو مفردة) وليس تفصيلاً شكلياً.\n"
             "- ممنوع الأسئلة عن المؤلف أو الناشر أو الطبعة أو رقم الصفحة أو الغلاف أو الفهرس أو المقدمة أو أسماء لجان.\n"
             "- السؤال واضح ومستقل (يُفهم بدون المقطع)، جملة أو جملتان.\n- أربعة خيارات قصيرة متقاربة الطول والنوع، جواب واحد صحيح قطعي، وممنوع (كل ما سبق) و(لا شيء مما سبق).\n"
-            "- explain: جملة قصيرة تشرح لماذا الجواب صحيح.\n- quote: اقتباس حرفي قصير (من 5 إلى 25 كلمة) منسوخ كما هو من المقطع ويثبت الجواب.\n"
+            "- explain: جملة عربية قصيرة تشرح لماذا الجواب صحيح.\n- quote: اقتباس حرفي قصير (من 5 إلى 25 كلمة) منسوخ كما هو من المقطع، ولا تترجمه.\n"
             "- sure: رقم من 1 إلى 5 لمدى تأكدك من صحة الجواب.\n- اكتب المعادلات بصيغة LaTeX داخل $...$.\n"
             'أعد JSON فقط: {"questions":[{"q":"...","options":["...","...","...","..."],"answer":0,"explain":"...","quote":"...","sure":5}]}')
 
@@ -2911,12 +2946,16 @@ def qb_cycle():
     if not sub: QB["cur"] = "اكتمل الهدف لكل المواد ✅"; return -1
     QB["cur"] = "أولّد: " + subj_name(sub)
     chunk = None
-    for h in random_chunks(sub, None, 40):
+    eligible_chunks = [
+        h for h in random_chunks(sub, kinds=("book",), n=100)
+        if h.get("subject") == sub and is_student_textbook_source(h)
+    ]
+    for h in eligible_chunks:
         with db() as con: used = con.execute("SELECT 1 FROM qbank WHERE ck=? LIMIT 1", (hashlib.md5((h["raw"][:200]).encode()).hexdigest()[:12],)).fetchone()
-        if not used and qb_good_chunk(h): chunk = h; break
+        if not used and qb_good_chunk(h, sub): chunk = h; break
     if not chunk: QB["cur"] = "ما لقيت مقاطع صالحة لـ " + subj_name(sub); QB["why"]["مقاطع"] = QB["why"].get("مقاطع", 0) + 1; return 0
     ck = hashlib.md5((chunk["raw"][:200]).encode()).hexdigest()[:12]
-    data = _qb_json(llm("أنت مدرّس عراقي خبير تكتب أسئلة امتحانية دقيقة. أعد JSON صالحاً فقط.", [], qb_gen_prompt(chunk, 3), max_tokens=2200, temperature=0.35))
+    data = _qb_json(llm("أنت مدرّس عراقي خبير تكتب أسئلة امتحانية دقيقة. أعد JSON صالحاً فقط.", [], qb_gen_prompt(chunk, 3, sub), max_tokens=2200, temperature=0.35))
     items = (data.get("questions") if isinstance(data, dict) else data) or []
     good = []
     for it in items:
@@ -2966,12 +3005,19 @@ def qb_worker():
 def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False):
     """يسحب أسئلة جاهزة ومتحققاً منها لم يرها الطالب."""
     sub = subject if subject in SUBJECTS and subject != "general" else ""
-    sql = "SELECT * FROM qbank WHERE status='live' AND q!='—'"; p = []
-    if sub: sql += " AND subject=?"; p.append(sub)
-    if source_id: sql += " AND source_id=?"; p.append(int(source_id))
-    if uid: sql += " AND id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
+    sql = ("SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+           "FROM qbank q JOIN sources s ON s.id=q.source_id "
+           "WHERE q.status='live' AND q.q!='—'"); p = []
+    if sub: sql += " AND q.subject=?"; p.append(sub)
+    if source_id: sql += " AND q.source_id=?"; p.append(int(source_id))
+    if uid: sql += " AND q.id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
     sql += " ORDER BY random() LIMIT 500"
     with db() as con: rows = [dict(r) for r in con.execute(sql, p)]
+    rows = [
+        r for r in rows
+        if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
+        and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+    ]
     toks = [t for t in tokens(topic or "") if len(t) >= 3][:8]
     if toks:
         pref = [r for r in rows if any(t in ar_norm(r["q"] + " " + r["explain"]) for t in toks)]
@@ -3009,7 +3055,7 @@ def qb_delete(codes):
     return n
 
 def qb_panel_text():
-    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "300") or 300); chan = qcfg("chan")
+    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "100") or 100); chan = qcfg("chan")
     chname = "غير مربوطة"
     if chan:
         try: chname = esc(bot.get_chat(int(chan)).title or chan)
@@ -3066,7 +3112,7 @@ def qb_callback(c, d, ed, chat_id, uid):
         return ed("📢 <b>ربط قناة الأسئلة</b>\n\n1) أضف البوت أدمن بالقناة (صلاحية نشر الرسائل).\n2) حوّل لي أي رسالة من القناة، أو أرسل معرّفها <code>@username</code> أو <code>-100…</code>.\n\nللإلغاء: /cancel",
                   types.InlineKeyboardMarkup([[types.InlineKeyboardButton("⬅️ رجوع", callback_data="qb:home")]]))
     elif a == "nochan": qcfg_set("chan", "")
-    elif a == "tgt": qcfg_set("target", max(50, min(20000, int(qcfg("target", "300") or 300) + int(p[2]))))
+    elif a == "tgt": qcfg_set("target", max(50, min(20000, int(qcfg("target", "100") or 100) + int(p[2]))))
     elif a == "gap": qcfg_set("gap", p[2])
     elif a == "idx":
         t, kb = qb_index_view(p[2] if len(p) > 2 else "all", int(p[3]) if len(p) > 3 else 0); return ed(t, kb)
@@ -4574,8 +4620,20 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 try: path.unlink(missing_ok=True)
                 except Exception: pass
 
+    # بعد اكتمال الاستيراد، فعّل بناء بنك أسئلة مستند حصراً إلى كتب الطالب المقبولة.
+    with db() as con:
+        available = [dict(r) for r in con.execute(
+            "SELECT subject,title,kind,year,chunks FROM sources WHERE kind='book' AND chunks>0"
+        ).fetchall()]
+    available = [r for r in available if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
     out = ["📚 <b>نتيجة مزامنة كتب السادس العلمي</b>"] + results
     out += ["", "⏸ لم تُستورد الكتب الإضافية التي لا تملك رابط PDF مباشر موثوقاً بعد."]
+    if available:
+        qcfg_set("on", "1")
+        out.append(f"🧠 فُهرست {len(available)} كتب/أجزاء صالحة؛ شغّلت توليد بنك الأسئلة منها فقط (الهدف الافتراضي 100 سؤال لكل مادة).")
+        out.append("افحص التقدم بالأمر <code>/qs</code>، ودقّق إجابات الأستاذ بالأمر <code>/bookaudit 20</code>.")
+    else:
+        out.append("لم أفعّل بنك الأسئلة؛ لا توجد كتب طالب 2027 مفهرسة يمكن الاعتماد عليها.")
     out.append("راجع الفهرس النهائي بالأمر <code>/books</code>.")
     say(chat_id, "\n".join(out), disable_web_page_preview=True)
 
@@ -5118,6 +5176,120 @@ def cmd_qget(m):
     with db() as con: r = con.execute("SELECT * FROM qbank WHERE id=?", (int(ids[0]),)).fetchone()
     if not r: return reply(m, "ما لقيته.")
     reply(m, qb_row_text(dict(r)) + ("\n\n🚫 محذوف" if r["status"] == "off" else ""))
+
+def _book_audit_choice(answer_text, options):
+    """يرجع فهرس الخيار الذي ذكره الأستاذ بوضوح، أو None إذا كان الرد ملتبساً."""
+    answer = _qb_fix_ar(answer_text)
+    matches = []
+    for i, option in enumerate(options):
+        norm = _qb_fix_ar(option)
+        if len(norm) >= 4 and norm in answer:
+            matches.append((len(norm), i))
+    if matches:
+        longest = max(n for n, _ in matches)
+        winners = {i for n, i in matches if n == longest}
+        if len(winners) == 1:
+            return next(iter(winners))
+    match = re.search(
+        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：]\s*([ابجدABCD])",
+        answer, re.I
+    )
+    if match:
+        letter = match.group(1).upper()
+        return {"ا": 0, "ب": 1, "ج": 2, "د": 3, "A": 0, "B": 1, "C": 2, "D": 3}.get(letter)
+    return None
+
+
+_BOOK_AUDIT_LOCK = threading.Lock()
+
+
+def _book_audit_worker(chat_id, uid, count=20, subject=""):
+    if not _BOOK_AUDIT_LOCK.acquire(blocking=False):
+        say(chat_id, "يوجد تدقيق كتب يعمل حالياً؛ ما راح أشغّل نسخة ثانية بالتوازي.")
+        return
+    try:
+        with db() as con:
+            sql = (
+                "SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+                "FROM qbank q JOIN sources s ON s.id=q.source_id "
+                "WHERE q.status='live' AND q.q!='—'"
+            )
+            params = []
+            if subject:
+                sql += " AND q.subject=?"; params.append(subject)
+            rows = [dict(r) for r in con.execute(sql, params).fetchall()]
+        rows = [
+            r for r in rows
+            if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
+            and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+        ]
+        random.shuffle(rows)
+        rows = rows[:max(1, min(40, int(count)))]
+        if not rows:
+            say(chat_id, "ماكو أسئلة كتاب جاهزة للتدقيق بعد. خلي استيراد الكتب وتوليد بنك الأسئلة يكتمل، وتابع التقدم بـ /qs.")
+            return
+        total = len(rows); correct = grounded = same_book = 0
+        failures = []
+        letters = "أبجد"
+        for index, row in enumerate(rows, 1):
+            try:
+                opts = json.loads(row["opts"])
+                if len(opts) != 4 or not 0 <= int(row["ans"]) < 4:
+                    failures.append(f"Q{row['id']}: خيارات غير سليمة")
+                    continue
+                options_text = "\n".join(f"{letters[i]}) {opts[i]}" for i in range(4))
+                prompt = (
+                    row["q"] + "\nالخيارات:\n" + options_text +
+                    "\nاختر إجابة واحدة صحيحة اعتماداً على كتاب الطالب فقط. اكتب: الاختيار الصحيح: (الحرف) نص الخيار. لا تخمّن."
+                )
+                answer, hits = _ask_one(
+                    uid, prompt, row["subject"], chat_id=chat_id, channel="telegram",
+                    save=False, max_tokens=260, nocache=True
+                )
+                chosen = _book_audit_choice(answer, opts)
+                is_correct = chosen == int(row["ans"])
+                correct += int(is_correct)
+                valid_hits = [
+                    h for h in (hits or [])
+                    if h.get("subject") == row["subject"] and is_student_textbook_source(h)
+                ]
+                grounded += int(bool(valid_hits))
+                same_book += int(any(int(h.get("sid") or 0) == int(row["source_id"] or 0) for h in valid_hits))
+                if not is_correct:
+                    failures.append(f"Q{row['id']}: لم يطابق الجواب")
+            except Exception as e:
+                failures.append(f"Q{row.get('id', '?')}: {str(e)[:90]}")
+            if index % 5 == 0:
+                say(chat_id, f"تدقيق كتب الطالب: {index}/{total} · أجوبة مطابقة {correct} · استرجاع من الكتب {grounded}.")
+        say(
+            chat_id,
+            "نتيجة تدقيق الأستاذ من الكتب\n━━━━━━━━━━━━━━━━\n"
+            f"الأسئلة المفحوصة: {total}\n"
+            f"الإجابة المطابقة لمفتاح السؤال: {correct}/{total}\n"
+            f"وصل إلى مقطع من كتاب الطالب للمادة نفسها: {grounded}/{total}\n"
+            f"وصل إلى نفس كتاب السؤال: {same_book}/{total}\n"
+            + ("\nملاحظات: " + esc("، ".join(failures[:12])) if failures else "\nلا توجد إجابات مخالفة ضمن العينة.")
+        )
+    finally:
+        _BOOK_AUDIT_LOCK.release()
+
+
+@bot.message_handler(commands=["bookaudit"])
+@owner_only
+@safe
+def cmd_bookaudit(m):
+    parts = (_arg(m) or "").split()
+    count, sub = 20, ""
+    if parts and parts[0].isdigit():
+        count = max(1, min(40, int(parts[0])))
+        sub = subject_key(" ".join(parts[1:])) if len(parts) > 1 else ""
+    elif parts:
+        sub = subject_key(" ".join(parts))
+    if sub and sub not in SIXTH_SCIENTIFIC_SUBJECTS:
+        return reply(m, "اكتب مادة من السادس العلمي أو العدد فقط. مثال: <code>/bookaudit 20</code>")
+    reply(m, f"بدأت أفحص {count} سؤال من كتب الطالب، وأقارن جواب الأستاذ بالمفتاح مع التحقق من مصدر الاسترجاع.")
+    threading.Thread(target=_book_audit_worker, args=(m.chat.id, m.from_user.id, count, sub), daemon=True).start()
+
 
 @bot.message_handler(commands=["qs"])
 @safe
@@ -8620,7 +8792,7 @@ def api_admin_qbank(uid, user, body):
         tot = con.execute(f"SELECT COUNT(*) n FROM qbank WHERE {where}", p).fetchone()["n"]
         rows = [dict(r) for r in con.execute(f"SELECT id,subject,q,opts,ans,explain,src,status,shown FROM qbank WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?", p + [per, page * per])]
     cnt = qb_counts()
-    return {"total": tot, "page": page, "per": per, "items": rows, "on": qcfg("on", "0") == "1", "chan": bool(qcfg("chan")), "target": int(qcfg("target", "300") or 300),
+    return {"total": tot, "page": page, "per": per, "items": rows, "on": qcfg("on", "0") == "1", "chan": bool(qcfg("chan")), "target": int(qcfg("target", "100") or 100),
             "counts": [{"s": s, "name": subj_name(s), "live": v.get("live", 0), "pend": v.get("pend", 0)} for s, v in cnt.items()]}
 
 def _primary_channel():
