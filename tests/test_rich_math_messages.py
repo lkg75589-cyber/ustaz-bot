@@ -12,9 +12,20 @@ SOURCE = ROOT / "bot.py"
 
 def load_function(name, namespace):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    node = next(item for item in tree.body
-                if isinstance(item, ast.FunctionDef) and item.name == name)
-    module = ast.Module(body=[node], type_ignores=[])
+    if name == "rich_math_html":
+        wanted = {"normalize_math", "repair_latex_formula", "rich_math_html"}
+        nodes = [
+            node for node in tree.body
+            if (isinstance(node, ast.FunctionDef) and node.name in wanted)
+            or (isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id in {"_LATEX_CMD", "_HAS_AR"}
+                for target in node.targets
+            ))
+        ]
+    else:
+        nodes = [next(item for item in tree.body
+                      if isinstance(item, ast.FunctionDef) and item.name == name)]
+    module = ast.Module(body=nodes, type_ignores=[])
     exec(compile(module, str(SOURCE), "exec"), namespace)
     return namespace[name]
 
@@ -26,8 +37,8 @@ class RichMathMessageTests(unittest.TestCase):
             "md_to_html": lambda value: value,
             "esc": lambda value: value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
         })
-        rendered = fn("الحل:\n$$\\frac{1+i}{\\sqrt{2}}^{-200}$$")
-        self.assertIn("<tg-math-block>\\frac{1+i}{\\sqrt{2}}^{-200}</tg-math-block>", rendered)
+        rendered = fn("الحل:\n$\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}$")
+        self.assertIn("<tg-math-block>\\left(\\frac{1+i}{\\sqrt{2}}\\right)^{-200}</tg-math-block>", rendered)
         self.assertNotIn("$$", rendered)
 
     def test_inline_math_becomes_inline_telegram_math(self):
@@ -91,3 +102,26 @@ class RichMathMessageTests(unittest.TestCase):
             "json": __import__("json"),
         })
         self.assertFalse(fn(5, "answer"))
+
+
+    def test_display_math_keeps_double_delimiters_and_formula_structure(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        formula = r"\left(\frac{1+i}{\sqrt{2}}\right)^{-200}"
+        rendered = fn("$$" + formula + "$$")
+        self.assertEqual(rendered, "<tg-math-block>" + formula + "</tg-math-block>")
+
+    def test_missing_backslashes_on_common_latex_commands_are_repaired(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        rendered = fn("$$frac{a}{b}+sqrt{x}$$")
+        self.assertEqual(rendered, r"<tg-math-block>\frac{a}{b}+\sqrt{x}</tg-math-block>")
+
+    def test_display_bracket_delimiters_remain_display_math(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        rendered = fn(r"\[\frac{a}{b}\]")
+        self.assertEqual(rendered, r"<tg-math-block>\frac{a}{b}</tg-math-block>")
