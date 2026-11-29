@@ -4392,7 +4392,7 @@ def official_student_book_spec(label, href):
     if "الادبي فقط" in combined or ("السادس الادبي" in combined and "العلمي" not in combined):
         return None
     # لا نرث سنة الصفحة العامة: قد تجمع الصفحة روابط طبعات قديمة وجديدة معاً.
-    if not re.search(r"(?<!\\d)2027(?!\\d)", combined):
+    if not re.search(r"(?<!\d)2027(?!\d)", combined):
         return None
 
     specs = (
@@ -4409,9 +4409,9 @@ def official_student_book_spec(label, href):
             if subject == "english" and ("نشاط" in combined or "activity" in combined):
                 title = "كتاب نشاط الانكليزي السادس الاعدادي 2027"
             elif subject == "arabic":
-                if re.search(r"(الجزء|جزء|part)[^\\d]{0,8}(الثاني|2)", combined):
+                if re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الثاني|2)", combined):
                     title = "كتاب العربي الجزء الثاني السادس الاعدادي 2027"
-                elif re.search(r"(الجزء|جزء|part)[^\\d]{0,8}(الاول|1)", combined):
+                elif re.search(r"(الجزء|جزء|part)[^\d]{0,8}(الاول|1)", combined):
                     title = "كتاب العربي الجزء الاول السادس الاعدادي 2027"
                 else:
                     return None
