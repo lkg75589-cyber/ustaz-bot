@@ -1948,6 +1948,11 @@ def mistral_ocr(image, mime="image/jpeg", deadline=None):
                 last = f"HTTP {r.status_code} {_err_msg(r)}"
                 if r.status_code == 429: _brk_trip(bk, _retry_after(r))
                 elif r.status_code in (401, 403): _brk_trip(bk, 90)
+                elif r.status_code == 402:
+                    # اشتراك OCR غير متاح للحساب؛ لا نكرر طلباً مدفوعاً على بقية مفاتيح الحساب.
+                    for account_key in range(len(MISTRAL_KEYS)):
+                        _brk_trip(f"mistralocr:{account_key}", 3600)
+                    break
                 elif r.status_code >= 500: _brk_trip(bk, 15)
         except Exception as e:
             last = str(e)[:100]
@@ -1955,16 +1960,27 @@ def mistral_ocr(image, mime="image/jpeg", deadline=None):
     raise RuntimeError(f"Mistral OCR: {last or 'انتهت مهلة OCR أو الخدمة مشغولة'}")
 
 
-VISION_LAST = {"at": 0.0, "state": "لم تُجرّب بعد", "provider": "", "detail": ""}
+VISION_LAST = {"at": 0.0, "state": "لم تُجرّب بعد", "provider": "", "detail": "", "attempts": []}
 _VISION_LOCK = threading.Lock()
 
-def _vision_record(state, provider, detail=""):
+def _vision_begin():
+    """يبدأ سجل تشخيص مستقل لآخر محاولة قراءة صورة."""
     with _VISION_LOCK:
-        VISION_LAST.update(at=time.time(), state=state, provider=provider, detail=str(detail)[:220])
+        VISION_LAST.update(at=time.time(), state="جاري القراءة", provider="", detail="", attempts=[])
+
+
+def _vision_record(state, provider, detail=""):
+    safe_detail = _safe_vision_error(detail)
+    with _VISION_LOCK:
+        VISION_LAST.update(at=time.time(), state=state, provider=provider, detail=safe_detail[:220])
+        attempts = VISION_LAST.setdefault("attempts", [])
+        attempts.append({"state": state, "provider": str(provider)[:90], "detail": safe_detail[:180]})
+        del attempts[:-4]
 
 
 def read_image(image, mime="image/jpeg"):
     """يقرأ الصورة ضمن مهلة واحدة: Gemini ثم Mistral Vision ثم Mistral OCR ثم OCR.space."""
+    _vision_begin()
     deadline = time.time() + IMAGE_READ_BUDGET
     errors = []
 
@@ -3599,7 +3615,9 @@ def cmd_update(m):
     if not is_owner(m.from_user.id): return
     if not GH_REPO: return say(m.chat.id, "ما مربوط GitHub. ضيف GITHUB_REPO=owner/repo بملف الإعدادات.")
     try: ch = selfupdate()
-    except Exception as e: return say(m.chat.id, "❌ فشل التحديث: " + esc(str(e)[:300]))
+    except Exception as e:
+        send_update_report([], error=e, trigger="manual")
+        return say(m.chat.id, "❌ فشل التحديث: " + esc(_safe_update_error(e)[:300]))
     st = []
     for n in ("world.js", "atlas.png", "atlas.json"):
         p = os.path.join(STATIC_DIR, n)
@@ -3609,7 +3627,8 @@ def cmd_update(m):
     st.append("الرسم الجديد: " + ("✅" if nw else "❌ ارفع atlas.json و atlas.png الجديدين"))
     stl = "\n" + "\n".join(st)
     if not ch: return say(m.chat.id, "✅ أنت على آخر نسخة." + stl)
-    say(m.chat.id, "✅ تحدّث: " + ", ".join(ch) + stl + "\nجاري إعادة التشغيل…"); threading.Thread(target=_restart, daemon=True).start()
+    send_update_report(ch, trigger="manual")
+    say(m.chat.id, "✅ تحدّث: " + ", ".join(ch) + stl + "\n📄 أرسلت تقرير HTML للمالك.\nجاري إعادة التشغيل…"); threading.Thread(target=_restart, daemon=True).start()
 
 @bot.message_handler(commands=["admin"])
 @admin_only
@@ -6095,6 +6114,13 @@ def ai_status():
         age = max(0, int(time.time() - vision_last["at"]))
         t.append("آخر قراءة صورة: <b>" + esc(vision_last["state"]) + "</b> · " + esc(vision_last["provider"]) +
                  " (قبل " + str(age) + "ث)\n<code>" + esc(vision_last["detail"][:220]) + "</code>")
+        attempts = vision_last.get("attempts") or []
+        if attempts:
+            summary = " · ".join(
+                esc(a.get("provider", "")) + ": " + esc(a.get("detail", "")[:150])
+                for a in attempts
+            )
+            t.append("تفاصيل محاولات القراءة:\n<code>" + summary[:900] + "</code>")
     if _LAST_ERR["t"]: t.append("آخر فشل كامل (قبل " + str(int((time.time() - _LAST_ERR["t"]) // 60)) + " د):\n<code>" + esc(_LAST_ERR["msg"][:700]) + "</code>")
     empty = [n for n, k in (("Groq", GROQ_KEYS), ("Gemini", GEMINI_KEYS), ("Mistral", MISTRAL_KEYS), ("OpenRouter", OPENROUTER_KEYS)) if not k]
     if empty: t.append("⚠️ ما اكو مفاتيح لـ: " + "، ".join(empty) + " (أضفها بـ env.txt على السيرفر)")
@@ -9337,8 +9363,12 @@ def _gh_get(name):
     if r.status_code != 200: raise RuntimeError(f"{name}: HTTP {r.status_code}")
     return r.content
 
+UPDATE_VALIDATION = []
+
 def selfupdate(force=False):
     """يرجع قائمة الملفات التي تغيّرت (وطبّقها) أو [] ."""
+    global UPDATE_VALIDATION
+    UPDATE_VALIDATION = []
     if not GH_REPO: return None
     new = {}
     for name, path in GH_FILES:
@@ -9353,15 +9383,22 @@ def selfupdate(force=False):
         if name.endswith(".py"):
             try: compile(data.decode("utf-8"), name, "exec")
             except Exception as e: raise RuntimeError(f"{name} فيه خطأ برمجي، ما انطبّق: {e}")
+            UPDATE_VALIDATION.append("نجح فحص صياغة Python: " + name)
         elif name.endswith(".html"):
             if b"</html>" not in data: raise RuntimeError(f"{name} غير مكتمل")
+            UPDATE_VALIDATION.append("نجح فحص اكتمال HTML: " + name)
         elif name.endswith(".png"):
             if not data.startswith(b"\x89PNG"): raise RuntimeError(f"{name} ليس صورة صالحة")
+            UPDATE_VALIDATION.append("نجح فحص ترويسة PNG: " + name)
         elif name.endswith(".json"):
             try: json.loads(data.decode("utf-8"))
             except Exception: raise RuntimeError(f"{name} JSON غير صالح")
+            UPDATE_VALIDATION.append("نجح تحليل JSON: " + name)
         elif name.endswith(".js"):
             if len(data) < 2000 or b"WorldGame" not in data: raise RuntimeError(f"{name} غير مكتمل")
+            UPDATE_VALIDATION.append("نجح فحص اكتمال JavaScript: " + name)
+        else:
+            UPDATE_VALIDATION.append("تم تنزيل الملف والتحقق من وجوده: " + name)
         new[name] = (path, data, cur)
     for name, (path, data, cur) in new.items():
         if cur:
@@ -9372,6 +9409,135 @@ def selfupdate(force=False):
         with open(tmp, "wb") as f: f.write(data)
         os.replace(tmp, path)
     return list(new)
+
+
+def _update_report_html(changed, error="", trigger="manual"):
+    """يبني تقرير HTML محلياً من نتيجة التحديث، من دون مفاتيح أو بيانات حساسة."""
+    stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    failed = bool(error)
+    status = "فشل التحديث" if failed else "تم التحديث بنجاح"
+    status_color = "#b42318" if failed else "#067647"
+    changed = [str(x) for x in (changed or [])]
+    validations = list(UPDATE_VALIDATION or [])
+    file_rows = "".join("<li><code>" + html.escape(x) + "</code></li>" for x in changed)
+    if not file_rows:
+        file_rows = "<li>لم يكتمل تنزيل أي ملف</li>" if failed else "<li>لا توجد ملفات جديدة</li>"
+    validation_rows = "".join("<li>" + html.escape(x) + "</li>" for x in validations)
+    if not validation_rows:
+        validation_rows = "<li>لا توجد نتائج تحقق مسجلة لهذه العملية</li>"
+    error_block = ""
+    if failed:
+        error_block = (
+            "<section><h2>سبب الفشل</h2><pre>" +
+            html.escape(_safe_update_error(error)) + "</pre></section>"
+        )
+    trigger_label = ("تحديث يدوي بأمر /update" if trigger == "manual" else
+                     "تحديث تلقائي من GitHub" if trigger == "automatic" else "تقرير استعادة بعد إعادة التشغيل")
+    actions_url = "https://github.com/" + str(GH_REPO).strip("/") + "/actions"
+    return (
+        "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>تقرير تحديث الأستاذ</title><style>"
+        "body{font-family:Tahoma,Arial,sans-serif;background:#f4f6fa;color:#172033;margin:0;padding:24px}"
+        "main{max-width:760px;margin:auto;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px}"
+        "h1{margin-top:0;font-size:24px}h2{font-size:17px;margin-bottom:10px}"
+        "section{border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}"
+        ".status{color:" + status_color + ";font-weight:bold;font-size:18px}"
+        ".meta{color:#5b6475;font-size:14px;line-height:1.9}"
+        "li{margin:7px 0;overflow-wrap:anywhere}code,pre{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}"
+        "a{color:#175cd3}footer{margin-top:24px;color:#667085;font-size:12px}"
+        "</style></head><body><main><h1>تقرير تحديث المدرّس الذكي</h1>"
+        "<p class='status'>" + status + "</p>"
+        "<div class='meta'>وقت التنفيذ: " + html.escape(stamp) + "<br>"
+        "نوع العملية: " + html.escape(trigger_label) + "<br>"
+        "المستودع: " + html.escape(str(GH_REPO)) + "<br>"
+        "الفرع: " + html.escape(str(GH_BRANCH)) + "<br>"
+        "عدد الملفات المتغيرة: " + str(len(changed)) + "</div>"
+        "<section><h2>الملفات التي تم تحديثها</h2><ul>" + file_rows + "</ul></section>"
+        "<section><h2>فحوصات التحديث على الخادم</h2><ul>" + validation_rows + "</ul>"
+        "<p class='meta'>هذه فحوصات سلامة الملفات التي ينفذها محدّث البوت. اختبارات المشروع الشاملة لا تُنفّذ على خادم الاستضافة؛ "
+        "يمكن مراجعة سجلاتها من <a href='" + html.escape(actions_url, quote=True) + "'>GitHub Actions</a>.</p></section>"
+        + error_block +
+        "<footer>هذا التقرير يُرسل إلى معرّفات المالك المضبوطة في OWNER_ID فقط. لا يحتوي مفاتيح API أو رموز التشغيل.</footer>"
+        "</main></body></html>"
+    )
+
+
+def _safe_update_error(error):
+    detail = str(error or "")
+    hidden = [BOT_TOKEN, GH_TOKEN, OCR_KEY, *GROQ_KEYS, *GEMINI_KEYS, *MISTRAL_KEYS,
+              *OPENROUTER_KEYS, *QWEN_KEYS, *CEREBRAS_KEYS]
+    for secret in hidden:
+        if secret:
+            detail = detail.replace(secret, "[مخفي]")
+    return detail[:1200] or "سبب غير محدد"
+
+
+def send_update_report(changed, error="", trigger="manual"):
+    """يرسل ملف HTML خاصاً إلى المالكين فقط، ولا يرسل التقارير للمشرفين."""
+    if not OWNER_IDS:
+        log.warning("update report skipped: OWNER_ID is not configured")
+        return 0
+    try:
+        document = _update_report_html(changed, error=error, trigger=trigger).encode("utf-8")
+        filename = "ustaz-update-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".html"
+        caption = "📋 تقرير تحديث الأستاذ · " + ("فشل" if error else "تم")
+        sent = 0
+        for owner_id in sorted(OWNER_IDS):
+            try:
+                attachment = io.BytesIO(document)
+                attachment.name = filename
+                bot.send_document(owner_id, attachment, caption=caption)
+                sent += 1
+            except Exception as exc:
+                log.warning("owner update report delivery failed (%s): %s", owner_id, _safe_update_error(exc)[:180])
+        if sent:
+            # بصمة النسخ الاحتياطية تمنع تكرار التقرير بعد إعادة التشغيل.
+            marker = os.path.join(APP_DIR, ".update-report-sent.json")
+            backups = {}
+            for name, path in GH_FILES:
+                if name not in changed: continue
+                backup = path + ".bak"
+                try:
+                    with open(backup, "rb") as stream:
+                        backups[name] = hashlib.sha256(stream.read()).hexdigest()
+                except OSError:
+                    backups[name] = ""
+            tmp = marker + ".new"
+            with open(tmp, "w", encoding="utf-8") as stream:
+                json.dump(backups, stream, ensure_ascii=False)
+            os.replace(tmp, marker)
+        return sent
+    except Exception as exc:
+        log.exception("could not build update report: %s", _safe_update_error(exc)[:180])
+        return 0
+
+
+def _send_boot_update_report():
+    """يلتقط تحديث أول تشغيل حتى لو النسخة القديمة لم تكن تعرف ميزة التقارير."""
+    marker = os.path.join(APP_DIR, ".update-report-sent.json")
+    try:
+        with open(marker, encoding="utf-8") as stream:
+            sent_before = json.load(stream)
+    except Exception:
+        sent_before = {}
+    changed = []
+    for name, path in GH_FILES:
+        backup = path + ".bak"
+        try:
+            with open(backup, "rb") as stream:
+                digest = hashlib.sha256(stream.read()).hexdigest()
+        except OSError:
+            continue
+        if sent_before.get(name) != digest:
+            changed.append(name)
+    if not changed:
+        return 0
+    UPDATE_VALIDATION[:] = [
+        "اكتُشفت نسخة احتياطية أحدث من آخر تقرير؛ التحديث السابق استبدل الملفات بعد فحوصات محدّث GitHub."
+    ]
+    return send_update_report(changed, trigger="after_restart")
+
 
 def _restart():
     log.warning("🔄 تحديث من GitHub: إعادة تشغيل البوت")
@@ -9384,7 +9550,10 @@ def update_loop():
     while True:
         try:
             ch = selfupdate()
-            if ch: log.info("GitHub: تحدّث %s", ", ".join(ch)); _wait_idle(); _restart()
+            if ch:
+                log.info("GitHub: تحدّث %s", ", ".join(ch))
+                send_update_report(ch, trigger="automatic")
+                _wait_idle(); _restart()
         except Exception as e: log.warning("GitHub update: %s", str(e)[:160])
         time.sleep(GH_EVERY * 60)
 
@@ -9445,6 +9614,8 @@ def main():
         bot.set_my_commands([types.BotCommand(c, d) for c, d in (("start", "البداية"), ("help", "المساعدة"), ("stats", "إحصائياتي"),
                                                                     ("webapp", "فتح التطبيق"), ("materials", "آخر الملازم"), ("clear", "مسح ذاكرتي"), ("exam", "مواعيد امتحاناتي"), ("plan", "خطة اليوم"), ("week", "إحصائيات الأسبوع"), ("cards", "بطاقات المراجعة"), ("remind", "تذكير الدراسة"), ("id", "معرّفي"))])
     except Exception as e: log.warning("set commands: %s", e)
+    try: _send_boot_update_report()
+    except Exception: log.exception("boot update report")
     log.info("المدرّس الذكي v3 يعمل — مفاتيح: Groq %d | Gemini %d | Mistral %d | OpenRouter %d | حدّ التزامن %d", len(GROQ_KEYS), len(GEMINI_KEYS), len(MISTRAL_KEYS), len(OPENROUTER_KEYS), LLM_CONCURRENCY)
     while True:
         try:
