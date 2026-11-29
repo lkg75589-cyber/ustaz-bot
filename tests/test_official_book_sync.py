@@ -163,7 +163,8 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
             item.id for item in ast.walk(node) if isinstance(item, ast.Name)
         })
         self.assertNotIn("ingest_bytes", called)
-        self.assertNotIn("qcfg_set", called)
+        self.assertIn("qcfg", called)
+        self.assertIn("qcfg_set", called)  # يوقف مولّد الأسئلة حتى لا ينافس فهرسة الكتب على الذاكرة
 
     def test_batch_reader_uses_one_ocr_worker_for_single_pages(self):
         node = function_node(module_tree(), "_read_official_book_batch")
@@ -198,6 +199,7 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("'book_sync'", source)
         self.assertIn("UPDATE sources SET kind='book',year=2027", source)
+        self.assertIn("CREATE TABLE IF NOT EXISTS book_sync_jobs", source)
         node = function_node(module_tree(), "_book_sync_index_one")
         names = {
             item.func.id for item in ast.walk(node)
@@ -260,6 +262,7 @@ def load_batch_reader(page_texts, vision_keys=None):
         "OCR_KEY": (vision_keys or {}).get("ocr", ""),
         "ocr_pdf_pages": fake_ocr,
         "_fix_reversed": lambda text: (text, False),
+        "_book_sync_checkpoint": lambda: None,
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["_read_official_book_batch"], calls
