@@ -355,7 +355,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 20, 5, 40)', source)
         self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 14, 5, 40)', source)
         self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 16, 5, 35)', source)
-        self.assertIn('timeout=min(6, left)', source)
+        self.assertIn('gemini_call(key, body, min(6, left)', source)
         self.assertIn('google/gemma-4-31b-it:free', source)
         self.assertIn('مخرجات reasoning بلا نص نهائي', source)
         self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
