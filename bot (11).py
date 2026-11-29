@@ -6173,7 +6173,7 @@ def on_photo(m):
             try: edit_msg(wait.chat.id, wait.message_id, "🔎 وصلت الصورة، أقرأ النص والرسم...")
             except Exception: pass
             text, _ = read_image(image)
-            if len(text.strip()) < 8: raise RuntimeError("ما قرأت نصاً واضحاً بالصورة، جرّب صورة أوضح وأقرب.")
+            if not text.strip(): raise RuntimeError("خدمة قراءة الصور لم تُرجع أي نص. أعد المحاولة أو أرسل قصاصة أقرب للسؤال.")
             STATS["photos"] += 1
             q = (caption + "\n" if caption else "") + text[:6000]
             stage = "solve"
