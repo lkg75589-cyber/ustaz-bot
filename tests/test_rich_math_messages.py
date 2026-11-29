@@ -41,7 +41,7 @@ class RichMathMessageTests(unittest.TestCase):
         fn = load_function("rich_math_html", {
             "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
         })
-        rendered = fn(r"\\[x^2+1\\]")
+        rendered = fn(r"\[x^2+1\]")
         self.assertEqual(rendered, "<tg-math-block>x^2+1</tg-math-block>")
 
     def test_formula_html_characters_are_escaped(self):
