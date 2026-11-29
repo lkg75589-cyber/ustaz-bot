@@ -1609,7 +1609,7 @@ def _clean_ans(s):
 
 def llm(system, history, user, max_tokens=2200, temperature=0.3, order=None, on_delta=None, think=None, budget=None):
     """Groq ثم Gemini ضمن ميزانية زمنية وحدّ تزامن، مع قواطع تتجاوز المزوّد المزدحم فوراً. order: ترتيب المزوّدين (اختياري)."""
-    with llm_slot():
+    with llm_slot(wait=8 if budget is not None else 25):
         return _llm(system, history, user, max_tokens, temperature, order, on_delta, think, budget)
 
 _RR = itertools.count()
@@ -6929,10 +6929,15 @@ def api_ocr(uid, user, body):
         if len(text.strip()) < 8: return err("ما قرأت نصاً واضحاً بالصورة، تم حفظ رسالتك. جرّب صورة أوضح وأقرب.", 422)
         STATS["photos"] += 1
         q = (question + "\n" if question else "") + text[:6000]
-        ans, hits = ask_teacher(
-            uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "",
-            shown=shown, from_image=True, max_tokens=1800, save=False, history_before_id=message_id,
-        )
+        try:
+            ans, hits = ask_teacher(
+                uid, q, _subj(body) or guess_subject(q) or "", chat_id, "app", user.get("first_name") or "",
+                shown=shown, from_image=True, max_tokens=1800, save=False, history_before_id=message_id,
+            )
+        except Busy:
+            return err("قريت الصورة، بس خدمات الحل مزدحمة حالياً. جرّب بعد لحظات.", 503)
+        except AllFailed:
+            return err("قريت الصورة، بس مزوّدي الذكاء ما قدروا يحلونها هسه. حاول بعد دقيقة.", 502)
         db_save_message(uid, "assistant", ans, "miniapp", chat_id)
         return {"answer": ans, "sources": fmt_sources(hits), "message_saved": True}       # النص المقروء لا يُرجَع أبداً
     return heavy_api(uid, run)
