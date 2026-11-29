@@ -334,5 +334,112 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn("if k and k not in os.environ:", source)
 
 
+    def test_mistral_ocr_402_disables_all_account_keys_for_one_hour(self):
+        response = Mock()
+        response.status_code = 402
+        requests = Mock()
+        requests.post.return_value = response
+        tripped = []
+        rr = type("RoundRobin", (), {"__next__": lambda self: 0})()
+        ocr = load_function("mistral_ocr", {
+            "MISTRAL_KEYS": ["key-1", "key-2"],
+            "MISTRAL_BASE": "https://api.mistral.ai/v1",
+            "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "IMAGE_READ_BUDGET": 40,
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "base64": __import__("base64"),
+            "_RR": rr,
+            "_brk_open": lambda _key: False,
+            "_brk_trip": lambda key, seconds: tripped.append((key, seconds)),
+            "_retry_after": lambda _response: 20,
+            "_err_msg": lambda _response: "subscription required",
+            "requests": requests,
+            "re": __import__("re"),
+        })
+
+        with self.assertRaisesRegex(RuntimeError, "HTTP 402"):
+            ocr(b"image", "image/jpeg", 140)
+
+        requests.post.assert_called_once()
+        self.assertEqual(set(tripped), {("mistralocr:0", 3600), ("mistralocr:1", 3600)})
+
+    def test_read_image_keeps_each_provider_failure_in_diagnostics(self):
+        import threading
+
+        ns = {
+            "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
+            "IMAGE_READ_BUDGET": 40,
+            "IMAGE_GEMINI_BUDGET": 14,
+            "IMAGE_MISTRAL_VISION_BUDGET": 10,
+            "GEMINI_KEYS": ["gemini-key"],
+            "MISTRAL_KEYS": ["mistral-key"],
+            "OCR_KEY": "",
+            "GEMINI_VISION_MODEL": "gemini-3.8-flash",
+            "MISTRAL_VISION_MODEL": "mistral-small-latest",
+            "MISTRAL_OCR_MODEL": "mistral-ocr-latest",
+            "VISION_PROMPT": "extract",
+            "_GEMINI_VISION_USED": type("UsedModel", (), {"model": ""})(),
+            "VISION_LAST": {"at": 0.0, "state": "", "provider": "", "detail": "", "attempts": []},
+            "_VISION_LOCK": threading.Lock(),
+            "_safe_vision_error": lambda error: str(error),
+            "gemini_vision": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Gemini HTTP 403")),
+            "mistral_vision": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Mistral vision HTTP 429")),
+            "mistral_ocr": lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("Mistral OCR HTTP 402")),
+            "ocr_space": lambda *_a, **_k: "unused",
+            "log": type("Logger", (), {"warning": staticmethod(lambda *_a: None)})(),
+        }
+        load_function("_vision_begin", ns)
+        load_function("_vision_record", ns)
+        read_image = load_function("read_image", ns)
+
+        with self.assertRaisesRegex(RuntimeError, "فشلت خدمات قراءة الصورة"):
+            read_image(b"image", "image/jpeg")
+
+        attempts = ns["VISION_LAST"]["attempts"]
+        self.assertEqual([item["provider"] for item in attempts], [
+            "Gemini", "Mistral Vision/mistral-small-latest", "Mistral OCR/mistral-ocr-latest"
+        ])
+        self.assertIn("Gemini HTTP 403", attempts[0]["detail"])
+        self.assertIn("Mistral vision HTTP 429", attempts[1]["detail"])
+        self.assertIn("Mistral OCR HTTP 402", attempts[2]["detail"])
+
+    def test_update_report_is_html_and_is_sent_only_to_owner_ids(self):
+        import html
+        import io
+        from datetime import datetime
+
+        bot = Mock()
+        ns = {
+            "datetime": datetime,
+            "html": html,
+            "io": io,
+            "UPDATE_VALIDATION": ["نجح فحص صياغة Python: bot.py"],
+            "GH_REPO": "owner/repo",
+            "GH_BRANCH": "main",
+            "OWNER_IDS": {12345},
+            "bot": bot,
+            "log": Mock(),
+            "_safe_update_error": lambda error: str(error),
+        }
+        report_html = load_function("_update_report_html", ns)
+        send_report = load_function("send_update_report", ns)
+
+        document = report_html(["bot.py", "<script>.js"], trigger="manual")
+        self.assertIn("<!doctype html>", document)
+        self.assertIn("&lt;script&gt;.js", document)
+        self.assertIn("نجح فحص صياغة Python", document)
+        self.assertIn("لا تُنفّذ على خادم الاستضافة", document)
+
+        self.assertEqual(send_report(["bot.py"], trigger="manual"), 1)
+        bot.send_document.assert_called_once()
+        args, kwargs = bot.send_document.call_args
+        self.assertEqual(args[0], 12345)
+        self.assertTrue(args[1].name.endswith(".html"))
+        self.assertIn("تقرير تحديث الأستاذ", args[1].getvalue().decode("utf-8"))
+        self.assertNotIn("caption", kwargs) or self.assertIn("تقرير تحديث الأستاذ", kwargs["caption"])
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
