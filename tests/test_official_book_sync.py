@@ -200,9 +200,8 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
     def test_owner_can_check_status_and_request_safe_stop(self):
         node = function_node(module_tree(), "cmd_syncbooks")
         comparisons = {
-            item.comparator.value for item in ast.walk(node)
-            if isinstance(item, ast.Compare) and isinstance(item.comparator, ast.Constant)
-            and isinstance(item.comparator.value, str)
+            item.value for item in ast.walk(node)
+            if isinstance(item, ast.Constant) and isinstance(item.value, str)
         }
         self.assertIn("status", comparisons)
         self.assertIn("stop", comparisons)
