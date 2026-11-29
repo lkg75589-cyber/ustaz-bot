@@ -2017,8 +2017,14 @@ def mistral_vision(image, prompt, mime="image/jpeg", deadline=None):
                 last = str(e)[:80]
     raise RuntimeError(f"Mistral vision: {last or 'انتهت مهلة القراءة أو الخدمة مشغولة'}")
 
+MISTRAL_OCR_DISABLED_UNTIL = 0.0
+
 def mistral_ocr(image, mime="image/jpeg", deadline=None):
-    """استخراج النص عبر Mistral Document AI OCR باستخدام مفتاح Mistral نفسه."""
+    """استخراج النص عبر Mistral OCR؛ يتوقف ساعة بعد رفض الاشتراك HTTP 402."""
+    global MISTRAL_OCR_DISABLED_UNTIL
+    if time.time() < MISTRAL_OCR_DISABLED_UNTIL:
+        remaining = max(1, int(MISTRAL_OCR_DISABLED_UNTIL - time.time()))
+        raise RuntimeError(f"Mistral OCR متوقف مؤقتاً بعد HTTP 402؛ المتبقي {remaining} ثانية")
     if not MISTRAL_KEYS: raise RuntimeError("لا مفاتيح Mistral OCR")
     deadline = deadline or (time.time() + IMAGE_READ_BUDGET)
     encoded = base64.b64encode(image).decode()
@@ -2048,9 +2054,10 @@ def mistral_ocr(image, mime="image/jpeg", deadline=None):
                 if r.status_code == 429: _brk_trip(bk, _retry_after(r))
                 elif r.status_code in (401, 403): _brk_trip(bk, 90)
                 elif r.status_code == 402:
-                    # اشتراك OCR غير متاح للحساب؛ لا نكرر طلباً مدفوعاً على بقية مفاتيح الحساب.
+                    # اشتراك OCR غير متاح للحساب؛ أوقف هذا المسار ساعة كاملة بلا طلبات متكررة.
+                    MISTRAL_OCR_DISABLED_UNTIL = time.time() + 3600
                     for account_key in range(len(MISTRAL_KEYS)):
-                        _brk_trip(f"mistralocr:{account_key}", 3600)
+                        _brk_trip(f"mistralocr:{account_key}", 90)
                     break
                 elif r.status_code >= 500: _brk_trip(bk, 15)
         except Exception as e:
@@ -6210,6 +6217,9 @@ def ai_status():
          "قواطع مفتوحة الآن: <b>" + str(brk) + "</b> · " + gov_line(),
          "المفاتيح: Groq <b>" + str(len(GROQ_KEYS)) + "</b> · Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> · Mistral <b>" + str(len(MISTRAL_KEYS)) + "</b> · OpenRouter <b>" + str(len(OPENROUTER_KEYS)) + "</b> · Qwen <b>" + str(len(QWEN_KEYS)) + "</b> · Cerebras <b>" + str(len(CEREBRAS_KEYS)) + "</b>",
          "قراءة الصور: Gemini <b>" + str(len(GEMINI_KEYS)) + "</b> (" + esc(GEMINI_VISION_MODEL) + " · " + str(IMAGE_GEMINI_BUDGET) + "ث حد أقصى) · Mistral Vision <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_VISION_MODEL) + " · " + str(IMAGE_MISTRAL_VISION_BUDGET) + "ث حد أقصى) · Mistral OCR <b>" + str(len(MISTRAL_KEYS)) + "</b> (" + esc(MISTRAL_OCR_MODEL) + ") · OCR.space <b>" + ("مفعّل" if OCR_KEY else "غير مضبوط") + "</b> · المهلة الكلية <b>" + str(IMAGE_READ_BUDGET) + "ث</b>"]
+    ocr_cooldown = max(0, int(MISTRAL_OCR_DISABLED_UNTIL - time.time()))
+    if ocr_cooldown:
+        t.append("Mistral OCR: <b>متوقف مؤقتاً بسبب HTTP 402</b> · المتبقي <b>" + str(ocr_cooldown) + "ث</b>")
     with _VISION_LOCK: vision_last = dict(VISION_LAST)
     if vision_last["at"]:
         age = max(0, int(time.time() - vision_last["at"]))
