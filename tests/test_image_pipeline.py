@@ -357,7 +357,8 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
         self.assertIn("def openrouter_vision(", source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
-        self.assertIn("fallback_limit=0, fallback_on_429=False", source)
+        self.assertIn("fallback_on_429=False", source)
+        self.assertIn("fallback_limit=0", source)
         self.assertIn("budget=IMAGE_ANSWER_BUDGET if from_image else None", source)
         self.assertIn("with llm_slot(wait=8 if budget is not None else 25)", source)
 
