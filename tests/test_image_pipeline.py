@@ -184,7 +184,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertEqual(calls, ["text-busy-key", "image-ok-key"])
         self.assertIn(("gemv:1", 90), tripped)
 
-    def test_openrouter_vision_falls_back_to_second_image_model(self):
+    def test_openrouter_vision_skips_empty_response_and_uses_later_model(self):
         import base64
         calls = []
         class Response:
@@ -223,7 +223,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         })
         self.assertEqual(vision(b"img", "read", deadline=140), "النص المستخرج عبر OpenRouter")
         self.assertEqual([call.kwargs["json"]["model"] for call in requests.post.call_args_list],
-                         ["bad/vision-model", "mistralai/ministral-14b-2512", "third/unused-model"])
+                         ["nvidia/nemotron-3.5-super-vl:free", "bad/vision-model", "mistralai/ministral-14b-2512"])
         self.assertEqual(vision.__globals__["_OPENROUTER_VISION_USED"].model, "mistralai/ministral-14b-2512")
 
     def test_mistral_ocr_uses_base64_image_and_parses_markdown(self):
