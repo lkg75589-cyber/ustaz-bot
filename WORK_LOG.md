@@ -341,3 +341,11 @@ This file records development work performed on the repository. Each entry disti
 - **Important verification limit:** The GitHub repository does not contain Wispbyte's live SQLite book library. This code change enforces `kind='book'`, but the actual titles, editions, completeness, and correctness of the 2026–2027 sixth-scientific textbook files still need a library audit. No claim is made yet that all seven subject books are present or verified.
 - **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
 - **Deployment:** Not merged or deployed. Awaiting CI and code review.
+
+
+## 2026-11-29 — Make the owner book inventory useful for curriculum verification
+
+- **Finding:** Public 2027 catalogues list standard sixth-scientific student books separately from English activity books, teacher guides, distinguished-student editions, and other supplementary files. A generic `kind='book'` tag alone cannot prove a file is the standard student textbook.
+- **Retrieval guard:** Added conservative title screening so obvious teacher guides, distinguished-student editions, annotated/indicator copies, and note titles are not used as ordinary student-answer sources. The standard English activity book remains eligible as a student curriculum companion.
+- **Owner diagnostics:** Changed `/books` to list only records tagged as books (not saved Q&A). It shows each title, subject, page/chunk counts, stored year when present, and whether the title is eligible or automatically excluded. The report explicitly says eligibility is not proof that the uploaded file's cover/edition has been verified.
+- **Verification requirement:** After deployment of this branch is eventually approved, inspect the actual `/books` output from Wispbyte and match each candidate against the correct 2026–2027 student-book cover and edition. Do not deploy the current PR before final CI and this inventory review.
