@@ -9523,56 +9523,156 @@ def selfupdate(force=False):
 
 
 def _update_report_html(changed, error="", trigger="manual"):
-    """يبني تقرير HTML محلياً من نتيجة التحديث، من دون مفاتيح أو بيانات حساسة."""
+    """يبني تقرير HTML تفصيلياً: الملفات، أحجامها، بصماتها، الفحوصات، وبيانات النسخة."""
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     failed = bool(error)
     status = "فشل التحديث" if failed else "تم التحديث بنجاح"
     status_color = "#b42318" if failed else "#067647"
     changed = [str(x) for x in (changed or [])]
     validations = list(UPDATE_VALIDATION or [])
-    file_rows = "".join("<li><code>" + html.escape(x) + "</code></li>" for x in changed)
-    if not file_rows:
-        file_rows = "<li>لم يكتمل تنزيل أي ملف</li>" if failed else "<li>لا توجد ملفات جديدة</li>"
-    validation_rows = "".join("<li>" + html.escape(x) + "</li>" for x in validations)
+    trigger_label = ("تحديث يدوي بأمر /update" if trigger == "manual" else
+                     "تحديث تلقائي من GitHub" if trigger == "automatic" else
+                     "تقرير استعادة بعد إعادة التشغيل")
+
+    def esc_html(value):
+        return html.escape(str(value if value is not None else ""), quote=True)
+
+    def file_audit(name):
+        entry = next(((n, p) for n, p in GH_FILES if n == name), None)
+        if not entry:
+            return (name, "غير معروف", "غير معروف", "غير متاح", "غير متاح")
+        _, path = entry
+        old_path = path + ".bak"
+        try:
+            with open(path, "rb") as stream:
+                current = stream.read()
+            new_size = len(current)
+            new_hash = hashlib.sha256(current).hexdigest()
+        except OSError:
+            new_size, new_hash = None, "الملف غير موجود"
+        try:
+            with open(old_path, "rb") as stream:
+                previous = stream.read()
+            old_size = len(previous)
+            old_hash = hashlib.sha256(previous).hexdigest()
+        except OSError:
+            old_size, old_hash = None, "لا توجد نسخة احتياطية"
+        size_text = (f"{old_size:,} بايت" if old_size is not None else "غير متاح")
+        new_size_text = (f"{new_size:,} بايت" if new_size is not None else "غير متاح")
+        return (name, size_text, new_size_text, old_hash, new_hash)
+
+    audit = [file_audit(name) for name in changed]
+    if audit:
+        file_rows = "".join(
+            "<tr><td><code>" + esc_html(row[0]) + "</code></td><td>" +
+            esc_html(row[1]) + "</td><td>" + esc_html(row[2]) +
+            "</td><td><code>" + esc_html(row[3]) + "</code></td><td><code>" +
+            esc_html(row[4]) + "</code></td></tr>" for row in audit
+        )
+    else:
+        file_rows = "<tr><td colspan='5'>لا توجد ملفات تغيّرت في هذه العملية.</td></tr>"
+
+    validation_rows = "".join("<li>" + esc_html(x) + "</li>" for x in validations)
     if not validation_rows:
-        validation_rows = "<li>لا توجد نتائج تحقق مسجلة لهذه العملية</li>"
+        validation_rows = "<li>لم تُسجل فحوصات لهذه العملية.</li>"
+
+    # بيانات آخر commit من GitHub اختيارية؛ فشل طلبها لا يعطّل إنشاء التقرير.
+    commit_sha = "غير متاح"
+    commit_message = "لم يتم جلب رسالة commit"
+    commit_url = "https://github.com/" + str(GH_REPO).strip("/") + "/commits/" + str(GH_BRANCH)
+    try:
+        api_url = "https://api.github.com/repos/" + str(GH_REPO).strip("/") + "/commits/" + str(GH_BRANCH)
+        response = requests.get(api_url, headers=_gh_hdr(), timeout=5)
+        if response.status_code == 200:
+            commit_data = response.json()
+            commit_sha = str(commit_data.get("sha", ""))[:40] or commit_sha
+            commit_message = (commit_data.get("commit", {}).get("message", "") or "").splitlines()[0][:240] or commit_message
+            commit_url = commit_data.get("html_url") or commit_url
+    except Exception as exc:
+        log.info("update report commit metadata unavailable: %s", str(exc)[:100])
+
+    summary_items = []
+    if changed:
+        summary_items.append(f"تم استبدال {len(changed)} ملف/ملفات بعد اجتياز فحوصات التحقق المسجلة.")
+    else:
+        summary_items.append("لم يتم استبدال أي ملف.")
+    if any(x.endswith(".py") for x in changed):
+        summary_items.append("تضمّنت العملية ملف Python رئيسياً؛ فحص المحدّث صياغته قبل تطبيقه.")
+    if any(x.endswith(".js") for x in changed):
+        summary_items.append("تضمّنت العملية ملفات JavaScript؛ فحص المحدّث اكتمال الملف ومحتواه المتوقع.")
+    if any(x.endswith((".json", ".html", ".png")) for x in changed):
+        summary_items.append("تضمّنت العملية أصول واجهة أو بيانات؛ طُبقت فحوصات النوع والاكتمال المناسبة.")
+    summary_rows = "".join("<li>" + esc_html(x) + "</li>" for x in summary_items)
+
     error_block = ""
     if failed:
         error_block = (
-            "<section><h2>سبب الفشل</h2><pre>" +
-            html.escape(_safe_update_error(error)) + "</pre></section>"
+            "<section class='danger'><h2>تفاصيل الخطأ</h2><pre>" +
+            esc_html(_safe_update_error(error)) + "</pre></section>"
         )
-    trigger_label = ("تحديث يدوي بأمر /update" if trigger == "manual" else
-                     "تحديث تلقائي من GitHub" if trigger == "automatic" else "تقرير استعادة بعد إعادة التشغيل")
+
     actions_url = "https://github.com/" + str(GH_REPO).strip("/") + "/actions"
+    workflow_url = actions_url + "?query=branch%3A" + requests.utils.quote(str(GH_BRANCH))
+    try:
+        memory_text = gov_line() if "GOV" in globals() else "غير متاح"
+    except Exception:
+        memory_text = "غير متاح"
+    python_text = platform.python_version()
+    runtime_file = os.path.basename(os.path.abspath(__file__))
+    validation_note = (
+        "هذه فحوصات محلية نفذها محدّث البوت قبل استبدال الملفات. "
+        "اختبارات CI الشاملة لا تُشغّل من داخل خادم الاستضافة؛ افتح سجل GitHub Actions للتحقق منها. "
+        "كما أن نجاح تنزيل الملف وفحصه لا يثبت وحده نجاح كل ميزة بعد إعادة التشغيل."
+    )
+
     return (
         "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>تقرير تحديث الأستاذ</title><style>"
-        "body{font-family:Tahoma,Arial,sans-serif;background:#f4f6fa;color:#172033;margin:0;padding:24px}"
-        "main{max-width:760px;margin:auto;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px}"
-        "h1{margin-top:0;font-size:24px}h2{font-size:17px;margin-bottom:10px}"
-        "section{border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}"
-        ".status{color:" + status_color + ";font-weight:bold;font-size:18px}"
-        ".meta{color:#5b6475;font-size:14px;line-height:1.9}"
+        "<title>التقرير التفصيلي - الأستاذ</title><style>"
+        "body{font-family:Tahoma,Arial,sans-serif;background:#f3f5f9;color:#182230;margin:0;padding:18px;line-height:1.8}"
+        "main{max-width:1050px;margin:auto;background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:24px}"
+        "h1{font-size:25px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}"
+        "section{border-top:1px solid #eaecf0;padding-top:17px;margin-top:22px}"
+        ".status{color:" + status_color + ";font-weight:bold;font-size:19px}"
+        ".meta{color:#667085;font-size:13px;line-height:2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}"
+        ".tile{background:#f8fafc;border:1px solid #eaecf0;border-radius:10px;padding:12px;overflow-wrap:anywhere}"
+        ".tile b{display:block;font-size:12px;color:#667085}.tile span{font-size:14px}"
         "li{margin:7px 0;overflow-wrap:anywhere}code,pre{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}"
-        "a{color:#175cd3}footer{margin-top:24px;color:#667085;font-size:12px}"
-        "</style></head><body><main><h1>تقرير تحديث المدرّس الذكي</h1>"
+        "table{width:100%;border-collapse:collapse;font-size:12px;display:block;overflow-x:auto;white-space:nowrap}"
+        "th,td{border:1px solid #eaecf0;padding:9px;text-align:right;vertical-align:top}th{background:#f8fafc}"
+        "a{color:#175cd3}.danger{border-top-color:#fda29b}.hint{background:#fffaeb;border:1px solid #fedf89;padding:12px;border-radius:10px}"
+        "footer{margin-top:26px;color:#667085;font-size:12px}"
+        "</style></head><body><main><h1>تقرير تطوير وتحديث الأستاذ</h1>"
         "<p class='status'>" + status + "</p>"
-        "<div class='meta'>وقت التنفيذ: " + html.escape(stamp) + "<br>"
-        "نوع العملية: " + html.escape(trigger_label) + "<br>"
-        "المستودع: " + html.escape(str(GH_REPO)) + "<br>"
-        "الفرع: " + html.escape(str(GH_BRANCH)) + "<br>"
-        "عدد الملفات المتغيرة: " + str(len(changed)) + "</div>"
-        "<section><h2>الملفات التي تم تحديثها</h2><ul>" + file_rows + "</ul></section>"
-        "<section><h2>فحوصات التحديث على الخادم</h2><ul>" + validation_rows + "</ul>"
-        "<p class='meta'>هذه فحوصات سلامة الملفات التي ينفذها محدّث البوت. اختبارات المشروع الشاملة لا تُنفّذ على خادم الاستضافة؛ "
-        "يمكن مراجعة سجلاتها من <a href='" + html.escape(actions_url, quote=True) + "'>GitHub Actions</a>.</p></section>"
+        "<div class='grid'>"
+        "<div class='tile'><b>وقت التنفيذ</b><span>" + esc_html(stamp) + "</span></div>"
+        "<div class='tile'><b>نوع العملية</b><span>" + esc_html(trigger_label) + "</span></div>"
+        "<div class='tile'><b>المستودع / الفرع</b><span>" + esc_html(GH_REPO) + " / " + esc_html(GH_BRANCH) + "</span></div>"
+        "<div class='tile'><b>الملفات المتغيرة</b><span>" + str(len(changed)) + "</span></div>"
+        "<div class='tile'><b>ملف التشغيل على الخادم</b><span>" + esc_html(runtime_file) + "</span></div>"
+        "<div class='tile'><b>إصدار Python</b><span>" + esc_html(python_text) + "</span></div>"
+        "<div class='tile'><b>حالة الذاكرة وقت التقرير</b><span>" + esc_html(memory_text) + "</span></div>"
+        "<div class='tile'><b>Commit الفرع</b><span><a href='" + esc_html(commit_url) + "'>" + esc_html(commit_sha[:12]) + "</a></span></div>"
+        "</div>"
+        "<section><h2>ملخص ما نفذه التحديث</h2><ul>" + summary_rows + "</ul>"
+        "<p class='meta'>رسالة آخر commit: " + esc_html(commit_message) + "</p></section>"
+        "<section><h2>تفاصيل الملفات قبل وبعد التحديث</h2>"
+        "<table><thead><tr><th>الملف</th><th>الحجم السابق</th><th>الحجم الجديد</th><th>SHA-256 السابق</th><th>SHA-256 الجديد</th></tr></thead>"
+        "<tbody>" + file_rows + "</tbody></table>"
+        "<p class='meta'>البصمات للتحقق من تطابق الملفات. إذا لم تتوفر نسخة احتياطية يظهر ذلك صراحةً.</p></section>"
+        "<section><h2>الفحوصات التي نفذها المحدّث</h2><ul>" + validation_rows + "</ul>"
+        "<div class='hint'>" + esc_html(validation_note) + "</div>"
+        "<p><a href='" + esc_html(actions_url) + "'>فتح GitHub Actions</a> · "
+        "<a href='" + esc_html(workflow_url) + "'>عرض تشغيلات الفرع</a></p></section>"
         + error_block +
-        "<footer>هذا التقرير يُرسل إلى معرّفات المالك المضبوطة في OWNER_ID فقط. لا يحتوي مفاتيح API أو رموز التشغيل.</footer>"
+        "<section><h2>ما لا يؤكده هذا التقرير</h2><ul>"
+        "<li>لا يؤكد نجاح كل وظيفة داخل تيليجرام بعد إعادة التشغيل.</li>"
+        "<li>لا يعتبر فحص صياغة Python بديلاً عن اختبارات الوحدة والتكامل.</li>"
+        "<li>لا يدرج أسرار ENV أو مفاتيح API أو توكنات أو بيانات الطلاب.</li>"
+        "</ul></section>"
+        "<footer>تقرير داخلي خاص يُرسل إلى OWNER_ID فقط. أُنشئ بواسطة نظام تحديث الأستاذ.</footer>"
         "</main></body></html>"
     )
-
 
 def _safe_update_error(error):
     detail = str(error or "")
