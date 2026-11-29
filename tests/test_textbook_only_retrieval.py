@@ -8,7 +8,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 def load_helpers():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    wanted = {"search_textbook_chunks", "textbook_miss_answer"}
+    wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer"}
     nodes = [
         node for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name in wanted
@@ -42,11 +42,18 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("ما راح أخمّن", message)
         self.assertIn("صورة صفحة السؤال", message)
 
+    def test_search_failure_is_not_reported_as_missing_textbook_content(self):
+        helpers = load_helpers()
+        message = helpers["textbook_search_error_answer"]()
+        self.assertIn("خلل مؤقت", message)
+        self.assertIn("ما راح أخمّن", message)
+
     def test_curriculum_profile_invalidates_legacy_answer_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-v1"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
         self.assertIn("textbook-miss", source)
+        self.assertIn("textbook-search-error", source)
 
 
 if __name__ == "__main__":
