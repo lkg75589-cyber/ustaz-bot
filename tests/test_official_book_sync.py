@@ -174,10 +174,19 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
             and item.func.id == "ocr_pdf_pages"
         ]
         self.assertEqual(len(calls), 1)
-        kwargs = {item.arg: ast.literal_eval(item.value) for item in calls[0].keywords}
+        kwargs = {
+            item.arg: ast.literal_eval(item.value)
+            for item in calls[0].keywords
+            if item.arg in {"batch_size", "max_workers", "dpi"}
+        }
         self.assertEqual(kwargs["batch_size"], 1)
         self.assertEqual(kwargs["max_workers"], 1)
         self.assertEqual(kwargs["dpi"], 100)
+        self.assertTrue(any(
+            item.arg == "checkpoint" and isinstance(item.value, ast.Name)
+            and item.value.id == "_book_sync_checkpoint"
+            for item in calls[0].keywords
+        ))
 
     def test_database_has_persistent_resume_checkpoint(self):
         source = SOURCE.read_text(encoding="utf-8")
