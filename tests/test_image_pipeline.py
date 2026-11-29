@@ -195,8 +195,9 @@ class ImageQuestionPipelineTests(unittest.TestCase):
                 return self._body
         requests = Mock()
         requests.post.side_effect = [
+            Response(200, {"model": "nvidia/nemotron-3.5-super-vl:free", "choices": [{"finish_reason": "stop", "message": {"content": ""}}]}),
             Response(404, {"error": {"message": "model unavailable"}}),
-            Response(200, {"choices": [{"message": {"content": "النص المستخرج عبر OpenRouter"}}]}),
+            Response(200, {"model": "mistralai/ministral-14b-2512", "choices": [{"message": {"content": "النص المستخرج عبر OpenRouter"}}]}),
         ]
         class Slot:
             def __enter__(self): return self
@@ -205,7 +206,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         vision = load_function("openrouter_vision", {
             "OPENROUTER_KEYS": ["or-key"],
             "OPENROUTER_BASE": "https://openrouter.ai/api/v1",
-            "OPENROUTER_VISION_MODELS": ["bad/vision-model", "mistralai/ministral-14b-2512"],
+            "OPENROUTER_VISION_MODELS": ["nvidia/nemotron-3.5-super-vl:free", "bad/vision-model", "mistralai/ministral-14b-2512"],
             "IMAGE_READ_BUDGET": 45,
             "WEB": {"url": ""},
             "time": type("Clock", (), {"time": staticmethod(lambda: 100.0)}),
@@ -222,7 +223,9 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         })
         self.assertEqual(vision(b"img", "read", deadline=140), "النص المستخرج عبر OpenRouter")
         self.assertEqual([call.kwargs["json"]["model"] for call in requests.post.call_args_list],
-                         ["bad/vision-model", "mistralai/ministral-14b-2512"])
+                         ["nvidia/nemotron-3.5-super-vl:free", "bad/vision-model", "mistralai/ministral-14b-2512"])
+        self.assertEqual(requests.post.call_args_list[0].kwargs["json"]["reasoning"], {"enabled": False})
+        self.assertEqual(requests.post.call_args_list[0].kwargs["timeout"], (5, 8))
         self.assertEqual(vision.__globals__["_OPENROUTER_VISION_USED"].model, "mistralai/ministral-14b-2512")
 
     def test_mistral_ocr_uses_base64_image_and_parses_markdown(self):
@@ -354,6 +357,9 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertIn('IMAGE_GEMINI_BUDGET = _int("IMAGE_GEMINI_BUDGET", 20, 5, 40)', source)
         self.assertIn('IMAGE_MISTRAL_VISION_BUDGET = _int("IMAGE_MISTRAL_VISION_BUDGET", 14, 5, 40)', source)
         self.assertIn('IMAGE_OPENROUTER_BUDGET = _int("IMAGE_OPENROUTER_BUDGET", 18, 5, 35)', source)
+        self.assertIn('gemini_call(key, body, min(6, left)', source)
+        self.assertIn('google/gemma-4-31b-it:free', source)
+        self.assertIn('مخرجات reasoning بلا نص نهائي', source)
         self.assertIn('MISTRAL_OCR_ENABLED = _env("MISTRAL_OCR_ENABLED", "0")', source)
         self.assertIn("def openrouter_vision(", source)
         self.assertIn('IMAGE_ANSWER_BUDGET = _int("IMAGE_ANSWER_BUDGET", 45, 15, 70)', source)
