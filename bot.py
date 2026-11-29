@@ -5177,6 +5177,120 @@ def cmd_qget(m):
     if not r: return reply(m, "ما لقيته.")
     reply(m, qb_row_text(dict(r)) + ("\n\n🚫 محذوف" if r["status"] == "off" else ""))
 
+def _book_audit_choice(answer_text, options):
+    """يرجع فهرس الخيار الذي ذكره الأستاذ بوضوح، أو None إذا كان الرد ملتبساً."""
+    answer = _qb_fix_ar(answer_text)
+    matches = []
+    for i, option in enumerate(options):
+        norm = _qb_fix_ar(option)
+        if len(norm) >= 4 and norm in answer:
+            matches.append((len(norm), i))
+    if matches:
+        longest = max(n for n, _ in matches)
+        winners = {i for n, i in matches if n == longest}
+        if len(winners) == 1:
+            return next(iter(winners))
+    match = re.search(
+        r"(?:الاختيار|الخيار|الاجابة|الجواب)\s*(?:الصحيح|الصحيحه)?\s*[:：-]?\s*([أبجدABCD])",
+        answer, re.I
+    )
+    if match:
+        letter = match.group(1).upper()
+        return {"أ": 0, "ب": 1, "ج": 2, "د": 3, "A": 0, "B": 1, "C": 2, "D": 3}.get(letter)
+    return None
+
+
+_BOOK_AUDIT_LOCK = threading.Lock()
+
+
+def _book_audit_worker(chat_id, uid, count=20, subject=""):
+    if not _BOOK_AUDIT_LOCK.acquire(blocking=False):
+        say(chat_id, "يوجد تدقيق كتب يعمل حالياً؛ ما راح أشغّل نسخة ثانية بالتوازي.")
+        return
+    try:
+        with db() as con:
+            sql = (
+                "SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+                "FROM qbank q JOIN sources s ON s.id=q.source_id "
+                "WHERE q.status='live' AND q.q!='—'"
+            )
+            params = []
+            if subject:
+                sql += " AND q.subject=?"; params.append(subject)
+            rows = [dict(r) for r in con.execute(sql, params).fetchall()]
+        rows = [
+            r for r in rows
+            if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
+            and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+        ]
+        random.shuffle(rows)
+        rows = rows[:max(1, min(40, int(count)))]
+        if not rows:
+            say(chat_id, "ماكو أسئلة كتاب جاهزة للتدقيق بعد. خلي استيراد الكتب وتوليد بنك الأسئلة يكتمل، وتابع التقدم بـ /qs.")
+            return
+        total = len(rows); correct = grounded = same_book = 0
+        failures = []
+        letters = "أبجد"
+        for index, row in enumerate(rows, 1):
+            try:
+                opts = json.loads(row["opts"])
+                if len(opts) != 4 or not 0 <= int(row["ans"]) < 4:
+                    failures.append(f"Q{row['id']}: خيارات غير سليمة")
+                    continue
+                options_text = "\n".join(f"{letters[i]}) {opts[i]}" for i in range(4))
+                prompt = (
+                    row["q"] + "\nالخيارات:\n" + options_text +
+                    "\nاختر إجابة واحدة صحيحة اعتماداً على كتاب الطالب فقط. اكتب: الاختيار الصحيح: (الحرف) نص الخيار. لا تخمّن."
+                )
+                answer, hits = _ask_one(
+                    uid, prompt, row["subject"], chat_id=chat_id, channel="telegram",
+                    save=False, max_tokens=260, nocache=True
+                )
+                chosen = _book_audit_choice(answer, opts)
+                is_correct = chosen == int(row["ans"])
+                correct += int(is_correct)
+                valid_hits = [
+                    h for h in (hits or [])
+                    if h.get("subject") == row["subject"] and is_student_textbook_source(h)
+                ]
+                grounded += int(bool(valid_hits))
+                same_book += int(any(int(h.get("sid") or 0) == int(row["source_id"] or 0) for h in valid_hits))
+                if not is_correct:
+                    failures.append(f"Q{row['id']}: لم يطابق الجواب")
+            except Exception as e:
+                failures.append(f"Q{row.get('id', '?')}: {str(e)[:90]}")
+            if index % 5 == 0:
+                say(chat_id, f"تدقيق كتب الطالب: {index}/{total} · أجوبة مطابقة {correct} · استرجاع من الكتب {grounded}.")
+        say(
+            chat_id,
+            "نتيجة تدقيق الأستاذ من الكتب\n━━━━━━━━━━━━━━━━\n"
+            f"الأسئلة المفحوصة: {total}\n"
+            f"الإجابة المطابقة لمفتاح السؤال: {correct}/{total}\n"
+            f"وصل إلى مقطع من كتاب الطالب للمادة نفسها: {grounded}/{total}\n"
+            f"وصل إلى نفس كتاب السؤال: {same_book}/{total}\n"
+            + ("\nملاحظات: " + esc("، ".join(failures[:12])) if failures else "\nلا توجد إجابات مخالفة ضمن العينة.")
+        )
+    finally:
+        _BOOK_AUDIT_LOCK.release()
+
+
+@bot.message_handler(commands=["bookaudit"])
+@owner_only
+@safe
+def cmd_bookaudit(m):
+    parts = (_arg(m) or "").split()
+    count, sub = 20, ""
+    if parts and parts[0].isdigit():
+        count = max(1, min(40, int(parts[0])))
+        sub = subject_key(" ".join(parts[1:])) if len(parts) > 1 else ""
+    elif parts:
+        sub = subject_key(" ".join(parts))
+    if sub and sub not in SIXTH_SCIENTIFIC_SUBJECTS:
+        return reply(m, "اكتب مادة من السادس العلمي أو العدد فقط. مثال: <code>/bookaudit 20</code>")
+    reply(m, f"بدأت أفحص {count} سؤال من كتب الطالب، وأقارن جواب الأستاذ بالمفتاح مع التحقق من مصدر الاسترجاع.")
+    threading.Thread(target=_book_audit_worker, args=(m.chat.id, m.from_user.id, count, sub), daemon=True).start()
+
+
 @bot.message_handler(commands=["qs"])
 @safe
 def cmd_qs(m):
