@@ -61,6 +61,7 @@ class RichMathMessageTests(unittest.TestCase):
         fn = load_function("send_rich_message", {
             "BOT_TOKEN": "test-token",
             "fmt_sources": lambda _hits: [],
+            "_rich_keyboard": lambda _kb: None,
             "rich_math_html": lambda value: "<p>" + value + "</p>",
             "esc": lambda value: value,
             "requests": requests,
@@ -82,6 +83,7 @@ class RichMathMessageTests(unittest.TestCase):
         fn = load_function("send_rich_message", {
             "BOT_TOKEN": "test-token",
             "fmt_sources": lambda _hits: [],
+            "_rich_keyboard": lambda _kb: None,
             "rich_math_html": lambda value: value,
             "esc": lambda value: value,
             "requests": requests,
