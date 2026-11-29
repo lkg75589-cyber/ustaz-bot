@@ -28,6 +28,11 @@ def load_sync_helpers():
         "urljoin": urljoin,
         "urlparse": urlparse,
         "RuntimeError": RuntimeError,
+        "_OFFICIAL_BOOK_HOSTS": {
+            "manahj.edu.iq", "www.manahj.edu.iq", "epedu.gov.iq",
+            "www.epedu.gov.iq", "drive.google.com",
+            "drive.usercontent.google.com", "docs.google.com",
+        },
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
