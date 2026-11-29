@@ -2853,13 +2853,18 @@ def qb_dup(subject, q):
         if o and len(toks & o) / max(1, len(toks | o)) > 0.66: return True
     return False
 
-def qb_gen_prompt(chunk, n):
-    return ("اكتب " + str(n) + " أسئلة اختيار من متعدد بالعربية من المقطع التالي فقط (لا تستخدم أي معلومة من خارجه).\n\n[المقطع]\n" + chunk["raw"][:1800] + "\n[نهاية المقطع]\n\n"
-            "القواعد:\n- كل سؤال يختبر فهماً أو معلومة علمية مهمة (تعريف، قانون، سبب، تعليل، حساب، مقارنة، خاصية) وليس تفصيلاً شكلياً.\n"
-            "- ممنوع الأسئلة عن المؤلف أو الناشر أو الطبعة أو رقم الصفحة أو الغلاف أو الفهرس أو المقدمة أو أسماء لجان.\n"
-            "- السؤال واضح ومستقل (يُفهم بدون المقطع)، جملة أو جملتان.\n- أربعة خيارات قصيرة متقاربة الطول والنوع، جواب واحد صحيح قطعي، وممنوع (كل ما سبق) و(لا شيء مما سبق).\n"
-            "- explain: جملة قصيرة تشرح لماذا الجواب صحيح.\n- quote: اقتباس حرفي قصير (من 5 إلى 25 كلمة) منسوخ كما هو من المقطع ويثبت الجواب.\n"
-            "- sure: رقم من 1 إلى 5 لمدى تأكدك من صحة الجواب.\n- اكتب المعادلات بصيغة LaTeX داخل $...$.\n"
+def qb_gen_prompt(chunk, n, subject=""):
+    language_note = ""
+    if subject == "english":
+        language_note = "المصدر من كتاب الإنكليزي. اكتب السؤال والشرح بالعربية، واختبر القواعد أو المفردات أو الفهم الوارد بالنص، واترك الخيارات بالإنكليزية عندما يكون ذلك أدق. "
+    elif subject == "french":
+        language_note = "المصدر من كتاب الفرنسي. اكتب السؤال والشرح بالعربية، واختبر القواعد أو المفردات أو الفهم الوارد بالنص، واترك الخيارات بالفرنسية عندما يكون ذلك أدق. "
+    return ("اكتب " + str(n) + " أسئلة اختيار من متعدد بالعربية حصراً من المقطع التالي فقط. " + language_note + "ممنوع استخدام أي معلومة من خارج المقطع.\\n\\n[المقطع]\\n" + chunk["raw"][:1800] + "\\n[نهاية المقطع]\\n\\n"
+            "القواعد:\\n- كل سؤال يختبر فهماً أو معلومة مهمة (تعريف، قانون، سبب، تعليل، حساب، مقارنة، خاصية، قاعدة أو مفردة) وليس تفصيلاً شكلياً.\\n"
+            "- ممنوع الأسئلة عن المؤلف أو الناشر أو الطبعة أو رقم الصفحة أو الغلاف أو الفهرس أو المقدمة أو أسماء لجان.\\n"
+            "- السؤال واضح ومستقل (يُفهم بدون المقطع)، جملة أو جملتان.\\n- أربعة خيارات قصيرة متقاربة الطول والنوع، جواب واحد صحيح قطعي، وممنوع (كل ما سبق) و(لا شيء مما سبق).\\n"
+            "- explain: جملة عربية قصيرة تشرح لماذا الجواب صحيح.\\n- quote: اقتباس حرفي قصير (من 5 إلى 25 كلمة) منسوخ كما هو من المقطع، ولا تترجمه.\\n"
+            "- sure: رقم من 1 إلى 5 لمدى تأكدك من صحة الجواب.\\n- اكتب المعادلات بصيغة LaTeX داخل $...$.\\n"
             'أعد JSON فقط: {"questions":[{"q":"...","options":["...","...","...","..."],"answer":0,"explain":"...","quote":"...","sure":5}]}')
 
 def qb_filter(it, chunk, subject):
@@ -2941,12 +2946,16 @@ def qb_cycle():
     if not sub: QB["cur"] = "اكتمل الهدف لكل المواد ✅"; return -1
     QB["cur"] = "أولّد: " + subj_name(sub)
     chunk = None
-    for h in random_chunks(sub, None, 40):
+    eligible_chunks = [
+        h for h in random_chunks(sub, kinds=("book",), n=100)
+        if h.get("subject") == sub and is_student_textbook_source(h)
+    ]
+    for h in eligible_chunks:
         with db() as con: used = con.execute("SELECT 1 FROM qbank WHERE ck=? LIMIT 1", (hashlib.md5((h["raw"][:200]).encode()).hexdigest()[:12],)).fetchone()
-        if not used and qb_good_chunk(h): chunk = h; break
+        if not used and qb_good_chunk(h, sub): chunk = h; break
     if not chunk: QB["cur"] = "ما لقيت مقاطع صالحة لـ " + subj_name(sub); QB["why"]["مقاطع"] = QB["why"].get("مقاطع", 0) + 1; return 0
     ck = hashlib.md5((chunk["raw"][:200]).encode()).hexdigest()[:12]
-    data = _qb_json(llm("أنت مدرّس عراقي خبير تكتب أسئلة امتحانية دقيقة. أعد JSON صالحاً فقط.", [], qb_gen_prompt(chunk, 3), max_tokens=2200, temperature=0.35))
+    data = _qb_json(llm("أنت مدرّس عراقي خبير تكتب أسئلة امتحانية دقيقة. أعد JSON صالحاً فقط.", [], qb_gen_prompt(chunk, 3, sub), max_tokens=2200, temperature=0.35))
     items = (data.get("questions") if isinstance(data, dict) else data) or []
     good = []
     for it in items:
@@ -3039,7 +3048,7 @@ def qb_delete(codes):
     return n
 
 def qb_panel_text():
-    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "300") or 300); chan = qcfg("chan")
+    c = qb_counts(); on = qcfg("on", "0") == "1"; tgt = int(qcfg("target", "100") or 300); chan = qcfg("chan")
     chname = "غير مربوطة"
     if chan:
         try: chname = esc(bot.get_chat(int(chan)).title or chan)
