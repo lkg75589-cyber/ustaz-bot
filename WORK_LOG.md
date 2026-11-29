@@ -284,3 +284,14 @@ This file records development work performed on the repository. Each entry disti
 - **Important runtime boundary:** GitHub CI does not have access to Wispbyte's private API environment. The code is merged but the running bot is not verified until the owner triggers `/update`, submits a real image, and checks `/ai status`.
 - **Next verification:** After deployment, one real photo should be sent. A successful read confirms the live provider path; if it fails, `/ai status` will expose the exact Gemini Vision, Mistral Vision, and OpenRouter Vision provider errors for the next targeted correction.
 
+## 2026-11-29 — Fix empty OpenRouter Vision replies and increase image fallback resilience
+
+- **Owner-reported production failure:** Gemini Vision timed out after 12 seconds; Mistral Vision reported all keys temporarily circuit-open or timed out; OpenRouter's `nvidia/nemotron-3.5-super-vl:free` returned an empty message.
+- **Root cause addressed:** Nemotron 3.5 Super VL has reasoning enabled by default. For OCR-style extraction, reasoning could consume the output budget without returning the requested text. The vision request now explicitly disables reasoning for Nemotron.
+- **Fallback coverage:** Replaced the generic `openrouter/free` auto-router fallback with explicit free vision models: Google Gemma 4 26B A4B and InclusionAI Ling 3.2 Flash, after Nemotron. Increased OpenRouter output tokens and request timeout.
+- **Timeout resilience:** Increased default shared image-read budget to 55 seconds and provider windows to Gemini 20s, Mistral Vision 14s, and OpenRouter 18s. Gemini Vision now continues to alternate models on the same key after a timeout rather than abandoning that key's model fallbacks.
+- **Regression tests:** Updated the budget expectations and provider-window deadline assertions.
+- **Pull request:** PR #45 was squash-merged into `main` as `89f427bf5b5430f766a6b0d3dc55282a8908856d`.
+- **CI:** Run #192 (`46238091773`) passed Python compilation, all 116 discovered unit tests, JavaScript syntax validation, extracted PWA JavaScript validation, and JSON asset validation.
+- **Deployment boundary:** The code is merged to GitHub `main`, but no live Wispbyte API credentials or production image were available to verify the providers. The owner must send `/update`, then test an image and inspect `/ai status`. Do not describe image reading as fixed until a real production image succeeds.
+
