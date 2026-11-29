@@ -4928,6 +4928,7 @@ def _read_official_book_batch(path, start_page, end_page):
     elif weak:
         # No vision key: keep the extractable text and report missing OCR coverage;
         # do not fail the whole textbook because a page is an image-only diagram.
+        pass
     cleaned = []
     for page, txt in pages:
         txt, _flipped = _fix_reversed(txt)
