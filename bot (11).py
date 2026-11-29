@@ -1588,7 +1588,7 @@ def gemini_call(key, payload, timeout, on_delta=None, deadline=None, fallback_li
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=payload, timeout=timeout)
     first = _GM.get(key, GEMINI_MODEL) if model_override is None else model_override
     r = post(first)
-    if r.status_code == 404 or (fallback_on_429 and r.status_code == 429):
+    if fallback_limit > 0 and (r.status_code == 404 or (fallback_on_429 and r.status_code == 429)):
         tried = {first}
         for m in _gemini_candidates(key)[:max(0, int(fallback_limit))]:
             if m in tried: continue
@@ -1820,7 +1820,7 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                 body = {"contents": [{"role": "user", "parts": [{"text": prompt}, {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}],
                         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2200}}
                 # لا نرسل thinkingConfig هنا: استخراج نص الصورة لا يحتاج ميزانية تفكير منفصلة.
-                r = gemini_call(key, body, min(22, left), fallback_limit=1, fallback_on_429=False, model_override=GEMINI_VISION_MODEL)
+                r = gemini_call(key, body, min(22, left), fallback_limit=0, fallback_on_429=False, model_override=GEMINI_VISION_MODEL)
                 if r.status_code == 200:
                     t = _gem_text(r)
                     if t: return t
@@ -6158,6 +6158,8 @@ def on_photo(m):
             STATS["errors"] += 1; refund_daily(uid); log.warning("photo %s failed: %s", stage, e)
             if stage == "download":
                 msg = "❌ تعذّر تنزيل الصورة من تيليجرام. جرّب إرسالها مرة ثانية."
+            elif stage == "read" and isinstance(e, Busy):
+                msg = "⏳ خدمة قراءة الصور مزدحمة حالياً. أعد إرسال الصورة بعد لحظات."
             elif stage == "read":
                 msg = "❌ ما كدرت أقرأ نص الصورة. جرّب صورة أوضح، أو قصّ السؤال وخلي الكتابة أقرب."
             elif isinstance(e, Busy):
