@@ -4837,9 +4837,11 @@ def _book_sync_prepare(item):
             (title, item["subject"])
         ).fetchone()
         if ready:
-            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and abs(int(ready["pages"] or 0) - int(item["pages"])) <= 2:
-                return {"done": True, "source_id": int(ready["id"]), "next_page": int(item["pages"]) + 1}
-            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن بيانات فهرسته لا تطابق الطبعة المتوقعة؛ لم أستبدله.")
+            expected_pages = int(item["pages"])
+            indexed_pages = int(ready["pages"] or 0)
+            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
+                return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
+            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن تغطيته/بيانات فهرسته لا تطابق شروط طبعة 2027؛ لم أستبدله تلقائياً.")
 
         job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
@@ -4912,7 +4914,8 @@ def _read_official_book_batch(path, start_page, end_page):
             pages.append((zero_index + 1, txt))
             if len(txt.strip()) < 120 or page_corrupt(txt):
                 weak.append(zero_index)
-    if weak:
+    ocr_available = bool(GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY)
+    if weak and ocr_available:
         got, _total = ocr_pdf_pages(
             str(path), only=weak, batch_size=1, max_workers=1, dpi=100
         )
@@ -4921,6 +4924,9 @@ def _read_official_book_batch(path, start_page, end_page):
             (page, fixed.get(page, txt) if len(fixed.get(page, "")) > len(txt) else txt)
             for page, txt in pages
         ]
+    elif weak:
+        # No vision key: keep the extractable text and report missing OCR coverage;
+        # do not fail the whole textbook because a page is an image-only diagram.
     cleaned = []
     for page, txt in pages:
         txt, _flipped = _fix_reversed(txt)
@@ -4998,7 +5004,9 @@ def _book_sync_index_one(item, path, chat_id):
             "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
             (source_id, actual + 1, now_iso(), str(item["drive_id"]))
         )
-    return {"done": False, "pages": indexed_pages, "chunks": chunk_count, "source_id": source_id}
+    ocr_missing = bool(total_weak and not (GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY))
+    return {"done": False, "pages": indexed_pages, "chunks": chunk_count, "source_id": source_id,
+            "weak_pages": total_weak, "ocr_missing": ocr_missing}
 
 
 def official_book_sync_status():
@@ -5046,7 +5054,12 @@ def sync_official_sixth_books(chat_id, import_books=False):
     _BOOK_SYNC_STOP.clear()
     results = []
     stopped = False
+    qb_was_on = qcfg("on", "0") == "1"
+    if qb_was_on:
+        qcfg_set("on", "0")
     try:
+        if qb_was_on:
+            say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
         say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
         for index, item in enumerate(SIXTH_2027_BOOKS, 1):
             if _BOOK_SYNC_STOP.is_set():
@@ -5062,9 +5075,13 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
-                    results.append("↩️ موجود ومفهرس: " + item["title"])
+                    pages_done = int(result.get("indexed_pages") or result.get("pages") or 0)
+                    results.append(f"↩️ موجود ومفهرس: {item['title']} · {pages_done}/{item['pages']} صفحة")
                 else:
-                    results.append(f"✅ {item['title']} · {result['pages']} صفحة مفهرسة · {result['chunks']} مقطع")
+                    status = f"✅ {item['title']} · {result['pages']}/{item['pages']} صفحة مفهرسة · {result['chunks']} مقطع"
+                    if result.get("ocr_missing"):
+                        status += f" · تنبيه: {result['weak_pages']} صفحة ضعيفة النص لم تتوفر لها خدمة OCR"
+                    results.append(status)
                 gc.collect()
                 time.sleep(2)
             except InterruptedError as e:
@@ -5097,7 +5114,9 @@ def sync_official_sixth_books(chat_id, import_books=False):
             ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND year=2027 AND chunks>0").fetchone()["n"])
         out = ["📚 <b>تقرير مزامنة كتب السادس العلمي</b>"] + results
         out.append(f"\nالكتب المفهرسة والمعتمدة حالياً: {ready}")
-        out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حسب قرارك.")
+        out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حتى تستقر فهرسة الكتب.")
+        if qb_was_on:
+            out.append("⏸️ كان بنك الأسئلة يعمل قبل المزامنة؛ بقي متوقفاً لحماية موارد الاستضافة. يمكن إعادته يدوياً بعد انتهاء الفهرسة.")
         out.append("حالة الصفحات ونقاط الاستكمال: <code>/syncbooks status</code>")
         if stopped: out.append("يمكن متابعة الدفعات لاحقاً بالأمر <code>/syncbooks import</code> دون إعادة الصفحات المحفوظة.")
         out.append("راجع الكتب المكتملة فقط بالأمر <code>/books</code>.")
