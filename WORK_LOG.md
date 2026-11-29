@@ -314,3 +314,16 @@ This file records development work performed on the repository. Each entry disti
 - **Final CI result:** PR #49 (commit `7aec1fa4ec10910caa2f104ac7d7fe0bf7f40af5`) passed GitHub Actions run #195 (`46238483218`): Python compilation, all 116 discovered tests, JavaScript syntax, extracted PWA JavaScript, and JSON validation.
 - **Merge:** Squash-merged to `main` as `fec965d20e7ca927df4fd44c46f216afdf3165e3`.
 - **Production status:** GitHub main is updated; Wispbyte has not yet been verified. Owner must run `/update`, then test a new image in the Mini App. Do not claim live image reading is fixed until that test succeeds.
+
+
+## 2026-11-29 — Curriculum alignment scope: Iraqi sixth scientific, 2026–2027
+
+- **Owner decision:** The first curriculum-alignment release targets sixth scientific only, using the Iraqi curriculum for academic year 2026–2027. Sixth literary is explicitly deferred until the scientific track passes its acceptance tests.
+- **Problem to solve:** Current answer generation can produce generally correct explanations that diverge from the textbook's terminology, sequence, laws, or worked-solution method. The current default answer mode is flexible, and retrieved book passages are described to the model as optional supporting material; this is not sufficient for a curriculum-faithful tutor.
+- **Initial code audit:** `_ask_one()` retrieves from mixed `book`, `qa`, and `mulzama` sources; `_relevant_hits()` applies a token-coverage threshold; and the flexible answer mode explicitly permits answering from model knowledge when no passage is found. The system prompt asks for an easy Iraqi sixth-preparatory method but does not enforce a verified 2026–2027 official-book source.
+- **Important data dependency:** Code changes alone cannot establish curriculum fidelity. The live SQLite source library must contain the correct 2026–2027 official sixth-scientific textbooks, with reliable subject, edition/year, chapter, and page metadata. The deployment database and its uploaded books are not accessible through the GitHub repository, so their coverage must be audited separately without exposing student data.
+- **Implementation direction:** Build a curriculum-aware retrieval/answer path that prioritizes official ministry textbooks over notes and generic Q&A; identify source edition and subject; require relevant textbook evidence before claiming a solution is textbook-based; preserve a clear fallback when the exact method is not found; and add subject-by-subject regression fixtures based on verified textbook examples and ministerial model answers.
+- **Acceptance gate:** Do not enable sixth literary or call the scientific track complete until representative questions from every sixth-scientific subject are checked against the 2026–2027 source books, including photographed questions, calculations, definitions, explanations, and ministerial-style answers.
+- **Branch:** `feat/iraqi-sixth-scientific-2027-curriculum`.
+- **Code status:** This commit records the agreed scope and audit findings only. No production answer behavior has been changed yet; implementation and tests are the next work item.
+- **Deployment status:** Not merged or deployed.
