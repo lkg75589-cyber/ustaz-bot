@@ -2428,6 +2428,13 @@ def textbook_miss_answer(subject=""):
         "دز اسم الفصل أو صورة صفحة السؤال من الكتاب حتى أجاوبك على أساسها."
     )
 
+
+def textbook_search_error_answer():
+    return (
+        "صار خلل مؤقت بالبحث داخل فهرس الكتاب المدرسي، لذلك ما راح أخمّن الجواب. "
+        "جرّب تعيد إرسال السؤال بعد قليل أو أرسل صورة صفحة الكتاب."
+    )
+
 def ai_rules_text():
     parts = [MODE_TEXT[ans_mode()]] + ([LEN_MODES[_len_mode()]] if LEN_MODES.get(_len_mode()) else []) + ai_rules()
     return ("\n\n[تعليمات إضافية من صاحب البوت — التزم بها]\n" + "\n".join("- " + r for r in parts)) if parts else ""
@@ -2595,15 +2602,18 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     qtype = question_type(question)
+    search_failed = False
     try:
         hits = _relevant_hits(search_textbook_chunks(squery[:400], subject, 5, qtype))
     except Exception as e:
         log.warning("textbook search failed: %s", e)
         hits = []
-    if not hits:
-        ans = textbook_miss_answer(subject)
-        _META.v = {"kind": kind, "q": question, "prov": "textbook-miss", "ck": ck, "fk": fk,
-                   "subject": subject, "hits": []}
+        search_failed = True
+    if search_failed or not hits:
+        ans = textbook_search_error_answer() if search_failed else textbook_miss_answer(subject)
+        _META.v = {"kind": kind, "q": question,
+                   "prov": "textbook-search-error" if search_failed else "textbook-miss",
+                   "ck": ck, "fk": fk, "subject": subject, "hits": []}
         if save:
             db_save_message(uid, "user", shown or question, src, chat_id)
             db_save_message(uid, "assistant", ans, src, chat_id)
