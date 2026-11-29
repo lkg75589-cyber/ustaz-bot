@@ -97,6 +97,40 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "لا توجد خدمة لقراءة الصور"):
             read_image(b"image")
 
+    def test_photo_download_uses_explicit_network_timeouts_and_size_limit(self):
+        response = Mock()
+        response.iter_content.return_value = [b"image", b"-bytes"]
+        response.raise_for_status.return_value = None
+        response.close.return_value = None
+        requests = Mock()
+        requests.get.return_value = response
+        bot = Mock()
+        bot.get_file.return_value = type("FileInfo", (), {"file_size": 10, "file_path": "photos/a.jpg"})()
+        download_photo = load_function("download_photo", {
+            "bot": bot,
+            "requests": requests,
+            "BOT_TOKEN": "test-token",
+            "MAX_FILE": 100,
+        })
+
+        self.assertEqual(download_photo("file-id"), b"image-bytes")
+        requests.get.assert_called_once_with(
+            "https://api.telegram.org/file/bottest-token/photos/a.jpg",
+            stream=True,
+            timeout=(10, 20),
+        )
+        response.close.assert_called_once()
+
+    def test_photo_handler_uses_bounded_download_and_reports_each_stage(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        start = source.index("def on_photo(m):")
+        end = source.index("\n\n# ═══", start)
+        handler = source[start:end]
+        self.assertIn("download_photo(m.photo[-1].file_id)", handler)
+        self.assertIn("أنزّل الصورة من تيليجرام", handler)
+        self.assertIn("أقرأ النص والرسم", handler)
+        self.assertIn("قريت الصورة، هسه أحل السؤال", handler)
+
     def test_photo_handler_distinguishes_download_read_and_solve_failures(self):
         source = SOURCE.read_text(encoding="utf-8")
         start = source.index("def on_photo(m):")
