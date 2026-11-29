@@ -1233,12 +1233,23 @@ _NON_STUDENT_BOOK_TITLE_MARKERS = (
 )
 
 
-def is_student_textbook_source(hit):
-    """يرفض الكتب ذات العناوين المعروفة بأنها دليل مدرس/مسار متميزين/ملزمة."""
+def is_student_book_title(hit):
+    """يرفض العناوين الواضحة لدليل المدرس/المتميزين/الملازم والمصادر غير الطلابية."""
     if not isinstance(hit, dict) or hit.get("kind") != "book":
         return False
     title = ar_norm(hit.get("title") or "")
     return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
+
+
+def is_student_textbook_source(hit):
+    """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
+    if not is_student_book_title(hit):
+        return False
+    year = hit.get("year")
+    if year not in (None, ""):
+        return str(year).strip() == "2027"
+    title = ar_norm(hit.get("title") or "")
+    return bool(re.search(r"(?<!\\d)2027(?!\\d)", title))
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
@@ -4084,7 +4095,12 @@ def books_text():
             cur = r["subject"]
             lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
         eligible = is_student_textbook_source(r)
-        status = "✅ مرشح لإجابات الكتاب" if eligible else "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        if eligible:
+            status = "✅ مرشح لإجابات كتاب 2027"
+        elif not is_student_book_title(r):
+            status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        else:
+            status = "⚠️ غير مفعّل: طبعة 2027 غير مثبتة"
         year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
         lines.append(
             f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
