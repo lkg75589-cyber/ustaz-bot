@@ -1626,17 +1626,109 @@ _LAST_ERR = {"t": 0, "msg": ""}   # آخر فشل كامل (يظهر للمال�
 LLM_ORDER_DEF = "groq,gemini,mistral,openrouter"
 ANS_ORDER_DEF = "gemini,groq,mistral,openrouter"
 _PROV_NAMES = ("gemini", "groq", "mistral", "openrouter", "qwen", "cerebras")
+AUTO_PROVIDER_ORDER = (_env("AUTO_PROVIDER_ORDER", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+_PROVIDER_HEALTH_LOCK = threading.Lock()
+_PROVIDER_HEALTH = {name: {"ok": 0, "fail": 0, "avg_latency": 0.0} for name in _PROV_NAMES}
+_AUTO_ORDER_CACHE = {"at": 0.0, "base": (), "order": []}
+
 
 def _note_prov(label):
     _PROV[label] += 1; _LAST.v = label
+
 
 def _order_list(raw, default):
     o = [x.strip().lower() for x in (raw or default).split(",") if x.strip().lower() in _PROV_NAMES]
     o = list(dict.fromkeys(o))
     return o + [x for x in _PROV_NAMES if x not in o]
 
+
+def _rank_answer_order(base_order, health, key_counts, enabled=True):
+    """يرتّب المزوّدين من نتائج الاستخدام الفعلية، مع إبقاء الترتيب الأساسي عند قلّة العيّنات."""
+    base = list(dict.fromkeys(base_order))
+    if not enabled:
+        return base
+    active = [name for name in base if key_counts.get(name, 0) > 0]
+    disabled = [name for name in base if key_counts.get(name, 0) <= 0]
+
+    def score(name):
+        stat = health.get(name) or {}
+        ok = max(0, int(stat.get("ok", 0)))
+        fail = max(0, int(stat.get("fail", 0)))
+        samples = ok + fail
+        if samples < 3:
+            return 0.58
+        reliability = (ok + 2.0) / (samples + 4.0)
+        latency = max(0.0, float(stat.get("avg_latency", 0.0) or 0.0))
+        speed = 1.0 / (1.0 + latency / 15.0)
+        return 0.8 * reliability + 0.2 * speed
+
+    position = {name: index for index, name in enumerate(base)}
+    active.sort(key=lambda name: (-score(name), position[name]))
+    return active + disabled
+
+
+def _provider_keys_present():
+    return {
+        "groq": len(GROQ_KEYS), "gemini": len(GEMINI_KEYS),
+        "mistral": len(MISTRAL_KEYS), "openrouter": len(OPENROUTER_KEYS),
+        "qwen": len(QWEN_KEYS), "cerebras": len(CEREBRAS_KEYS),
+    }
+
+
+def _provider_health_record(name, success, elapsed):
+    if name not in _PROVIDER_HEALTH:
+        return
+    elapsed = max(0.0, float(elapsed or 0.0))
+    with _PROVIDER_HEALTH_LOCK:
+        stat = _PROVIDER_HEALTH[name]
+        stat["ok" if success else "fail"] += 1
+        samples = stat["ok"] + stat["fail"]
+        stat["avg_latency"] = elapsed if samples == 1 else (
+            stat["avg_latency"] * 0.8 + elapsed * 0.2
+        )
+
+
 def answer_order():
-    return _order_list(_xcache("llm_order", lambda: qcfg("llm_order", ""), 15), ANS_ORDER_DEF)
+    base = _order_list(_xcache("llm_order", lambda: qcfg("llm_order", ""), 15), ANS_ORDER_DEF)
+    if not AUTO_PROVIDER_ORDER:
+        return base
+    now = time.time()
+    with _PROVIDER_HEALTH_LOCK:
+        if (now - _AUTO_ORDER_CACHE["at"] < 120
+                and _AUTO_ORDER_CACHE["base"] == tuple(base)
+                and _AUTO_ORDER_CACHE["order"]):
+            return list(_AUTO_ORDER_CACHE["order"])
+        health = {name: dict(stat) for name, stat in _PROVIDER_HEALTH.items()}
+        ranked = _rank_answer_order(base, health, _provider_keys_present(), enabled=True)
+        _AUTO_ORDER_CACHE.update(at=now, base=tuple(base), order=list(ranked))
+        return ranked
+
+
+def _provider_health_text():
+    with _PROVIDER_HEALTH_LOCK:
+        snapshot = {name: dict(stat) for name, stat in _PROVIDER_HEALTH.items()}
+    parts = []
+    for name in _PROV_NAMES:
+        stat = snapshot[name]
+        samples = stat["ok"] + stat["fail"]
+        if not samples:
+            continue
+        parts.append(
+            f"{name}: {stat['ok']}✓/{stat['fail']}✕ · "
+            f"{stat['avg_latency']:.1f}ث · {samples} محاولة"
+        )
+    return " · ".join(parts) if parts else "بانتظار استخدام المزوّدين"
+
+
+def provider_health_loop():
+    """يعيد تقييم ترتيب الإجابة كل 120 ثانية من نتائج الطلبات الفعلية، بلا فحوص API مدفوعة."""
+    while True:
+        try:
+            ranked = answer_order()
+            log.debug("provider ranking refreshed: %s", " -> ".join(ranked))
+        except Exception:
+            log.exception("provider health ranking")
+        time.sleep(120)
 
 def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline, errors, state, headers=None, on_delta=None):
     """مزوّد متوافق مع OpenAI: يجرّب (موديل × مفتاح) بالتناوب مع قاطع لكل زوج. يرجع نصاً أو None."""
@@ -1782,9 +1874,16 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         return _oai_chain("cerebras", CEREBRAS_BASE, CEREBRAS_KEYS, CEREBRAS_MODELS, msgs, max_tokens, temperature, deadline, errors, state, on_delta=on_delta)
 
     prov = {"groq": p_groq, "gemini": p_gemini, "mistral": p_mistral, "openrouter": p_openrouter, "qwen": p_qwen, "cerebras": p_cerebras}
-    for nm in (order or _order_list("", LLM_ORDER_DEF)):
+    for nm in (order or answer_order()):
+        errors_before = len(errors)
+        started = time.time()
         ans = prov[nm]()
-        if ans: return ans
+        elapsed = time.time() - started
+        if ans:
+            _provider_health_record(nm, True, elapsed)
+            return ans
+        if len(errors) > errors_before:
+            _provider_health_record(nm, False, elapsed)
     if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
     msg = "فشلت خدمات الذكاء الاصطناعي: " + " | ".join(errors[:8])
     _LAST_ERR["t"] = time.time(); _LAST_ERR["msg"] = msg
@@ -6103,6 +6202,8 @@ def ai_status():
         lat_s = ("زمن الجواب (آخر " + str(len(lat)) + "): وسيط <b>" + format(ds[len(ds) // 2], ".1f") + "ث</b> · الأبطأ " + format(ds[-1], ".1f") + "ث\n"
                  + " · ".join(esc(k) + " " + format(sum(v) / len(v), ".1f") + "ث (" + str(len(v)) + ")" for k, v in per.items()))
     t = ["🧠 <b>حالة الأستاذ</b>\n━━━━━━━━━━━━━━━━", "ترتيب مزوّدي الإجابات: <b>" + order + "</b>",
+         "المراقبة التلقائية: <b>" + ("شغّالة" if AUTO_PROVIDER_ORDER else "متوقفة") + "</b> · إعادة التقييم كل <b>120 ثانية</b> من نتائج الاستخدام الفعلية، بلا طلبات فحص مدفوعة",
+         "أداء المزوّدين: <code>" + esc(_provider_health_text()) + "</code>",
          "وضع الإجابة: <b>" + ("مرن" if ans_mode() == "flex" else "صارم") + "</b> · المصادر: <b>" + ("ظاهرة" if src_visible() else "مخفية") + "</b> · البثّ: <b>" + ("شغّال" if stream_on() else "مطفي") + "</b>",
          "كاش الأسئلة: <b>" + cache_s + "</b> (" + str(cnt) + " جواب، استُخدم " + str(hit) + " مرة)",
          "قواعد إضافية: <b>" + str(len(ai_rules())) + "</b> · البرومبت: <b>" + custom + "</b>",
@@ -9605,6 +9706,7 @@ def main():
     threading.Thread(target=qb_worker, daemon=True, name="qbank").start()
     threading.Thread(target=web_supervisor, daemon=True, name="web").start()
     threading.Thread(target=maintenance_loop, daemon=True, name="maint").start()
+    threading.Thread(target=provider_health_loop, daemon=True, name="provider-health").start()
     threading.Thread(target=remind_loop, daemon=True, name="remind").start()
     if GH_REPO: threading.Thread(target=update_loop, daemon=True, name="ghupdate").start(); log.info("🔁 تحديث تلقائي من GitHub: %s@%s كل %d د", GH_REPO, GH_BRANCH, GH_EVERY)
     if NGROK_TOKEN: threading.Thread(target=ngrok_loop, daemon=True, name="ngrok").start()
