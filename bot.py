@@ -4204,7 +4204,7 @@ def cmd_mathtest(m):
     )
     if send_rich_message(m.chat.id, sample, m=m):
         return say(m.chat.id, "✅ تيليغرام قبل رسالة المعادلات الغنية. افحص الرسالة السابقة وتأكد من وضوح الكسور والأسس.")
-    return say(m.chat.id, "❌ إرسال المعادلات الغنية لم ينجح.\\nالسبب: " + esc(RICH_LAST_ERROR or "غير معروف") + "\\nتم الإبقاء على مسار التنسيق الاحتياطي.")
+    return say(m.chat.id, "❌ إرسال المعادلات الغنية لم ينجح.\nالسبب: " + esc(RICH_LAST_ERROR or "غير معروف") + "\nتم الإبقاء على مسار التنسيق الاحتياطي.")
 
 
 @bot.message_handler(commands=["update"])
