@@ -143,3 +143,11 @@ class RichMathMessageTests(unittest.TestCase):
         })
         rendered = fn("القانون هو $F=ma$ ثم نعوض بالقيم.")
         self.assertEqual(rendered, "القانون هو <tg-math>F=ma</tg-math> ثم نعوض بالقيم.")
+
+    def test_aligned_multiline_derivation_is_preserved_for_mobile(self):
+        fn = load_function("rich_math_html", {
+            "re": re, "md_to_html": lambda value: value, "esc": lambda value: value,
+        })
+        formula = r"\begin{aligned} x &= \frac{-b}{2a} \\ &= \frac{-b\pm\sqrt{b^2-4ac}}{2a} \end{aligned}"
+        rendered = fn("$" + formula + "$")
+        self.assertEqual(rendered.strip(), "<tg-math-block>" + formula + "</tg-math-block>")
