@@ -309,12 +309,12 @@ _HAS_AR = re.compile("[\u0600-\u06FF]")
 
 def normalize_math(t):
     """يوحّد حدود المعادلات إلى $...$ و $$...$$ ويجمع الأسطر الرياضية العارية المتتالية في معادلة واحدة."""
-    t = re.sub(r"\\\[(.+?)\\\]", lambda m: "\n$" + repair_latex_formula(" ".join(m.group(1).split())) + "$\n", t, flags=re.S)
+    t = re.sub(r"\\\[(.+?)\\\]", lambda m: "\n$$" + repair_latex_formula(" ".join(m.group(1).split())) + "$$\n", t, flags=re.S)
     t = re.sub(r"\\\((.+?)\\\)", lambda m: "$" + repair_latex_formula(" ".join(m.group(1).split())) + "$", t, flags=re.S)
-    t = re.sub(r"\$\$(.+?)\$\$", lambda m: "\n$" + repair_latex_formula(" ".join(m.group(1).split())) + "$\n", t, flags=re.S)   # معادلة $$ مكسورة على أسطر → سطر واحد
+    t = re.sub(r"\$\$(.+?)\$\$", lambda m: "\n$$" + repair_latex_formula(" ".join(m.group(1).split())) + "$$\n", t, flags=re.S)
     out, buf = [], []
     def flush():
-        if buf: out.append("$" + repair_latex_formula(" ".join(buf)) + "$"); buf.clear()
+        if buf: out.append("$$" + repair_latex_formula(" ".join(buf)) + "$$"); buf.clear()
     for ln in t.split("\n"):
         st = ln.strip().strip("`")
         bare = bool(st) and "$" not in ln and not _HAS_AR.search(ln) and (_LATEX_CMD.search(ln) or (buf and re.fullmatch(r"[\w\\{}()^_=+\-*/.,;:|\[\]<>!' ]+", st)))
@@ -356,7 +356,7 @@ def _script(m, table, mark):
 def latex_to_unicode(s):
     """تحويل LaTeX إلى نص مقروء في تيليجرام القديم مع تطبيع أوامر الرياضيات."""
     s = normalize_math(s)
-    s = s.replace("$", "\n").replace("$", "")
+    s = s.replace("$$", "\n").replace("$", "")
     for _ in range(3):
         s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}",
                    lambda m: (f"{m.group(1)}/{m.group(2)}" if re.fullmatch(r"\w+", m.group(1)) and re.fullmatch(r"\w+", m.group(2))
