@@ -37,7 +37,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
         self.assertEqual(result, ("solved", []))
         ask_multi.assert_not_called()
         ask_one.assert_called_once()
-        self.assertTrue(ask_one.call_args.kwargs["from_image"])
+        self.assertTrue(ask_one.call_args.args[10])
 
     def test_normal_multi_question_text_keeps_existing_split_behavior(self):
         ask_multi = Mock(return_value=("multi answer", []))
