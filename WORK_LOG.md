@@ -295,3 +295,15 @@ This file records development work performed on the repository. Each entry disti
 - **CI:** Run #192 (`46238091773`) passed Python compilation, all 116 discovered unit tests, JavaScript syntax validation, extracted PWA JavaScript validation, and JSON asset validation.
 - **Deployment boundary:** The code is merged to GitHub `main`, but no live Wispbyte API credentials or production image were available to verify the providers. The owner must send `/update`, then test an image and inspect `/ai status`. Do not describe image reading as fixed until a real production image succeeds.
 
+
+
+## 2026-11-29 — Integrate Mini App image failure diagnostics with the latest vision fix
+
+- **App path confirmed:** The Mini App `/api/ocr` handler calls the same `read_image()` pipeline as Telegram. The reported timeout/empty reply therefore affects the app's image question flow as well.
+- **Integrated latest main changes:** Preserved the already-merged Nemotron reasoning-disable setting and the 55-second shared image deadline. Rebased the targeted work on top of the latest main rather than overwriting the concurrent vision fix.
+- **Gemini timeout/key rotation:** Limit each individual Vision request to 6 seconds so a stalled key does not consume the whole 20-second Gemini window; move to the next configured key on timeout. HTTP model errors still permit model fallback.
+- **OpenRouter vision fallback:** Add free image-capable Gemma 4 31B, Gemma 4 26B A4B, and Nemotron 3 Nano Omni fallbacks, followed by the feature-aware `openrouter/free` router. Keep reasoning disabled for Nemotron and retain its larger output allowance.
+- **Empty-response diagnostics:** Record the actual served model, finish reason, refusal/reasoning-only/empty-choice hints when OpenRouter returns HTTP 200 without text, then continue to the next model.
+- **Bounded requests and breakers:** Use separate connect/read timeouts for Mistral Vision and OpenRouter. When all model/key combinations are temporarily blocked, report the nearest breaker cooldown rather than a generic timeout.
+- **Configuration and regression tests:** Align `.env.example` with the code defaults; add a regression scenario for Nemotron returning empty content, a missing model, and a later successful model. Assert that Nemotron reasoning is disabled and provider requests have bounded timeouts.
+- **Validation status:** Pending CI on this rebased branch. No Wispbyte secrets or settings were changed. Production behavior remains unverified until the owner updates the host and tests a new Mini App image.
