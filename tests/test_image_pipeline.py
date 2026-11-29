@@ -134,7 +134,7 @@ class ImageQuestionPipelineTests(unittest.TestCase):
     def test_photo_handler_accepts_short_valid_image_text(self):
         source = SOURCE.read_text(encoding="utf-8")
         start = source.index("def on_photo(m):")
-        end = source.index("\\n\\n# ═══", start)
+        end = source.index("def on_voice(m):", start)
         handler = source[start:end]
         self.assertIn("if not text.strip():", handler)
         self.assertNotIn("len(text.strip()) < 8", handler)
