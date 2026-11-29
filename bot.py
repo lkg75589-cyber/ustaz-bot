@@ -335,7 +335,7 @@ def repair_latex_formula(formula):
         "right", "sum", "int", "partial", "rightarrow", "to", "vec", "bar", "overline",
     )
     names = "|".join(sorted(commands, key=len, reverse=True))
-    return re.sub(r"(?<!\\)\\b(" + names + r")\\b", lambda m: "\\" + m.group(1), str(formula or ""))
+    return re.sub(r"(?<!\\)\b(" + names + r")\b", lambda m: "\\" + m.group(1), str(formula or ""))
 
 _SUP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
 _SUB = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
