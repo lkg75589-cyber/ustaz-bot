@@ -114,7 +114,7 @@ class ChatPersistenceTests(unittest.TestCase):
         start = source.index("def api_ocr(")
         end = source.index("\ndef api_opinion(", start)
         body = source[start:end]
-        self.assertLess(body.index('db_save_message(uid, "user"'), body.index("read_image(img, mime)"))
+        self.assertLess(body.index('db_save_message(uid, "user"'), body.index("read_image_for_question(img, mime)"))
         self.assertIn("save=False", body)
         self.assertIn('db_save_message(uid, "assistant"', body)
 
