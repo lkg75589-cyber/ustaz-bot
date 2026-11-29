@@ -351,3 +351,4 @@ This file records development work performed on the repository. Each entry disti
 - **Verification requirement:** After deployment of this branch is eventually approved, inspect the actual `/books` output from Wispbyte and match each candidate against the correct 2026–2027 student-book cover and edition. Do not deploy the current PR before final CI and this inventory review.
 
 - **Strict-edition rule:** Since the release target is the 2026–2027 school year, unlabelled books are not silently treated as current. The 2027 edition marker must be present in the metadata or title before retrieval accepts that source.
+- **Subject certainty:** Study retrieval now requires a known sixth-scientific subject, either from the current chat routing or confidently inferred from the question. It no longer searches across all science subjects when the subject is ambiguous.
