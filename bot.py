@@ -2694,6 +2694,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
         _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
         return ans, hits
+    if not hits and subject in SIXTH_SCIENTIFIC_SUBJECTS:
+        ans = ("ملاحظة مصدر: لم أعثر على مقطع مطابق في كتب المادة المفهرسة؛ "
+               "لذلك الحل التالي اعتماداً على المعرفة العلمية، وليس نقلاً موثقاً من الكتاب.\n\n" + ans)
     prov = getattr(_LAST, "v", ""); dt = time.time() - t0
     _LAT.append((prov.split("/")[0], dt, kind or "-")); log.info("answer %.1fs via %s (%s)", dt, prov, kind or "-")
     if hits:      # أبقِ فقط المصادر التي استشهد بها الجواب [n]، وأخفِ علامات الأرقام عن الطالب
@@ -6779,7 +6782,7 @@ AI_HELP = ("🧠 <b>التحكم بالأستاذ</b>\n━━━━━━━━�
            "<b>أوامر مباشرة (تنطبق فوراً):</b>\n"
            "/ai status — الحالة ومنو أجاب\n/ai rules — القواعد الحالية\n/ai rule نص — أضف قاعدة\n/ai unrule رقم — احذف قاعدة\n"
            "/ai len short|normal|detailed — طول الجواب\n/ai order gemini,groq,mistral,openrouter — ترتيب المزوّدين\n/ai cache on|off — كاش الأسئلة\n"
-           "/ai mode flex|strict — مرن (الكتب مرجع مساند) أو صارم (يلتزم بالكتب)\n/ai sources on|off — إظهار سطر المصادر\n/ai stream on|off — البثّ التدريجي للجواب\n"
+           "/ai mode flex|strict — الكتب أولوية، وعند عدم وجود مقطع يجيب الأستاذ من المعرفة الموثوقة مع توضيح ذلك\n/ai sources on|off — إظهار سطر المصادر\n/ai stream on|off — البثّ التدريجي للجواب\n"
            "/ai test سؤال — جرّب جواباً بدون ما يتسجل\n/ai getprompt — اعرض البرومبت الأساسي\n/ai setprompt نص — بدّل البرومبت كله\n/ai resetprompt — رجّع الأصلي\n"
            "/ai undo — تراجع عن آخر تغيير\n\n/keys — إدارة مفاتيح الذكاء (إضافة/فحص/حذف)\n/cases — تبليغات الطلبة 👎\n/eval — قياس جودة البحث على حالاتك\n/brain — حالة المعرفة (الكتب وأنواع مقاطعها)\n/fixbook — إصلاح كتاب موجود بقاموس من ملفه الأصلي")
 
