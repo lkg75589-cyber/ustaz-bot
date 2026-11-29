@@ -11,7 +11,16 @@ def load_helpers(search_results=None):
     wanted = {"search_textbook_chunks", "textbook_miss_answer", "textbook_search_error_answer", "textbook_cache_is_safe", "is_student_textbook_source"}
     nodes = [
         node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in wanted
+        if (
+            isinstance(node, ast.FunctionDef) and node.name in wanted
+        ) or (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name)
+                and target.id == "_NON_STUDENT_BOOK_TITLE_MARKERS"
+                for target in node.targets
+            )
+        )
     ]
     calls = []
 
