@@ -66,20 +66,20 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
 
     def test_missing_textbook_passage_does_not_guess(self):
-        helpers = load_helpers()
+        helpers, _calls = load_helpers()
         message = helpers["textbook_miss_answer"]("biology")
         self.assertIn("الكتاب المدرسي", message)
         self.assertIn("ما راح أخمّن", message)
         self.assertIn("صورة صفحة السؤال", message)
 
     def test_search_failure_is_not_reported_as_missing_textbook_content(self):
-        helpers = load_helpers()
+        helpers, _calls = load_helpers()
         message = helpers["textbook_search_error_answer"]()
         self.assertIn("خلل مؤقت", message)
         self.assertIn("ما راح أخمّن", message)
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
-        helpers = load_helpers()
+        helpers, _calls = load_helpers()
         current_book = {"kind": "book", "profile": "iq-sixth-scientific-2026-2027-textbook-v1"}
         legacy_book = {"kind": "book"}
         worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-2026-2027-textbook-v1"}
