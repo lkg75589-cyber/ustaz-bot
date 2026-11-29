@@ -9431,7 +9431,8 @@ def _update_report_html(changed, error="", trigger="manual"):
             "<section><h2>سبب الفشل</h2><pre>" +
             html.escape(_safe_update_error(error)) + "</pre></section>"
         )
-    trigger_label = "تحديث يدوي بأمر /update" if trigger == "manual" else "تحديث تلقائي من GitHub"
+    trigger_label = ("تحديث يدوي بأمر /update" if trigger == "manual" else
+                     "تحديث تلقائي من GitHub" if trigger == "automatic" else "تقرير استعادة بعد إعادة التشغيل")
     actions_url = "https://github.com/" + str(GH_REPO).strip("/") + "/actions"
     return (
         "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
@@ -9490,10 +9491,52 @@ def send_update_report(changed, error="", trigger="manual"):
                 sent += 1
             except Exception as exc:
                 log.warning("owner update report delivery failed (%s): %s", owner_id, _safe_update_error(exc)[:180])
+        if sent:
+            # بصمة النسخ الاحتياطية تمنع تكرار التقرير بعد إعادة التشغيل.
+            marker = os.path.join(APP_DIR, ".update-report-sent.json")
+            backups = {}
+            for name, path in GH_FILES:
+                if name not in changed: continue
+                backup = path + ".bak"
+                try:
+                    with open(backup, "rb") as stream:
+                        backups[name] = hashlib.sha256(stream.read()).hexdigest()
+                except OSError:
+                    backups[name] = ""
+            tmp = marker + ".new"
+            with open(tmp, "w", encoding="utf-8") as stream:
+                json.dump(backups, stream, ensure_ascii=False)
+            os.replace(tmp, marker)
         return sent
     except Exception as exc:
         log.exception("could not build update report: %s", _safe_update_error(exc)[:180])
         return 0
+
+
+def _send_boot_update_report():
+    """يلتقط تحديث أول تشغيل حتى لو النسخة القديمة لم تكن تعرف ميزة التقارير."""
+    marker = os.path.join(APP_DIR, ".update-report-sent.json")
+    try:
+        with open(marker, encoding="utf-8") as stream:
+            sent_before = json.load(stream)
+    except Exception:
+        sent_before = {}
+    changed = []
+    for name, path in GH_FILES:
+        backup = path + ".bak"
+        try:
+            with open(backup, "rb") as stream:
+                digest = hashlib.sha256(stream.read()).hexdigest()
+        except OSError:
+            continue
+        if sent_before.get(name) != digest:
+            changed.append(name)
+    if not changed:
+        return 0
+    UPDATE_VALIDATION[:] = [
+        "اكتُشفت نسخة احتياطية أحدث من آخر تقرير؛ التحديث السابق استبدل الملفات بعد فحوصات محدّث GitHub."
+    ]
+    return send_update_report(changed, trigger="after_restart")
 
 
 def _restart():
@@ -9571,6 +9614,8 @@ def main():
         bot.set_my_commands([types.BotCommand(c, d) for c, d in (("start", "البداية"), ("help", "المساعدة"), ("stats", "إحصائياتي"),
                                                                     ("webapp", "فتح التطبيق"), ("materials", "آخر الملازم"), ("clear", "مسح ذاكرتي"), ("exam", "مواعيد امتحاناتي"), ("plan", "خطة اليوم"), ("week", "إحصائيات الأسبوع"), ("cards", "بطاقات المراجعة"), ("remind", "تذكير الدراسة"), ("id", "معرّفي"))])
     except Exception as e: log.warning("set commands: %s", e)
+    try: _send_boot_update_report()
+    except Exception: log.exception("boot update report")
     log.info("المدرّس الذكي v3 يعمل — مفاتيح: Groq %d | Gemini %d | Mistral %d | OpenRouter %d | حدّ التزامن %d", len(GROQ_KEYS), len(GEMINI_KEYS), len(MISTRAL_KEYS), len(OPENROUTER_KEYS), LLM_CONCURRENCY)
     while True:
         try:
