@@ -130,7 +130,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         message = helpers["textbook_fallback_instruction"](False)
         self.assertIn("لم يعثر البحث", message)
         self.assertIn("لا تتوقف ولا ترفض السؤال", message)
-        self.assertIn("المعرفة العلمية الموثوقة", message)
+        self.assertIn("معرفتك العلمية الموثوقة", message)
         self.assertIn("لا تنسب الحل إلى الكتاب", message)
 
     def test_search_failure_still_instructs_model_to_answer(self):
