@@ -263,3 +263,16 @@ This file records development work performed on the repository. Each entry disti
 - **Deployment status:** Merged to GitHub `main`, but the running Wispbyte instance has not yet been updated or verified. The revised HTML report has not yet been confirmed delivered to Telegram.
 - **Next step:** The owner must send `/update` to the running bot. After the host downloads the merged files and restarts, verify the update result and confirm receipt of the expanded owner-only HTML report.
 
+## 2026-11-29 — Rebuild image reading around isolated, real vision fallbacks
+
+- **Owner issue:** Image questions were still failing after repeated OCR changes. The latest visible provider error was Mistral OCR HTTP 402 (the endpoint requires a paid entitlement), while Gemini and Mistral Vision had not been producing a usable answer.
+- **Root causes found in the code:** Gemini Vision shared the exact `gem{key}` circuit breakers with ordinary text generation, so text-provider rate limits/permission failures could suppress image attempts too. The image pipeline had no OpenRouter vision route despite configured OpenRouter keys; it only used Mistral OCR (paid) and OCR.space after the two vision services.
+- **Changes made:** Give Gemini Vision its own `gemv:{key}` circuit breakers and round-robin key selection. Expand the current supported Gemini model fallback list. Add Mistral Vision model fallback and key rotation. Add a real OpenRouter image-input fallback using a separate explicit list of image-capable models and independent circuit breakers. Increase default read budget to 45 seconds and reserve bounded windows for each provider. Keep a single global deadline so the chain cannot loop indefinitely.
+- **Paid OCR protection:** Disable Mistral OCR by default because the connected Mistral account returned HTTP 402. It can only be re-enabled explicitly with `MISTRAL_OCR_ENABLED=1`; an ordinary image attempt will no longer waste time on an endpoint the account cannot use. OCR.space remains optional when `OCR_API_KEY` is configured.
+- **Diagnostics:** Expand retained provider-attempt history so `/ai status` can show Gemini, Mistral Vision, and OpenRouter failure details instead of only the final provider's 402.
+- **Configuration docs:** Updated `.env.example` with the OpenRouter vision model list, OCR opt-in switch, and revised image time budgets.
+- **Regression tests:** Add tests for Gemini/text breaker isolation, OpenRouter image-model fallback, reserved time for all vision providers, no default calls to paid Mistral OCR, and complete per-provider failure diagnostics.
+- **Validation status:** Pending GitHub Actions. No production API key was read or exposed; live provider authentication must be verified with the owner's configured environment after deployment.
+- **Deployment status:** Isolated on `fix/reliable-image-reading-pipeline`; not merged or deployed.
+- **Next steps:** Pass CI, merge the fix, update Wispbyte once, then test one real Telegram image and inspect `/ai status`. If all providers reject the configured keys, the status output will now identify the precise provider/model error rather than reporting a generic OCR failure.
+
