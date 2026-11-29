@@ -626,7 +626,7 @@ async function api(path, body) {
   let d = {}; try { d = await r.json(); } catch (e) {}
   if (r.status === 503 && d.maint) { showMaint(d.error); throw Object.assign(new Error(d.error || 'الصيانة'), { code: 503 }); }
   if (r.status === 403 && d.fsub) { showFsub(d.fsub); throw Object.assign(new Error(d.error || 'اشتراك إجباري'), { code: 403 }); }
-  if (r.status === 401) { if (INIT) gate('expired'); else { SESS = ''; store.set('session', null); loginScreen(); } throw new Error('انتهت الجلسة'); }
+  if (r.status === 401) { if (INIT) gate('expired'); else { SESS = ''; store.set('session', null); if (!S.guest) bootGuest(); } throw new Error('انتهت الجلسة'); }
   if (!r.ok) throw Object.assign(new Error(clean(d.error || 'تعذّر تنفيذ الطلب، جرّب بعد قليل.')), { code: r.status });
   return d;
 }
@@ -2260,8 +2260,101 @@ Object.assign(ACT, {
 });
 const HOUSE_NAMES = {};
 
+function guestVideoList() {
+  const d = S.guestYt || {}, seen = new Set();
+  return (d.suggest || []).concat(d.feed || []).filter(v => v && /^[\w-]{11}$/.test(v.id || '') && !seen.has(v.id) && seen.add(v.id));
+}
+function guestVideoCards(items) {
+  return '<div class="yt-video-grid">' + items.map(v =>
+    '<button class="ytcard" data-act="guestPlay" data-id="' + esc(v.id) + '">' +
+      '<div class="th"><img loading="lazy" src="' + esc(v.thumb || ('https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg')) + '" alt=""><div class="pl"><span>' + IC.play + '</span></div></div>' +
+      '<div class="tt">' + esc(v.title || 'محاضرة') + '</div><div class="muted small">' + esc(v.teacher || v.channel || 'YouTube') + ' · ' + relDate(v.published) + '</div></button>'
+  ).join('') + '</div>';
+}
+function guestYtHtml() {
+  const d = S.guestYt || {}, videos = guestVideoList();
+  const teachers = (d.teachers || []).filter(t => t && t.name).slice(0, 8);
+  const teacherHtml = teachers.length
+    ? '<div class="h2" style="margin-top:18px">مدرّسو المنصة</div><div class="yt-hints">' + teachers.map(t => '<span>' + esc(t.name) + '</span>').join('') + '</div>'
+    : '';
+  const body = d.loading
+    ? '<div class="yt-empty"><div class="spin" style="margin:0 auto 10px"></div>نحمّل المحاضرات…</div>'
+    : d.error
+      ? '<div class="yt-empty">' + esc(d.error) + '<button class="btn ghost block" style="margin-top:10px" data-act="guestRefresh">إعادة المحاولة</button></div>'
+      : videos.length
+        ? '<div class="h2" style="margin-top:18px">' + ((S.f.guest_q || '').trim() ? 'نتائج البحث' : 'محاضرات متاحة للمشاهدة') + '</div>' + guestVideoCards(videos)
+        : '<div class="yt-empty">ما لقينا محاضرات مطابقة حالياً. جرّب كلمة ثانية أو اسم المدرّس.</div>';
+  return '<div style="padding:14px 16px 40px;max-width:760px;margin:0 auto">' +
+    '<div class="top"><div><div class="muted small">الأستاذ التعليمي</div><div class="h1">المحاضرات</div></div><span class="badge">مشاهدة مباشرة</span></div>' +
+    '<section class="yt-hero"><div class="eyebrow">WATCH • LEARN • REPEAT</div><h2>افتح محاضرتك مباشرة</h2><p>تصفح المحاضرات وشغّلها فوراً، بدون إنشاء حساب أو تسجيل دخول.</p>' +
+    '<div class="yt-search"><input type="search" data-f="guest_q" value="' + esc(S.f.guest_q || '') + '" placeholder="اسم المحاضرة أو المدرّس أو المادة" aria-label="ابحث عن محاضرة" autocomplete="off"><button class="btn" data-act="guestSearch">ابحث</button></div></section>' +
+    teacherHtml + '<div id="guest-youtube-results">' + body + '</div>' +
+    '<p class="muted small center" style="margin-top:22px">المقاطع من YouTube وتُعرض بمشغّله الرسمي. المشاهدة لا تحتاج تسجيل دخول.</p></div>';
+}
+function guestWatchHtml() {
+  const v = S.guestCurrentVideo;
+  if (!v) return '<div class="empty">لم يتم اختيار محاضرة.</div>';
+  const next = guestVideoList().filter(x => x.id !== v.id).slice(0, 6);
+  return '<div style="padding:12px 14px 40px;max-width:900px;margin:0 auto">' +
+    '<div class="sub-head"><button class="back" data-act="guestBack" aria-label="رجوع">' + IC.chev + '</button><div class="h1">محاضرة</div></div>' +
+    '<div class="vframe"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(v.id) + '?rel=0&playsinline=1&autoplay=1&fs=1" title="' + esc(v.title || 'محاضرة') + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; gyroscope" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>' +
+    '<div class="h3" style="margin-top:12px;line-height:1.6">' + esc(v.title || 'محاضرة') + '</div><div class="muted small" style="margin:5px 0 12px">' + esc(v.teacher || v.channel || 'YouTube') + '</div>' +
+    '<div class="row" style="flex-wrap:wrap"><button class="btn grow" data-act="guestYoutube">' + IC.video + ' فتح في يوتيوب</button><button class="btn ghost" data-act="guestBack">رجوع للمحاضرات</button></div>' +
+    (next.length ? '<div class="h2" style="margin-top:22px">محاضرات أخرى</div>' + guestVideoCards(next) : '') +
+    '<p class="muted small center" style="margin-top:18px">المشاهدة مباشرة ولا تحتاج حساباً.</p></div>';
+}
+function guestRender() {
+  const root = $('#view'); if (!root) return;
+  root.style.maxWidth = 'none'; root.style.padding = '0';
+  root.innerHTML = S.view === 'guestWatch' ? guestWatchHtml() : guestYtHtml();
+  const tabs = $('#tabs'), fab = $('#fab');
+  if (tabs) tabs.hidden = true;
+  if (fab) fab.hidden = true;
+  const input = $('[data-f="guest_q"]');
+  if (input) input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.guestSearch(); } });
+}
+async function bootGuest() {
+  S.guest = true; S.role = 'guest'; S.user = { name: 'زائر' };
+  S.view = 'guestYt'; S.stack = []; S.f.guest_q = S.f.guest_q || '';
+  S.guestCurrentVideo = null; S.guestYt = { loading: true };
+  guestRender();
+  try {
+    const data = await api('/api/public/yt_home', { mode: 'all', q: '', subject: '', channel_q: 'مدرس السادس الاعدادي العراق شرح' });
+    if (!S.guest) return;
+    S.guestYt = data; guestRender();
+  } catch (e) {
+    S.guestYt = { error: e.message }; guestRender();
+  }
+}
+Object.assign(ACT, {
+  guestSearch: async () => {
+    const q = (S.f.guest_q || '').trim();
+    if (q && q.length < 2) return toast('اكتب حرفين على الأقل للبحث');
+    S.guestYt = { loading: true }; guestRender();
+    try {
+      const data = await api('/api/public/yt_home', { mode: 'all', q, subject: '', channel_q: q ? q + ' مدرس السادس الاعدادي العراق' : 'مدرس السادس الاعدادي العراق شرح' });
+      if (!S.guest || S.view !== 'guestYt') return;
+      S.guestYt = data; guestRender();
+    } catch (e) {
+      if (!S.guest || S.view !== 'guestYt') return;
+      S.guestYt = { error: e.message }; guestRender();
+    }
+  },
+  guestRefresh: () => ACT.guestSearch(),
+  guestPlay: d => {
+    const v = guestVideoList().find(x => x.id === d.id);
+    if (!v) return;
+    S.guestCurrentVideo = v; S.view = 'guestWatch'; guestRender();
+  },
+  guestBack: () => { S.view = 'guestYt'; guestRender(); },
+  guestYoutube: () => {
+    const v = S.guestCurrentVideo;
+    if (v) openLink('https://www.youtube.com/watch?v=' + encodeURIComponent(v.id));
+  }
+});
+
 (async function boot() {
-  if (!INIT && !SESS) return loginScreen();
+  if (!INIT && !SESS) return bootGuest();
   await Promise.race([libsReady, sleep(3500)]);
   try {
     const d = await api('/api/init');
@@ -2290,7 +2383,7 @@ const HOUSE_NAMES = {};
     if (d.game && !store.get('theme') && (FREE_THEMES.includes(d.game.theme) || d.game.owned.includes(d.game.theme))) theme = applyTheme(d.game.theme);
     if (d.game && d.game.theme && !FREE_THEMES.includes(d.game.theme) && d.game.owned.includes(d.game.theme)) { theme = applyTheme(d.game.theme); store.set('theme', d.game.theme); }
     render(); restoreFocus(); loadEx();
-  } catch (e) { if (!$('.gate')) $('#view').innerHTML = `<div class="empty" style="padding-top:80px">${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="location.reload()">إعادة المحاولة</button></div>`; }
+  } catch (e) { if (!S.guest && !$('.gate')) $('#view').innerHTML = `<div class="empty" style="padding-top:80px">${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="location.reload()">إعادة المحاولة</button></div>`; }
 })();
 IC.trophy = ic('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>');
 
