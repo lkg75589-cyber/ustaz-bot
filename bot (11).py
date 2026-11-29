@@ -1578,7 +1578,7 @@ def _gemini_candidates(key):
     return _GM_LIST[key]
 
 _GEM_NO_THINK = [False]
-def gemini_call(key, payload, timeout, on_delta=None, deadline=None, fallback_limit=5, fallback_on_429=True):
+def gemini_call(key, payload, timeout, on_delta=None, deadline=None, fallback_limit=5, fallback_on_429=True, model_override=None):
     def post(model):
         if on_delta:
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse",
@@ -1586,7 +1586,7 @@ def gemini_call(key, payload, timeout, on_delta=None, deadline=None, fallback_li
             return _consume_gem_stream(r, on_delta, deadline or time.time() + timeout) if r.status_code == 200 else r
         return requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=payload, timeout=timeout)
-    first = _GM.get(key, GEMINI_MODEL)
+    first = _GM.get(key, GEMINI_MODEL) if model_override is None else model_override
     r = post(first)
     if r.status_code == 404 or (fallback_on_429 and r.status_code == 429):
         tried = {first}
@@ -1820,7 +1820,7 @@ def gemini_vision(image, prompt, mime="image/jpeg", deadline=None):
                 body = {"contents": [{"role": "user", "parts": [{"text": prompt}, {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}],
                         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2200}}
                 # لا نرسل thinkingConfig هنا: استخراج نص الصورة لا يحتاج ميزانية تفكير منفصلة.
-                r = gemini_call(key, body, min(22, left), fallback_limit=1, fallback_on_429=False)
+                r = gemini_call(key, body, min(22, left), fallback_limit=1, fallback_on_429=False, model_override=GEMINI_VISION_MODEL)
                 if r.status_code == 200:
                     t = _gem_text(r)
                     if t: return t
