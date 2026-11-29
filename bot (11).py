@@ -1676,7 +1676,7 @@ def run_ai_health_check():
     """يفحص كل زوج مفتاح/موديل بطلب صغير، ثم يرتّب المزودين والموديلات حسب النجاح والسرعة."""
     specs = [
         ("groq", GROQ_BASE, GROQ_KEYS, GROQ_MODELS, None),
-        ("mistral", MISTRAL_BASE, MISTRAL_KEYS, MISTRAL_MODELS, None),
+        ("mistral", MISTRAL_BASE, MISTRAL_KEYS, list(dict.fromkeys(MISTRAL_MODELS + [MISTRAL_VISION_MODEL])), None),
         ("openrouter", OPENROUTER_BASE, OPENROUTER_KEYS, OPENROUTER_MODELS, {"HTTP-Referer": "https://ustaz-bot.app", "X-Title": "Ustaz Bot"}),
         ("qwen", QWEN_BASE, QWEN_KEYS, QWEN_MODELS, None),
         ("cerebras", CEREBRAS_BASE, CEREBRAS_KEYS, CEREBRAS_MODELS, None),
@@ -1721,14 +1721,16 @@ def run_ai_health_check():
     # Mistral OCR endpoint is checked independently because it is not a chat-completions model.
     ocr_ok = False
     if MISTRAL_KEYS:
-        try:
-            started = time.monotonic()
-            rr = requests.get(MISTRAL_BASE + "/models", headers={"Authorization": "Bearer " + MISTRAL_KEYS[0]}, timeout=(4, 8))
-            ocr_ok = rr.status_code == 200
-            ocr_ms = round((time.monotonic() - started) * 1000)
-            model_results["mistral-ocr/" + MISTRAL_OCR_MODEL] = [{"key": 1, "ok": ocr_ok, "ms": ocr_ms, "detail": f"HTTP {rr.status_code}"}]
-        except Exception as e:
-            model_results["mistral-ocr/" + MISTRAL_OCR_MODEL] = [{"key": 1, "ok": False, "ms": 0, "detail": str(e)[:100]}]
+        ocr_rows = []
+        for index, key in enumerate(MISTRAL_KEYS):
+            try:
+                started = time.monotonic()
+                rr = requests.get(MISTRAL_BASE + "/models", headers={"Authorization": "Bearer " + key}, timeout=(4, 8))
+                ocr_rows.append({"key": index + 1, "ok": rr.status_code == 200,
+                                 "ms": round((time.monotonic() - started) * 1000), "detail": f"HTTP {rr.status_code}"})
+            except Exception as e:
+                ocr_rows.append({"key": index + 1, "ok": False, "ms": 0, "detail": str(e)[:100]})
+        model_results["mistral-ocr/" + MISTRAL_OCR_MODEL] = ocr_rows
     # Stable preference order: healthy first, then lowest measured latency.
     order = sorted(provider_results, key=lambda p: (
         not provider_results[p]["ok"],
@@ -9474,7 +9476,7 @@ def selfupdate(force=False):
         os.replace(tmp, path)
     changed = list(new)
     if "VERSION_REPORT.html" in changed:
-        report_path = dict((name, path) for name, path, _data, _cur in [(n, *v) for n, v in new.items()])["VERSION_REPORT.html"]
+        report_path = new["VERSION_REPORT.html"][0]
         # تقارير الإصدارات خاصة بالمالك فقط؛ لا نستخدم admins_cached() هنا عمداً.
         for owner_id in sorted(OWNER_IDS):
             try:
