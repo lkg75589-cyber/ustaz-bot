@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "bot (11).py"
+SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 BOT_TOKEN = "unit-test-token"
 INITDATA_MAX_AGE = 24 * 60 * 60
 INITDATA_FUTURE_SKEW = 60
