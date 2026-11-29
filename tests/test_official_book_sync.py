@@ -219,6 +219,39 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         self.assertIn("import", comparisons)
 
 
+class MemoryLimitDetectionTests(unittest.TestCase):
+    def test_uses_explicit_memory_limit_override(self):
+        node = function_node(module_tree(), "_detect_mem_limit_mb")
+        fake_os = type("FakeOS", (), {"environ": {"MEM_LIMIT_MB": "384"}})
+        namespace = {"os": fake_os, "log": type("Log", (), {"warning": lambda *_a: None})()}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+        self.assertEqual(namespace["_detect_mem_limit_mb"](), 384.0)
+
+    def test_detects_smaller_cgroup_limit_instead_of_assuming_512mb(self):
+        from io import StringIO
+        node = function_node(module_tree(), "_detect_mem_limit_mb")
+        fake_os = type("FakeOS", (), {"environ": {}})
+        def fake_open(path, **_kwargs):
+            values = {
+                "/sys/fs/cgroup/memory.max": str(256 * 1024 * 1024),
+            }
+            return StringIO(values[path])
+        namespace = {
+            "os": fake_os,
+            "open": fake_open,
+            "log": type("Log", (), {"warning": lambda *_a: None})(),
+        }
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+        self.assertEqual(namespace["_detect_mem_limit_mb"](), 256.0)
+
+    def test_book_sync_defaults_to_two_pages_per_batch(self):
+        value = find_assignment(module_tree(), "BOOK_SYNC_BATCH_PAGES")
+        self.assertIsInstance(value, ast.Call)
+        self.assertEqual(ast.literal_eval(value.args[1]), 2)
+        self.assertEqual(ast.literal_eval(value.args[2]), 1)
+        self.assertEqual(ast.literal_eval(value.args[3]), 8)
+
+
 if __name__ == "__main__":
     unittest.main()
 
