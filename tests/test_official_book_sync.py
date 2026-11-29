@@ -143,5 +143,71 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
             )
 
 
+def function_node(tree, name):
+    return next(
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == name
+    )
+
+
+class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
+    def test_sync_uses_page_batches_and_never_calls_whole_file_ingestion(self):
+        tree = module_tree()
+        node = function_node(tree, "sync_official_sixth_books")
+        called = {
+            item.func.id for item in ast.walk(node)
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+        }
+        self.assertIn("_book_sync_index_one", called)
+        self.assertIn("_OFFICIAL_BOOK_SYNC_LOCK", {
+            item.id for item in ast.walk(node) if isinstance(item, ast.Name)
+        })
+        self.assertNotIn("ingest_bytes", called)
+        self.assertNotIn("qcfg_set", called)
+
+    def test_batch_reader_uses_one_ocr_worker_for_single_pages(self):
+        node = function_node(module_tree(), "_read_official_book_batch")
+        calls = [
+            item for item in ast.walk(node)
+            if isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Name)
+            and item.func.id == "ocr_pdf_pages"
+        ]
+        self.assertEqual(len(calls), 1)
+        kwargs = {item.arg: ast.literal_eval(item.value) for item in calls[0].keywords}
+        self.assertEqual(kwargs["batch_size"], 1)
+        self.assertEqual(kwargs["max_workers"], 1)
+        self.assertEqual(kwargs["dpi"], 100)
+
+    def test_database_has_persistent_resume_checkpoint(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS book_sync_jobs", source)
+        for field in ("source_id", "next_page", "status", "last_error", "updated_at"):
+            self.assertIn(field, source[source.index("CREATE TABLE IF NOT EXISTS book_sync_jobs"):])
+
+    def test_partial_books_are_hidden_until_successful_completion(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("'book_sync'", source)
+        self.assertIn("UPDATE sources SET kind='book',year=2027", source)
+        node = function_node(module_tree(), "_book_sync_index_one")
+        names = {
+            item.func.id for item in ast.walk(node)
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+        }
+        self.assertIn("_source_add_raw", names)
+        self.assertIn("_book_sync_reconcile", names)
+
+    def test_owner_can_check_status_and_request_safe_stop(self):
+        node = function_node(module_tree(), "cmd_syncbooks")
+        comparisons = {
+            item.comparator.value for item in ast.walk(node)
+            if isinstance(item, ast.Compare) and isinstance(item.comparator, ast.Constant)
+            and isinstance(item.comparator.value, str)
+        }
+        self.assertIn("status", comparisons)
+        self.assertIn("stop", comparisons)
+        self.assertIn("import", comparisons)
+
+
 if __name__ == "__main__":
     unittest.main()
