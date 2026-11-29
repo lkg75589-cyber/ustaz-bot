@@ -324,6 +324,19 @@ def normalize_math(t):
     flush()
     return "\n".join(out)
 
+def repair_latex_formula(formula):
+    """Restores a missing leading slash on common LaTeX commands; never guesses fraction boundaries."""
+    commands = (
+        "frac", "dfrac", "tfrac", "sqrt", "sin", "cos", "tan", "cot", "sec", "csc",
+        "ln", "log", "exp", "lim", "pi", "theta", "alpha", "beta", "gamma", "delta",
+        "Delta", "omega", "sigma", "Sigma", "phi", "epsilon", "mathrm", "mathbf",
+        "mathit", "text", "operatorname", "boldsymbol", "cdot", "times", "div",
+        "pm", "mp", "le", "leq", "ge", "geq", "neq", "approx", "infty", "left",
+        "right", "sum", "int", "partial", "rightarrow", "to", "vec", "bar", "overline",
+    )
+    names = "|".join(sorted(commands, key=len, reverse=True))
+    return re.sub(r"(?<!\\)\\b(" + names + r")\\b", lambda m: "\\" + m.group(1), str(formula or ""))
+
 _SUP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
 _SUB = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
 _GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "Delta": "Δ", "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π",
