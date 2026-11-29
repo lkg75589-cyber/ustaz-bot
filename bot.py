@@ -1221,6 +1221,11 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
     good.sort(key=lambda r: (-r["cov"], r["sc"]))
     return good[:limit]
 
+def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
+    """بحث إجابات الطالب في الكتب المدرسية فقط؛ لا يخلط الملازم أو الأسئلة المحفوظة."""
+    return search_chunks(question, subject, limit, kinds=("book",), **route_args(qtype))
+
+
 def random_chunks(subject="", kinds=None, n=6, source_id=None):
     sql = f"SELECT c.rowid rid, {_HIT_COLS} FROM chunks c JOIN sources s ON s.id=c.source_id WHERE 1=1"
     params = []
@@ -1520,8 +1525,8 @@ SYSTEM = """أنت «الأستاذ» — مدرّس عراقي خبير لطل�
 5. اتبع «شكل الجواب» المذكور في آخر رسالة الطالب إن وُجد، مع عناوين غليظة قصيرة.
 
 المصادر:
-6. حين تُعطى «مقاطع من الكتب» فاستعملها فقط إن كانت تخص السؤال فعلاً، وإلا فتجاهلها كلياً. عند الاستفادة من مقطع أشر لرقمه مثل [1]. لا تنقل منها ما لا علاقة له بالسؤال.
-7. إن لم تُعطَ مقاطع تخص السؤال فأجب من معرفتك بالمنهج، وقل بجملة قصيرة في البداية «ما لقيته بالكتب اللي عندي، راجع كتابك للتأكد». وإن كان السؤال خارج مواد السادس الإعدادي فاعتذر بلطف وقل إنه خارج المنهج.
+6. مقاطع الكتاب المدرسي هي المرجع الحاكم للإجابة. التزم بمصطلحاتها وقوانينها وترتيبها وطريقة الحل الواردة فيها، وأشر إلى رقم المقطع مثل [1] عند الاستفادة منه.
+7. لا تستبدل طريقة الكتاب بطريقة عامة أو جامعية. عند عدم العثور على نص مناسب من الكتاب، لا تجب من الذاكرة ولا تخترع حلاً؛ تُطلب من الطالب صفحة الكتاب أو الفصل المطلوب.
 8. لا تخترع معلومات ولا أرقاماً ولا أرقام صفحات. إن لم تعرف فقل «ما أعرف» بصراحة.
 
 القيود:
@@ -2402,13 +2407,31 @@ def _sys_base(): return (_xcache("sys_base", lambda: qcfg("sys_base", ""), 15) o
 def _len_mode(): return _xcache("len_mode", lambda: qcfg("len_mode", ""), 15) or ""
 def ans_mode(): return "strict" if (_xcache("ans_mode", lambda: qcfg("ans_mode", ""), 15) or "") == "strict" else "flex"
 MODE_TEXT = {
-    "flex": "وضع الإجابة «مرن»: المقاطع مرجع مساند وليست قيداً. أي سؤال من مواد السادس الإعدادي أجب عنه بثقة من معرفتك بالمنهج العراقي حتى لو لم يرد حرفياً في المقاطع، بلا اعتذار ولا عبارات مثل «غير موجود في كتبي». لا تعتذر إلا إذا كان السؤال خارج المنهج كلياً. وإن تعارضت معلومتك مع مقطع مناسب فاعتمد المقطع.",
-    "strict": "وضع الإجابة «صارم»: التزم بالمقاطع المُعطاة. إن لم تغطِّ السؤال فقل بجملة قصيرة إنك لم تجده بالكتب ثم أجب باختصار ونبّه لمراجعة الكتاب.",
+    "flex": "وضع الإجابة «مرن» يخص أسلوب الشرح فقط، ولا يغيّر مصدر المعلومة: اعتمد على نص الكتاب المدرسي المرفق ولا تستبدله بمعلومات عامة.",
+    "strict": "وضع الإجابة «صارم»: التزم بنص الكتاب المدرسي المرفق ومصطلحاته وقوانينه وتسلسل خطواته، ولا تضف طريقة من خارج الكتاب.",
 }
+CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-v1"
+TEXTBOOK_POLICY = """سياسة المنهج الملزمة:
+- النطاق الحالي: السادس العلمي العراقي، العام الدراسي 2026–2027.
+- مصدر الإجابة والتدريس حالياً هو الكتاب المدرسي فقط. لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى أو المعرفة العامة بديلاً عن الكتاب.
+- عند وجود مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
+- لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع. لا تخترع أرقام صفحات.
+- إذا لم يتوفر مقطع مناسب، لا تحاول حل السؤال من ذاكرتك أو من مصادر خارجية؛ تُظهر المنظومة رسالة تطلب من الطالب تحديد الفصل أو إرسال صورة صفحة الكتاب.
+- الأسئلة الصعبة غير الموجودة في الكتاب ستُعالج لاحقاً في مسار تدريب مستقل باستخدام مصادر وزارية، ولا تدخل هذه المصادر في شرح الكتاب أو إجاباته حالياً."""
+
+def textbook_miss_answer(subject=""):
+    subject_label = f" بمادة {subj_name(subject)}" if subject and subject != "general" else ""
+    return (
+        "ما لكيت مقطعاً مناسباً من الكتاب المدرسي المفهرس عندي"
+        + subject_label
+        + " لهذا السؤال. حتى أضمن أن الجواب مطابق للكتاب، ما راح أخمّن أو أستخدم طريقة من خارج المنهج. "
+        "دز اسم الفصل أو صورة صفحة السؤال من الكتاب حتى أجاوبك على أساسها."
+    )
+
 def ai_rules_text():
     parts = [MODE_TEXT[ans_mode()]] + ([LEN_MODES[_len_mode()]] if LEN_MODES.get(_len_mode()) else []) + ai_rules()
     return ("\n\n[تعليمات إضافية من صاحب البوت — التزم بها]\n" + "\n".join("- " + r for r in parts)) if parts else ""
-def sys_ver(): return hashlib.md5((_sys_base() + "|" + "|".join(ai_rules()) + "|" + _len_mode() + "|" + ans_mode()).encode("utf-8")).hexdigest()[:6]
+def sys_ver(): return hashlib.md5((CURRICULUM_PROFILE + "|" + _sys_base() + "|" + "|".join(ai_rules()) + "|" + _len_mode() + "|" + ans_mode()).encode("utf-8")).hexdigest()[:6]
 def stream_on(): return (_xcache("stream_on", lambda: qcfg("stream_on", "1"), 15) or "1") != "0"
 
 # ── كاش الأسئلة المكررة ──
@@ -2465,6 +2488,8 @@ def build_system(uid, subject, channel, name="", group=False, generic=False):
     sys_ = _sys_base() + (FMT_APP if channel == "app" else FMT_TELEGRAM)
     if group: sys_ += FMT_GROUP
     sys_ += ai_rules_text()
+    # تُضاف بعد تعليمات المالك حتى لا يستطيع وضع «مرن» إلغاء قيد الكتاب المدرسي.
+    sys_ += "\n\n" + TEXTBOOK_POLICY
     ctx = []
     if name and not generic: ctx.append(f"اسم الطالب: {name}")
     if u.get("grade"): ctx.append(f"الصف: {u['grade']}")
@@ -2550,8 +2575,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if not (nocache or multi or from_image or group or intent == "follow") and cache_on():
         toks = sorted(set(tokens(question)))
         if len(toks) >= 3 and len(question) <= 300:
-            ck = hashlib.md5(("|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
-            fk = hashlib.md5(("|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
+            ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
+            fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
             fx = fixed_get(fk)                       # جواب صحّحه المالك: يتقدّم على الكاش والموديل
             got = (fx, []) if fx else cache_get(ck)
             if got:
@@ -2571,10 +2596,19 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     qtype = question_type(question)
     try:
-        hits = _relevant_hits(search_chunks(squery[:400], subject, 5, **route_args(qtype)))
+        hits = _relevant_hits(search_textbook_chunks(squery[:400], subject, 5, qtype))
     except Exception as e:
-        log.warning("search failed: %s", e)
+        log.warning("textbook search failed: %s", e)
         hits = []
+    if not hits:
+        ans = textbook_miss_answer(subject)
+        _META.v = {"kind": kind, "q": question, "prov": "textbook-miss", "ck": ck, "fk": fk,
+                   "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", ans, src, chat_id)
+        touch_activity(uid, 1)
+        return ans, []
     generic = ck is not None and not db_student_summary(uid)      # جواب عام يصلح لكل الطلبة → يُخزَّن بالكاش
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
@@ -2586,10 +2620,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     user_msg = refs_block(hits) + label + question
     if intent == "follow": user_msg += "\n(رسالة متابعة قصيرة: يقصد بها آخر موضوع في المحادثة)"
     if kind in ANS_SHAPES: user_msg += f"\n(شكل الجواب: {ANS_SHAPES[kind]})"
-    if hits: user_msg += "\n(المقاطع أعلاه من كتب المنهج: استعملها إن كانت تخص السؤال فعلاً وتجاهلها إن لم تخصه، ولا تخلط مع أي سؤال ثانٍ)"
-    elif intent != "follow":
-        user_msg += ("\n(لا توجد مقاطع من الكتب لهذا السؤال: أجب مباشرة من معرفتك بالمنهج بدون أي عبارة اعتذار)" if ans_mode() == "flex"
-                     else "\n(لم يُعثر على مقاطع من الكتب تخص هذا السؤال)")
+    if hits: user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     t0 = time.time()
     try:
@@ -2597,6 +2628,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
+        # لا نسمح بإجابة قديمة مشابهة إلا إذا كانت محفوظة مع مراجع كتب فقط.
+        if sim and (not sim[1] or any(h.get("kind") != "book" for h in sim[1])):
+            sim = None
         if not sim: raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
