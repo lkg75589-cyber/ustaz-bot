@@ -60,10 +60,10 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([
-            {"kind": "book", "subject": "biology"},
-            {"kind": "book", "subject": "physics"},
-            {"kind": "mulzama", "subject": "biology"},
-            {"kind": "book", "subject": "history"},
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+            {"kind": "mulzama", "subject": "biology", "title": "ملزمة الاحياء 2027"},
+            {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح", "biology")
         self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
@@ -107,9 +107,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_unknown_subject_is_still_limited_to_scientific_books(self):
         helpers, _calls = load_helpers([
-            {"kind": "book", "subject": "biology"},
-            {"kind": "book", "subject": "history"},
-            {"kind": "book", "subject": "general"},
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
+            {"kind": "book", "subject": "general", "title": "كتاب عام 2027"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح")
         self.assertEqual(hits, [{"kind": "book", "subject": "biology"}])
