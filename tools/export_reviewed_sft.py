@@ -80,6 +80,7 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
             "provenance": {
                 "subject": subject, "source_title": _clean(payload["source_title"]),
                 "edition": _clean(payload["edition"]), "page": _clean(payload["page"]),
+                "evidence_sha256": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
                 "reviewer": _clean(row["reviewer"]), "reviewed_at": int(row["reviewed_at"]),
             },
         })
