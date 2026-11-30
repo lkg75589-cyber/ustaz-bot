@@ -5862,7 +5862,7 @@ def _book_audit_worker(chat_id, uid, count=20, subject=""):
     try:
         with db() as con:
             sql = (
-                "SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+                "SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year,s.pages AS source_pages "
                 "FROM qbank q JOIN sources s ON s.id=q.source_id "
                 "WHERE q.status='live' AND q.q!='—'"
             )
