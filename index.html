@@ -1011,10 +1011,32 @@ function admPrices() {
   const gs = []; p.forEach(i => { if (!gs.includes(i.group)) gs.push(i.group); });
   return '<div class="muted small" style="margin-bottom:8px">عدّل السعر واضغط حفظ. «أصلي» يرجّع السعر الافتراضي.</div>' + gs.map(g => { const pct = g.startsWith('نسب'); return `<div class="h2">${esc(g)}</div><div class="card">${p.filter(i => i.group === g).map(i => `<div class="li"><div class="t">${esc(i.name)}<div class="muted small">${i.custom ? 'معدّل · الأصلي ' + i.base : 'السعر الأصلي'}</div></div><input type="number" inputmode="numeric" class="prin" data-pid="${esc(i.id)}" value="${i.price}" style="max-width:84px">${pct ? '<span class="muted">%</span>' : ''}<button class="chip on" data-act="prSave" data-id="${esc(i.id)}">حفظ</button>${i.custom ? `<button class="chip" data-act="prReset" data-id="${esc(i.id)}">أصلي</button>` : ''}</div>`).join('')}</div>`; }).join('');
 }
+function admTraces() {
+  if (S.qtrace) {
+    const t = S.qtrace;
+    const status = { ok: 'تم', partial: 'جزئي', empty: 'فارغ', missing: 'غير متوفر', error: 'خطأ', unknown: 'غير معروف' };
+    return `<div class="row between" style="margin-bottom:10px"><button class="chip" data-act="traceBack">← رجوع للسجل</button><span class="muted small">${esc(t.id || '')}</span></div>
+      <div class="card"><div class="h2">السؤال</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.question || '')}</div>
+      <div class="muted small" style="margin-top:8px">${esc(t.created_at || '')} · ${esc(t.subject || 'المادة غير محددة')} · ${esc(t.channel || '')}</div></div>
+      <div class="h2">مسار المعالجة</div><div class="card">${(t.stages || []).map((s,n)=>`<div class="li"><span class="badge">${n+1}</span><div class="t">${esc(s.label || s.key)}<div class="muted small">${esc(status[s.status] || s.status || '')}${s.provider ? ' · '+esc(s.provider) : ''}${s.elapsed_ms != null ? ' · '+s.elapsed_ms+' ms' : ''}</div></div></div>`).join('')}</div>
+      <div class="h2">المصادر المسترجعة (${t.source_count || 0})</div><div class="card">${(t.sources || []).map(x=>`<div class="li"><div class="t">${esc(x.title || x.book || x.source || 'مصدر')}${x.page ? '<div class="muted small">صفحة '+esc(x.page)+'</div>' : ''}${x.excerpt ? '<div class="muted small" style="white-space:pre-wrap;margin-top:5px">'+esc(x.excerpt)+'</div>' : ''}</div></div>`).join('') || '<div class="empty">ماكو مصادر مسجلة لهذا السؤال.</div>'}</div>
+      <div class="h2">الجواب النهائي</div><div class="card" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.answer || 'لم ينتج جواب.')}</div>`;
+  }
+  if (!S.qtr && !S.qtrL) {
+    S.qtrL = 1;
+    api('/api/admin/question-traces?limit=100').then(r => { S.qtr = r.items || []; S.qtrL = 0; if (S.view === 'admin' && S.admTab === 'traces') render(); })
+      .catch(e => { S.qtrL = 0; S.qtrErr = e.message; if (S.view === 'admin' && S.admTab === 'traces') render(); });
+  }
+  if (S.qtrL) return '<div class="empty">جاري تحميل سجل الأسئلة…</div>';
+  if (S.qtrErr) return '<div class="empty">'+esc(S.qtrErr)+' <button class="chip" data-act="traceRefresh">إعادة المحاولة</button></div>';
+  const rows = S.qtr || [];
+  return '<div class="row between"><div class="muted small">تفاصيل خاصة بالمالك · الاحتفاظ 7 أيام</div><button class="chip" data-act="traceRefresh">تحديث</button></div>' +
+    (rows.map(x=>`<button class="card row" style="width:100%;text-align:start;margin-top:8px" data-act="traceOpen" data-id="${esc(x.id)}"><span class="badge">${esc(x.id)}</span><span class="grow"><span class="t">${esc(x.question || 'سؤال')}</span><span class="muted small" style="display:block">${esc(x.created_at || '')} · ${esc(x.subject || 'غير محدد')} · ${esc(x.provider || 'المزوّد غير محدد')}</span></span><span class="chip">${x.elapsed_ms || 0} ms</span></button>`).join('') || '<div class="empty">ماكو أسئلة مسجلة بعد. راح تظهر الأسئلة الجديدة بعد تحديث البوت.</div>');
+}
 function vAdmin() {
   const a = S.adm; if (!a) return '';
-  const tabs = ADM_TABS.concat(a.is_owner ? [['admins', 'المشرفون'], ['ctl', 'تحكم'], ['prices', 'الأسعار']] : []);
-  const body = { books: admBooks, chapters: admChapters, teachers: admTeachers, materials: admMaterials, admins: admAdmins, stars: admStars, stats: admStats, btns: admBtns, qbank: admQb, ctl: admCtl, prices: admPrices }[S.admTab](a);
+  const tabs = ADM_TABS.concat(a.is_owner ? [['admins', 'المشرفون'], ['ctl', 'تحكم'], ['prices', 'الأسعار'], ['traces', 'تتبع الأسئلة']] : []);
+  const body = { books: admBooks, chapters: admChapters, teachers: admTeachers, materials: admMaterials, admins: admAdmins, stars: admStars, stats: admStats, btns: admBtns, qbank: admQb, ctl: admCtl, prices: admPrices, traces: admTraces }[S.admTab](a);
   return `<div class="sub-head"><button class="back" data-act="back" aria-label="رجوع">${IC.chev}</button><div class="h1">لوحة الإدارة</div></div>
     <div class="grid4"><div class="stat"><b>${a.counts.users}</b><span class="muted small">طلاب</span></div><div class="stat"><b>${a.sources.length}</b><span class="muted small">مصادر</span></div><div class="stat"><b>${a.counts.chapters}</b><span class="muted small">فصول</span></div><div class="stat"><b>${a.counts.materials}</b><span class="muted small">ملازم</span></div></div>
     <div class="tabs">${tabs.map(([k, n]) => `<button class="${S.admTab === k ? 'on' : ''}" data-act="admTab" data-t="${k}">${n}</button>`).join('')}</div>${body}`;
@@ -1260,7 +1282,10 @@ const ACT = {
   askSearch: d => { closeSearch(); hpush(); S.stack.push({ view: S.view, params: S.params }); S.view = 'chat'; S.params = { prefill: d.q }; render(); },
   openChapter: d => { closeSearch(); busy('جاري فتح ملازم الفصل…', async () => { S.sub = await api('/api/subject', { subject: d.k, chapter_id: +d.id }); S.subTab = 'materials'; S.ytQuery = ''; go('subject'); if (!S.sub.filtered) toast('ماكو ملازم مخصّصة لهذا الفصل؛ عرضت ملازم المادة كلها.'); }); },
   openAdmin: () => busy('جاري التحميل…', async () => { S.adm = await api('/api/admin/overview'); S.admTab = 'books'; go('admin'); }),
-  admTab: d => { S.admTab = d.t; if (d.t === 'ctl') { S.ctl = null; } if (d.t === 'stats') { S.bstat = null; S.us = null; } if (d.t === 'btns') { S.bt = null; S.btEdit = null; } if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); },
+  admTab: d => { S.admTab = d.t; if (d.t === 'traces') { S.qtr = null; S.qtrErr = ''; S.qtrace = null; S.qtrL = 0; } if (d.t === 'ctl') { S.ctl = null; } if (d.t === 'stats') { S.bstat = null; S.us = null; } if (d.t === 'btns') { S.bt = null; S.btEdit = null; } if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); },
+  traceOpen: d => busy('جاري فتح تفاصيل السؤال…', async () => { const r = await api('/api/admin/question-traces?id=' + encodeURIComponent(d.id)); S.qtrace = r.trace; render(); }),
+  traceBack: () => { S.qtrace = null; render(); },
+  traceRefresh: () => { S.qtr = null; S.qtrErr = ''; S.qtrL = 0; render(); },
   setf: d => { S.f[d.k] = d.v; if (d.k === 'up_kind') S.f.up_append = ''; render(); },
   pickFile: () => $('#upf').click(), doUpload: () => doUpload(),
   admDel: async d => { if (!(await ask('تأكيد الحذف؟'))) return; await admCall('/api/admin/' + d.what + '_del', d.what === 'admin' ? { user_id: +d.id } : { id: +d.id }, 'تم الحذف'); },
