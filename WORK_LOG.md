@@ -1,5 +1,17 @@
 # Work Log — Ustaz Bot
 
+## 2026-11-30 — Quarantine mismatched mathematics and legacy French editions
+
+- **Mathematics edition correction:** Removed the old 240-page Google Drive candidate from automatic direct sync. The newer 2026–2027 catalogue record updated 04/10/2026 describes a 140-page, 18.3MB student book and links to Telegram/TeraBox, not a verifiable direct PDF. It is now a pending candidate with the source page and TeraBox URL recorded; no import is claimed.
+- **Stale-source protection:** Added source-page-count metadata to retrieval results, book inventory and question-bank selection/audit. For the math 2027 edition, a source is eligible only when its indexed coverage is at least 80% of the 140-page catalogue count and no more than 142 pages. A previously indexed 240-page source is therefore excluded from normal book answers and question-bank paths. The configured 2-page OCR batches remain unchanged.
+- **Cache invalidation:** Bumped the curriculum profile from v3 to v4 so cached answers created before the page-count correction are not reused.
+- **French correction retained:** The 80-page French file remains classified as the old curriculum and is excluded. The 173-page new-curriculum candidate (2025) remains pending because its available Telegram/TeraBox route is not a direct PDF source the importer can safely verify.
+- **English pending candidates:** Kept the English activity book pending because source catalogues report 188, 191 and 195 pages; the English literature and literature-activity candidates are recorded as 29 and 24 pages respectively but remain pending because their download routes are Telegram/TeraBox rather than verified direct PDFs.
+- **Current manifest:** Seven direct-download candidates remain (physics, chemistry, biology, Islamic, English student book and the two Arabic volumes). Mathematics and French are present as pending candidates, not downloadable books. This is a source manifest, not proof that the books are imported into the live SQLite database.
+- **Regression coverage:** Added tests that reject a 240-page maths source for the current 140-page edition, accept a complete/80%-covered 140-page index, and keep page metadata in search, question-bank and audit queries. Updated the SQLite fallback-search fixture for the real `sources.pages` schema.
+- **Validation:** GitHub Actions run `46425257689` passed on `main` commit `2591f65471d55a1939d5a0f0e6b1a7b9fb53fb0e`: Python compilation, all 180 unit tests, JavaScript syntax, Mini App JavaScript and JSON validation.
+- **Production boundary:** No Wispbyte process or SQLite database was accessed, no live sync was started, and no PDF was downloaded or indexed in production. The source code and verified tests are on GitHub only.
+
 ## 2026-11-30 — Remove the fixed 2027 textbook gate and select editions per subject
 
 - **Reported correction:** The owner clarified that 2027 is not a required edition year. The system must use the latest official/verified edition available for each subject independently; different subjects and volumes may have different edition years.
