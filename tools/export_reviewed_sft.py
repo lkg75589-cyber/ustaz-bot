@@ -38,9 +38,24 @@ def _group_key(question):
     return re.sub(r"[^\w\u0600-\u06ff]+", " ", _clean(question).casefold()).strip()
 
 
-def _split(group, seed):
-    bucket = int(hashlib.sha256((seed + "|" + group).encode("utf-8")).hexdigest()[:8], 16) % 100
-    return "test" if bucket < 10 else "validation" if bucket < 20 else "train"
+def _assign_splits(groups, seed):
+    unique = sorted(set(groups), key=lambda group: hashlib.sha256((seed + "|" + group).encode("utf-8")).hexdigest())
+    if len(unique) == 1:
+        return {unique[0]: "train"}
+    if len(unique) == 2:
+        return {unique[0]: "train", unique[1]: "validation"}
+    assigned = {}
+    for group in unique:
+        bucket = int(hashlib.sha256((seed + "|" + group).encode("utf-8")).hexdigest()[:8], 16) % 100
+        assigned[group] = "test" if bucket < 10 else "validation" if bucket < 20 else "train"
+    # Guarantee all three partitions exist when at least three independent
+    # question groups exist, without ever splitting a group across partitions.
+    for required in ("train", "validation", "test"):
+        if required not in assigned.values():
+            donor = next(name for name in ("train", "validation", "test") if sum(v == name for v in assigned.values()) > 1)
+            candidate = next(group for group in unique if assigned[group] == donor)
+            assigned[candidate] = required
+    return assigned
 
 
 def export_approved_queue(database, output, *, seed="ustaz-v1"):
@@ -57,6 +72,13 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
 
     records = []
     seen = set()
+    valid_rows = []
+    for row, payload, question, group in valid_rows:
+        group = _group_key(question)
+        if not group:
+            raise ValueError("question has no usable text")
+        valid_rows.append((row, payload, question, group))
+    split_map = _assign_splits([item[3] for item in valid_rows], seed)
     for row in rows:
         payload = json.loads(row["payload"])
         if _contains_forbidden(payload):
@@ -72,10 +94,7 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
         subject = _clean(payload["subject"])
         if not all((question, answer, evidence, subject)):
             raise ValueError("approved record contains blank text")
-        group = _group_key(question)
-        if not group:
-            raise ValueError("question has no usable text")
-        split = _split(group, seed)
+        split = split_map[group]
         record_id = str(row["id"])
         if record_id in seen:
             raise ValueError("duplicate review item id")
