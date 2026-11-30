@@ -548,3 +548,27 @@ This file records development work performed on the repository. Each entry disti
 - **Cache safety:** Bumped CURRICULUM_PROFILE to v6 so any cached answer using the older catalogue behavior is not reused; updated cache-profile regression tests.
 - **Regression coverage:** Added tests for the exact two-message sequence shown by the owner, the first lesson title, and negative controls ensuring ordinary follow-ups are not captured.
 - **Validation:** GitHub Actions run 46441681918 passed on commit 7a888d80b273f13d4222fcd192bab6625d841278: Python compilation, all 197 unit tests, JavaScript syntax, extracted PWA JavaScript syntax, and JSON assets. No Wispbyte restart or production database access has occurred.
+
+
+## 2026-11-30 — Start the owned educational-AI foundation
+
+- **Owner direction:** Move beyond a thin provider-key chatbot toward an Iraqi curriculum-grounded educational AI system, including a future owned/fine-tuned model.
+- **Repository audit (initial):** Confirmed the current product is a single large `bot.py` Telegram/web application, SQLite-based textbook ingestion, several external LLM provider integrations, and a PWA. `requirements.txt` contains only lightweight bot/PDF dependencies; there is no existing dedicated model-training stack or owned model artifact in the repository.
+- **Important distinction:** Existing retrieval, prompts, curriculum catalogue safeguards, and provider routing are useful foundations, but they are not model training. No model has been trained in this change.
+- **Architecture plan:** Added `AI_DEVELOPMENT_PLAN.md` defining a staged path: audit current pipeline; build a held-out curriculum benchmark; strengthen verified textbook retrieval; prepare reviewed/permission-aware training data; benchmark open-weight multilingual/Arabic base models; run LoRA fine-tuning on suitable GPU infrastructure; deploy behind a separate authenticated model service with shadow testing and rollback.
+- **Data/privacy safeguards:** Do not train on private student chats by default; do not use unverified OCR or model-generated answers as ground truth; preserve book edition/page provenance; keep secrets and production database exports out of Git.
+- **Hosting safeguard:** Do not train or run heavy inference on Wispbyte without measured capacity. Previous import overloads make that host unsuitable for training; GitHub access does not include production DB, secrets, host metrics, or GPU resources.
+- **Next engineering task:** Continue the code audit to map prompt assembly, retrieval, cache, context, provider routing, and SQLite schema; then add a deterministic offline evaluation harness before changing model behavior.
+- **Validation:** Documentation-only change. No code, dependencies, production data, or deployment were changed. No training run was performed.
+
+
+## 2026-11-30 — Add first offline evaluation harness for the owned educational AI
+
+- **Pipeline audit findings:** `bot.py` currently combines SQLite FTS5 lexical retrieval, Arabic normalization/token matching, source/edition filters, prompt construction, student-scoped conversation history, cache handling, and fallback routing across external providers. This is a useful retrieval/application foundation, but it is not a trained or owned model. No embedding index or model-training pipeline is currently present.
+- **Evaluation foundation:** Added `ai_eval/case.schema.json` and `ai_eval/README.md` to define a traceable benchmark format with subject, grade, track, split, expected answer points, source edition/page, abstention expectations, and human-review provenance.
+- **Offline evaluator:** Added `tools/evaluate_educational_ai.py`, a standard-library-only JSONL validator and screening evaluator for required-phrase coverage, abstention agreement, and exact source/page citation metadata. It explicitly warns that these metrics do not establish semantic correctness.
+- **Regression tests:** Added `tests/test_ai_evaluation.py` for provenance enforcement, duplicate IDs, invalid splits, missing predictions, unknown prediction IDs, and metric calculation.
+- **CI:** Expanded Python compile validation to include `tools/`.
+- **Data safeguards:** The benchmark is intentionally not populated with guessed sixth-scientific facts. Only teacher-reviewed examples with permitted, page-verifiable sources should enter it. Student chats are not training data by default.
+- **Training boundary:** No model training, GPU job, external model download, production DB access, Wispbyte deployment, or student-data export occurred. The constrained bot host is not a training environment.
+- **Next:** Run CI for this branch, then expand the audit into the provider/prompt/retrieval interfaces and add reviewed benchmark cases once official textbook PDFs and human-verified answers are available.
