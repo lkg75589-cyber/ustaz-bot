@@ -1298,10 +1298,13 @@ _BOOK_EDITION_CACHE_LOCK = threading.Lock()
 
 
 def _book_edition_year(hit):
-    """يستخرج سنة نهاية الطبعة من الوصف أو السنة المسجلة أو عنوان الكتاب."""
-    text = " ".join(str(hit.get(k) or "") for k in ("edition_label", "year", "title"))
-    years = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", text)]
-    return max(years) if years else 0
+    """يستخرج سنة الطبعة مع إعطاء بيانات السنة المسجلة أولوية على العنوان."""
+    for key in ("edition_label", "year", "title"):
+        value = str(hit.get(key) or "")
+        years = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", value)]
+        if years:
+            return max(years)
+    return 0
 
 
 def _latest_student_book_years():
@@ -4893,7 +4896,9 @@ def _validate_official_book_pdf(path, book):
         normal = ar_norm(sample)
         markers = _BOOK_MARKERS.get(book["subject"], ())
         has_marker = bool(normal.strip() and markers and any(ar_norm(x) in normal for x in markers))
-        return actual, bool(normal.strip()), has_marker
+        if len(normal.strip()) >= 100 and markers and not has_marker:
+            raise RuntimeError("النص المستخرج من أول 15 صفحة لا يطابق مادة الكتاب المسجلة.")
+        return actual, bool(normal.strip())
     finally:
         doc.close()
 
@@ -5041,7 +5046,7 @@ def _read_official_book_batch(path, start_page, end_page):
 
 
 def _book_sync_index_one(item, path, chat_id):
-    actual, _has_text, _has_subject_marker = _validate_official_book_pdf(path, item)
+    actual, _has_text = _validate_official_book_pdf(path, item)
     state = _book_sync_prepare(item)
     if state["done"]:
         return {"done": True, "pages": actual, "chunks": 0, "source_id": state["source_id"]}
