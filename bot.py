@@ -1340,8 +1340,10 @@ def invalidate_book_edition_cache():
 
 
 def is_student_textbook_source(hit):
-    """يقبل أعلى طبعة مسجلة لكل مادة؛ لا يفترض أن كل المواد طبعتها 2027."""
+    """يقبل أعلى طبعة مسجلة فقط بعد ألا تكون حالتها مرشحاً غير معتمد."""
     if not is_student_book_title(hit):
+        return False
+    if str(hit.get("edition_status") or "").strip().lower() in {"candidate", "rejected", "pending"}:
         return False
     sub = hit.get("subject")
     year = _book_edition_year(hit)
@@ -4468,12 +4470,15 @@ def books_text():
             cur = r["subject"]
             lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
         eligible = is_student_textbook_source(r)
-        if eligible:
-            status = "📌 أعلى طبعة مسجّلة للمادة (مرشح؛ لم يُثبت رسمياً بعد)"
+        edition_status = str(r.get("edition_status") or "").strip().lower()
+        if edition_status == "candidate":
+            status = "⏳ مرشح غير معتمد؛ لا يُستخدم في إجابات الطلاب"
         elif not is_student_book_title(r):
             status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        elif eligible:
+            status = "✅ مؤهل حسب أحدث سنة مسجلة؛ راجع المصدر والطبعة"
         else:
-            status = "⚠️ غير مفعّل: لا توجد سنة طبعة قابلة للتحقق"
+            status = "⚠️ غير مفعّل: سنة الطبعة غير قابلة للتحقق أو ليست الأحدث"
         year = f" · الطبعة: {r.get('edition_label') or r['year']}" if (r.get("edition_label") or r.get("year")) else " · سنة الطبعة غير محددة"
         lines.append(
             f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
@@ -4486,6 +4491,32 @@ def books_text():
 @safe
 def cmd_books(m):
     for part in split_long(books_text()): say(m.chat.id, part)
+
+@bot.message_handler(commands=["bookapprove"])
+@owner_only
+@safe
+def cmd_bookapprove(m):
+    arg = _arg(m).strip()
+    if not arg.isdigit():
+        return reply(m, "الاستخدام: /bookapprove ID — بعد مراجعة غلاف الكتاب وسنة الطبعة ومصدره.")
+    source_id = int(arg)
+    with db() as con:
+        row = con.execute(
+            "SELECT id,title,subject,year,edition_label,edition_source_url,edition_status "
+            "FROM sources WHERE id=? AND kind='book'",
+            (source_id,)
+        ).fetchone()
+        if not row:
+            return reply(m, "لم أجد كتاباً بهذا المعرّف.")
+        if not row["year"] or not row["edition_source_url"]:
+            return reply(m, "لا يمكن اعتماد الكتاب: سنة الطبعة أو رابط المصدر غير مسجل.")
+        con.execute(
+            "UPDATE sources SET edition_status='approved',edition_checked_at=? WHERE id=?",
+            (now_iso(), source_id)
+        )
+    invalidate_book_edition_cache()
+    reply(m, f"✅ تم اعتماد <b>{esc(row['title'])}</b> بعد مراجعة المالك. أصبح مؤهلاً للبحث وفق أحدث طبعة مسجلة للمادة.")
+
 
 @bot.message_handler(commands=["delbook"])
 @admin_only
