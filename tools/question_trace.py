@@ -92,6 +92,7 @@ def append_trace(question, result=None, failed=False, channel="telegram", starte
                 "provider": str(attempt.get("provider") or "")[:80],
                 "status": str(attempt.get("status") or "unknown")[:20],
                 "elapsed_ms": max(0, int(attempt.get("elapsed_ms") or 0)),
+                "part": max(1, int(attempt.get("part") or 1)),
             })
     row = {
         "id": "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3),
