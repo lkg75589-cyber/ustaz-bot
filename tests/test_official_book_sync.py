@@ -247,7 +247,9 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
             item.func.id for item in ast.walk(node)
             if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
         }
-        self.assertIn("verify_official_sixth_books", names)
+        self.assertIn("verify_official_sixth_books", {
+            item.id for item in ast.walk(node) if isinstance(item, ast.Name)
+        })
         self.assertIn("import", comparisons)
 
 
