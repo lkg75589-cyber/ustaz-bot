@@ -46,6 +46,12 @@ def publish_metrics(metrics_path: str | Path, repo: str, branch: str, token: str
     api = "https://api.github.com/repos/" + repo + "/contents/" + urllib.parse.quote(path, safe="/")
     current = _github_request(api + "?ref=" + urllib.parse.quote(branch, safe=""), token)
     content = Path(metrics_path).read_bytes()
+    existing = current.get("content", "").replace("\\n", "")
+    try:
+        if base64.b64decode(existing) == content:
+            return ""
+    except Exception:
+        pass
     payload = {
         "message": "Update anonymous question-path dashboard metrics",
         "content": base64.b64encode(content).decode("ascii"),
@@ -70,7 +76,7 @@ def main(argv=None) -> int:
     if metrics.get("status") != "live":
         parser.error("No dashboard events found; refusing to publish empty metrics")
     commit_url = publish_metrics(args.output, args.repo, args.branch, token)
-    print(json.dumps({"status": "published", "total_questions": metrics["total_questions"],
+    print(json.dumps({"status": "published" if commit_url else "unchanged", "total_questions": metrics["total_questions"],
                       "commit_url": commit_url}, ensure_ascii=False))
     return 0
 
