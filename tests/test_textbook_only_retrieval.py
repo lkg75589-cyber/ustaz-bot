@@ -140,6 +140,8 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             "كتاب الفيزياء السادس العلمي للمتميزين 2027",
             "ملزمة كيمياء السادس العلمي 2027",
             "كتاب الاحياء المؤشر 2027",
+            "كتاب الفرنسي السادس العلمي 2027",
+            "كتاب الفرنسي المنهج القديم السادس العلمي 2025",
         ):
             with self.subTest(title=title):
                 self.assertFalse(helpers["is_student_textbook_source"]({
@@ -147,6 +149,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
                 }))
         self.assertFalse(helpers["is_student_textbook_source"]({
             "kind": "qa", "title": "كتاب الاحياء 2027"
+        }))
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "title": "كتاب الفرنسي المنهج الجديد للسادس العلمي 2025", "year": 2025
         }))
 
     def test_unknown_subject_does_not_search_across_all_books(self):
