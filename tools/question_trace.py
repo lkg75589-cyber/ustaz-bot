@@ -85,6 +85,14 @@ def append_trace(question, result=None, failed=False, channel="telegram", starte
         {"key": "model", "label": "النموذج / المزوّد", "status": "error" if failed else ("ok" if provider else "unknown"), "provider": provider or "غير محدد", "elapsed_ms": None},
         {"key": "answer", "label": "إنتاج الجواب", "status": "error" if failed else ("ok" if answer.strip() else "empty"), "elapsed_ms": elapsed},
     ]
+    attempts = []
+    for attempt in (meta.get("provider_attempts") or [])[:12]:
+        if isinstance(attempt, dict):
+            attempts.append({
+                "provider": str(attempt.get("provider") or "")[:80],
+                "status": str(attempt.get("status") or "unknown")[:20],
+                "elapsed_ms": max(0, int(attempt.get("elapsed_ms") or 0)),
+            })
     row = {
         "id": "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3),
         "ts": now,
@@ -98,6 +106,7 @@ def append_trace(question, result=None, failed=False, channel="telegram", starte
         "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
         "elapsed_ms": elapsed,
         "stages": stages,
+        "provider_attempts": attempts,
         "sources": _clean_sources(hits),
         "source_count": len(hits),
     }
