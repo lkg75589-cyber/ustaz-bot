@@ -62,7 +62,7 @@ def load_validator():
 class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_manifest_contains_only_unambiguous_candidate_books(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
-        self.assertEqual(len(books), 7)
+        self.assertEqual(len(books), 8)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
         for item in books:
@@ -73,16 +73,20 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
             })
             self.assertGreater(item["pages"], 20)
             self.assertTrue(item["source_page"].startswith("https://"))
-            self.assertIn(item["subject"], {"physics", "chemistry", "biology", "islamic", "arabic", "english"})
+            self.assertIn(item["subject"], {"physics", "chemistry", "biology", "islamic", "arabic", "english", "french"})
 
     def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
-        self.assertEqual(subjects, {"physics", "chemistry", "biology", "islamic", "arabic", "english"})
+        self.assertEqual(subjects, {"physics", "chemistry", "biology", "islamic", "arabic", "english", "french"})
         arabic = [item for item in books if item["subject"] == "arabic"]
         self.assertEqual({item["pages"] for item in arabic}, {164, 112})
         self.assertTrue(any("الجزء الاول" in item["title"] for item in arabic))
         self.assertTrue(any("الجزء الثاني" in item["title"] for item in arabic))
+        french = [item for item in books if item["subject"] == "french"]
+        self.assertEqual(len(french), 1)
+        self.assertEqual(french[0]["pages"], 80)
+        self.assertEqual(french[0]["year"], 2027)
 
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
         pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
