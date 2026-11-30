@@ -47,7 +47,15 @@ def _local_url(value, default):
     host=parsed.hostname.lower()
     try:
         address=ipaddress.ip_address(host)
-        private_host=address.is_private or address.is_loopback
+        if address.version == 4:
+            private_host = (
+                address.is_loopback
+                or address in ipaddress.ip_network("10.0.0.0/8")
+                or address in ipaddress.ip_network("172.16.0.0/12")
+                or address in ipaddress.ip_network("192.168.0.0/16")
+            )
+        else:
+            private_host = address.is_loopback or address in ipaddress.ip_network("fc00::/7")
     except ValueError:
         private_host=host == "localhost" or host.endswith((".local",".lan",".internal"))
     if not private_host:
