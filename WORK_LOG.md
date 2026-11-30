@@ -604,3 +604,10 @@ This file records development work performed on the repository. Each entry disti
 - **Regression test:** Added a slow-provider test asserting the pipeline returns close to its configured deadline and records a timeout.
 - **Safety:** This changes only the open PR #56 feature branch. It does not connect the pipeline to the live bot, alter production settings, merge any PR, or deploy anything.
 - **Validation:** GitHub Actions is expected to run the updated suite; the new test has not yet been confirmed by CI at the time of this log entry.
+
+
+## 2026-11-30 — Tighten private-network validation for no-key model endpoints
+
+- **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
+- **Fix:** Restrict literal IPv4 endpoints to loopback and RFC1918 ranges; restrict literal IPv6 endpoints to loopback and unique-local fc00::/7. Keep the documented local hostnames supported.
+- **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
