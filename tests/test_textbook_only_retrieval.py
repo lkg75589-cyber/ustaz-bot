@@ -53,6 +53,14 @@ def load_helpers(search_results=None, registered_sources=None):
         rows = list(search_results or [])
         allowed = kwargs.get("source_ids")
         if allowed is not None:
+            id_by_title = {
+                row.get("title"): row.get("id", index + 1)
+                for index, row in enumerate(source_rows)
+            }
+            rows = [
+                {**row, "source_id": row.get("source_id", id_by_title.get(row.get("title")))}
+                for row in rows
+            ]
             rows = [row for row in rows if row.get("source_id") in allowed]
         return rows
 
@@ -98,6 +106,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         args, kwargs = calls[0]
         self.assertEqual(args, ("اشرح الوراثة", "biology", 5))
         self.assertEqual(kwargs["kinds"], ("book",))
+        self.assertEqual(kwargs["source_ids"], [1])
         self.assertEqual(kwargs["exclude_ct"], ("front", "exercise"))
 
     def test_answer_search_never_uses_default_mixed_sources(self):
@@ -106,7 +115,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         )
         result = helpers["search_textbook_chunks"]("احسب المسألة", "math")
         self.assertEqual(result, [])
-        self.assertEqual(calls[0][1], {"kinds": ("book",)})
+        self.assertEqual(calls[0][1], {"kinds": ("book",), "source_ids": [1]})
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([
