@@ -99,7 +99,7 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         )
         self.assertIn("الأعداد المركبة", answer)
         self.assertIn("الوحدة التخيلية", answer)
-        self.assertIn("ليس تلخيصاً متحققاً من صفحات PDF", answer)
+        self.assertIn("ليس اقتباساً أو تلخيصاً متحققاً من صفحات PDF", answer)
         self.assertIn("إذا فرعك أدبي", answer)
 
     def test_first_topic_followup_returns_the_actual_first_lesson(self):
