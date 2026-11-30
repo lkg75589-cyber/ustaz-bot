@@ -152,10 +152,15 @@ def audit_one(item: dict, markers: dict) -> dict:
         with fitz.open(str(path)) as doc:
             actual_pages = len(doc)
             # Search further into the book so scanned covers/front matter do not cause false mismatches.
-            sample = " ".join(
+            page_samples = [
                 doc[index].get_text("text") or ""
                 for index in range(min(50, actual_pages))
-            )
+            ]
+            sample = " ".join(page_samples)
+            extractable_pages = sum(bool(value.strip()) for value in page_samples)
+            metadata = doc.metadata or {}
+            pdf_title = str(metadata.get("title") or "").strip()[:100]
+            pdf_author = str(metadata.get("author") or "").strip()[:80]
         sample_norm = normalize(sample)
         subject_markers = markers.get(item["subject"], ())
         marker_match = None
@@ -190,6 +195,10 @@ def audit_one(item: dict, markers: dict) -> dict:
             "pages": actual_pages,
             "page_note": page_note,
             "size_mb": round(size_mb, 1),
+            "extractable_pages": extractable_pages,
+            "text_chars": len(sample_norm.strip()),
+            "pdf_title": pdf_title,
+            "pdf_author": pdf_author,
             "marker": "match" if marker_match else (
                 "mismatch" if marker_match is False else "insufficient"
             ),
@@ -204,6 +213,10 @@ def audit_one(item: dict, markers: dict) -> dict:
             "pages": None,
             "page_note": "",
             "size_mb": None,
+            "extractable_pages": None,
+            "text_chars": None,
+            "pdf_title": "",
+            "pdf_author": "",
             "marker": "",
             "issues": str(error)[:220],
             "file_id": item["drive_id"],
@@ -223,23 +236,27 @@ def main():
         print(
             f"{result['status']}: pages={result['page_note']} "
             f"size={result['size_mb']}MB marker={result['marker']} "
+            f"text_pages={result['extractable_pages']}/50 chars={result['text_chars']} "
+            f"pdf_title={result['pdf_title']!r} pdf_author={result['pdf_author']!r} "
             f"detail={result['issues']}",
             flush=True,
         )
 
     headings = [
-        "| الكتاب | المادة | النتيجة | الصفحات الفعلية | الحجم MB | مؤشر المادة | ملاحظات |",
-        "|---|---|---:|---:|---:|---|---|",
+        "| الكتاب | المادة | النتيجة | الصفحات الفعلية | الحجم MB | صفحات بنص/50 | بيانات PDF | مؤشر المادة | ملاحظات |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
     ]
     for result in results:
         headings.append(
-            "| {title} | {subject} | {status} | {pages} {note} | {size} | {marker} | {issues} |".format(
+            "| {title} | {subject} | {status} | {pages} {note} | {size} | {text_pages} | {metadata} | {marker} | {issues} |".format(
                 title=str(result["title"]).replace("|", "/"),
                 subject=result["subject"],
                 status=result["status"],
                 pages=result["pages"] if result["pages"] is not None else "—",
                 note=f"({result['page_note']})" if result["page_note"] else "",
                 size=result["size_mb"] if result["size_mb"] is not None else "—",
+                text_pages=f"{result['extractable_pages']} ({result['text_chars']} chars)" if result["extractable_pages"] is not None else "—",
+                metadata=("; ".join(x for x in (result["pdf_title"], result["pdf_author"]) if x) or "—").replace("|", "/"),
                 marker=result["marker"] or "—",
                 issues=(result["issues"] or "—").replace("|", "/"),
             )
