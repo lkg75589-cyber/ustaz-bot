@@ -1014,11 +1014,12 @@ function admPrices() {
 function admTraces() {
   if (S.qtrace) {
     const t = S.qtrace;
-    const status = { ok: 'تم', partial: 'جزئي', empty: 'فارغ', missing: 'غير متوفر', error: 'خطأ', unknown: 'غير معروف' };
+    const status = { ok: 'تم', partial: 'جزئي', empty: 'فارغ', missing: 'غير متوفر', error: 'خطأ', unknown: 'غير معروف', success: 'نجح', failed: 'فشل', skipped: 'تخطّاه النظام' };
     return `<div class="row between" style="margin-bottom:10px"><button class="chip" data-act="traceBack">← رجوع للسجل</button><span class="muted small">${esc(t.id || '')}</span></div>
       <div class="card"><div class="h2">السؤال</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.question || '')}</div>
       <div class="muted small" style="margin-top:8px">${esc(t.created_at || '')} · ${esc(t.subject || 'المادة غير محددة')} · ${esc(t.channel || '')}</div></div>
       <div class="h2">مسار المعالجة</div><div class="card">${(t.stages || []).map((s,n)=>`<div class="li"><span class="badge">${n+1}</span><div class="t">${esc(s.label || s.key)}<div class="muted small">${esc(status[s.status] || s.status || '')}${s.provider ? ' · '+esc(s.provider) : ''}${s.elapsed_ms != null ? ' · '+s.elapsed_ms+' ms' : ''}</div></div></div>`).join('')}</div>
+      <div class="h2">بوابات الذكاء الاصطناعي</div><div class="card">${(t.provider_attempts || []).map((p,n)=>`<div class="li"><span class="badge">${n+1}</span><div class="t">${esc(p.provider || 'مزود')}<div class="muted small">${esc(status[p.status] || p.status || '')} · ${p.elapsed_ms || 0} ms</div></div></div>`).join('') || '<div class="empty">لا توجد محاولات مزوّد مسجلة (قد يكون الجواب من الكاش أو الفهرس).</div>'}</div>
       <div class="h2">المصادر المسترجعة (${t.source_count || 0})</div><div class="card">${(t.sources || []).map(x=>`<div class="li"><div class="t">${esc(x.title || x.book || x.source || 'مصدر')}${x.page ? '<div class="muted small">صفحة '+esc(x.page)+'</div>' : ''}${x.excerpt ? '<div class="muted small" style="white-space:pre-wrap;margin-top:5px">'+esc(x.excerpt)+'</div>' : ''}</div></div>`).join('') || '<div class="empty">ماكو مصادر مسجلة لهذا السؤال.</div>'}</div>
       <div class="h2">الجواب النهائي</div><div class="card" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.answer || 'لم ينتج جواب.')}</div>`;
   }
