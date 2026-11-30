@@ -74,11 +74,11 @@ def local_providers():
     llama_base=os.getenv("LLAMA_CPP_BASE_URL","http://127.0.0.1:8080")
     for model in llama_models:
         if model: providers.append(("llama.cpp:"+model,llama_cpp_provider(model,llama_base)))
-    providers.extend(local_providers())
     return providers
 
 def configured_providers():
     providers=[]
     for name,fn in (("openai",openai_compatible("openai",endpoint_env="OPENAI_BASE_URL",key_env="OPENAI_API_KEY",model_env="OPENAI_MODEL")),("anthropic",anthropic()),("gemini",gemini())):
         if fn: providers.append((name,fn))
+    providers.extend(local_providers())
     return providers
