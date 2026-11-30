@@ -162,9 +162,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
-        current_book = {"kind": "book", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
+        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v3"}
         legacy_book = {"kind": "book"}
-        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
+        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v3"}
         self.assertTrue(helpers["textbook_cache_is_safe"]([current_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([legacy_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([worksheet]))
