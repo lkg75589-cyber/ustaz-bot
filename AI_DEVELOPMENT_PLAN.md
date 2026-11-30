@@ -55,3 +55,12 @@ Deploy the model as a separate service, shadow-test against the existing route, 
 - Existing textbook indexing is SQLite-based and designed for bounded, resumable ingestion.
 - Wispbyte has previously been overloaded by book ingestion; it is not an appropriate place to train or host a large model without measured capacity.
 - GitHub access does not provide access to Wispbyte runtime, production SQLite, secrets, or GPU resources.
+
+
+## Phase 3 implementation — reviewed-data training pipeline
+
+- `tools/export_reviewed_sft.py` exports only approved rows from the isolated teacher review queue. It requires answer + evidence + source title + edition + page + reviewer provenance, rejects nested student/private-data keys, and does not read conversation history.
+- Related normalized question duplicates are grouped into the same deterministic split. With three or more independent question groups, train/validation/test are all populated; with fewer groups the exporter avoids fabricating independent holdout data.
+- `training/train_lora.py` is an optional CUDA-only LoRA/QLoRA runner. It requires an explicit base-model choice, minimum reviewed sample counts, and writes a reproducibility manifest including dataset SHA-256 and evaluation metrics. The held-out test split is never loaded by the trainer.
+- Heavy ML dependencies are isolated under `training/`; they are not added to the production bot requirements or Wispbyte image.
+- No training has been run and no adapter/model artifact is claimed. The reviewed queue must first contain enough real teacher-approved examples; a free hosted GPU may be used when available, but it is not guaranteed.
