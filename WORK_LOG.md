@@ -611,3 +611,12 @@ This file records development work performed on the repository. Each entry disti
 - **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
 - **Fix:** Restrict literal IPv4 endpoints to loopback and RFC1918 ranges; restrict literal IPv6 endpoints to loopback and unique-local fc00::/7. Keep the documented local hostnames supported.
 - **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
+
+
+## 2026-11-30 — Filter textbook edition eligibility before retrieval limits
+
+- **Bug:** `search_textbook_chunks` previously called the general FTS search with its small candidate limit, then removed older or ineligible editions. A corpus dominated by older editions could consume all candidate slots and hide matching passages from the newest eligible student book.
+- **Fix:** Determine the latest eligible edition for the requested subject, collect only its eligible source IDs, and pass those IDs into `search_chunks`. Both FTS5 and LIKE fallback SQL now constrain source IDs before ranking/limits; the final eligibility check remains as defense in depth.
+- **Regression coverage:** Added a fixture with fourteen older-edition hits ahead of a matching current-edition hit and asserted that only the current edition is searched/returned. Existing subject, book-only, and content-type restrictions remain in place.
+- **Scope:** This is an isolated retrieval correction on the open PR #56 branch. No production database, live traffic, default routing, merge, or deployment was changed.
+- **Validation:** The updated commit has not yet produced a visible GitHub Actions run for its head SHA; do not treat CI as passed until a run is available.
