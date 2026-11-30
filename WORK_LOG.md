@@ -616,3 +616,10 @@ This file records development work performed on the repository. Each entry disti
 - **Compute reality:** No local computer or guaranteed free GPU is available to this workflow. Colab/Kaggle free GPU access may be used interactively when available, but neither is a persistent or guaranteed training server. A notebook owner must sign in and supply the reviewed JSONL file; repository access alone cannot access their cloud session.
 - **Training status:** No approved production review DB was accessible, no training dataset has been exported from production, no base model was selected, and no weights were downloaded or trained. No adapter is claimed.
 - **Safety:** This work is on a new draft feature branch stacked on PR #56. No production route, production database, secret, merge, or deployment was changed.
+
+
+## 2026-11-30 — Tighten private-network validation for no-key model endpoints
+
+- **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
+- **Fix:** Restrict literal IPv4 endpoints to loopback and RFC1918 ranges; restrict literal IPv6 endpoints to loopback and unique-local fc00::/7. Keep the documented local hostnames supported.
+- **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
