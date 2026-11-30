@@ -11,7 +11,7 @@ def telegram_summary(summary):
     totals=summary.get("totals",{}); lines=["📊 مراقبة الأستاذ الذكي",f"الطلبات المسجلة: {totals.get('requests',0)}",f"مرشحة للمراجعة: {totals.get('candidate_for_review',0)}",f"تعارض نماذج: {totals.get('conflict_review',0)}",f"تحتاج مراجعة: {totals.get('review_required',0)}","حالة المسارات والنماذج:"]
     for label,key in (("مسار","stages"),("نموذج","providers")):
         for name,counts in sorted(summary.get(key,{}).items()): lines.append(f"{label} {name}: "+", ".join(f"{s}={n}" for s,n in sorted(counts.items())))
-    return "\\n".join(lines)
+    return "\n".join(lines)
 def serve(events,host="127.0.0.1",port=8765,token=""):
     if host not in {"127.0.0.1","::1","localhost"} and len(token)<24: raise ValueError("remote monitoring requires a token of at least 24 characters")
     class Handler(BaseHTTPRequestHandler):
