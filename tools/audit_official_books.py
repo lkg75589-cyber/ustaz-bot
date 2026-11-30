@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import subprocess
 import tempfile
 import unicodedata
 from pathlib import Path
@@ -144,6 +145,37 @@ def normalize(value: str) -> str:
     return re.sub(r"\s+", " ", value).lower()
 
 
+
+def ocr_cover_pages(path: Path, subject: str) -> tuple[str, int]:
+    """OCR a small number of image-only opening pages on the ephemeral CI runner."""
+    languages = {
+        "english": "eng",
+        "french": "ara+fra+eng",
+    }.get(subject, "ara+eng")
+    output = []
+    processed = 0
+    with fitz.open(str(path)) as doc:
+        for index in range(min(8, len(doc))):
+            page = doc[index]
+            native_text = page.get_text("text") or ""
+            if len(native_text.strip()) >= 80:
+                continue
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False)
+            try:
+                result = subprocess.run(
+                    ["tesseract", "stdin", "stdout", "-l", languages, "--psm", "6"],
+                    input=pixmap.tobytes("png"),
+                    capture_output=True,
+                    timeout=35,
+                    check=False,
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                break
+            processed += 1
+            if result.returncode == 0 and result.stdout:
+                output.append(result.stdout.decode("utf-8", errors="ignore"))
+    return " ".join(output), processed
+
 def audit_one(item: dict, markers: dict) -> dict:
     path = None
     try:
@@ -163,11 +195,31 @@ def audit_one(item: dict, markers: dict) -> dict:
             pdf_author = str(metadata.get("author") or "").strip()[:80]
         sample_norm = normalize(sample)
         subject_markers = markers.get(item["subject"], ())
-        marker_match = None
+        text_marker_match = None
         if len(sample_norm.strip()) >= 100 and subject_markers:
-            marker_match = any(
+            text_marker_match = any(
                 normalize(marker) in sample_norm for marker in subject_markers
             )
+
+        ocr_sample, ocr_pages = "", 0
+        if text_marker_match is not True:
+            ocr_sample, ocr_pages = ocr_cover_pages(path, item["subject"])
+        ocr_norm = normalize(ocr_sample)
+        ocr_marker_match = bool(subject_markers) and any(
+            normalize(marker) in ocr_norm for marker in subject_markers
+        )
+        metadata_norm = normalize(" ".join((pdf_title, pdf_author)))
+        metadata_marker_match = bool(subject_markers) and any(
+            normalize(marker) in metadata_norm for marker in subject_markers
+        )
+        marker_match = text_marker_match is True or ocr_marker_match
+
+        metadata_years = [
+            int(value) for value in re.findall(
+                r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)", " ".join((pdf_title, pdf_author))
+            )
+        ]
+        metadata_years = sorted(set(metadata_years))
 
         expected = item.get("pages")
         claims = [
@@ -184,10 +236,12 @@ def audit_one(item: dict, markers: dict) -> dict:
         issues = []
         if not page_match:
             issues.append("page-count conflict")
-        if marker_match is False:
-            issues.append("subject marker mismatch")
-        if marker_match is None:
-            issues.append("not enough extractable cover text")
+        if not marker_match and not metadata_marker_match:
+            issues.append("subject marker not found in text/OCR/metadata")
+        elif not marker_match and metadata_marker_match:
+            issues.append("subject appears in PDF metadata only")
+        if metadata_years and item.get("year") and int(item["year"]) not in metadata_years:
+            issues.append("PDF metadata year differs from listed edition")
         return {
             "title": item["title"],
             "subject": item["subject"],
@@ -197,10 +251,16 @@ def audit_one(item: dict, markers: dict) -> dict:
             "size_mb": round(size_mb, 1),
             "extractable_pages": extractable_pages,
             "text_chars": len(sample_norm.strip()),
+            "ocr_pages": ocr_pages,
+            "ocr_marker": ocr_marker_match,
+            "metadata_marker": metadata_marker_match,
+            "metadata_years": metadata_years,
             "pdf_title": pdf_title,
             "pdf_author": pdf_author,
-            "marker": "match" if marker_match else (
-                "mismatch" if marker_match is False else "insufficient"
+            "marker": "text" if text_marker_match is True else (
+                "ocr" if ocr_marker_match else (
+                    "metadata-only" if metadata_marker_match else "not-found"
+                )
             ),
             "issues": "; ".join(issues),
             "file_id": item["drive_id"],
@@ -215,6 +275,10 @@ def audit_one(item: dict, markers: dict) -> dict:
             "size_mb": None,
             "extractable_pages": None,
             "text_chars": None,
+            "ocr_pages": 0,
+            "ocr_marker": False,
+            "metadata_marker": False,
+            "metadata_years": [],
             "pdf_title": "",
             "pdf_author": "",
             "marker": "",
@@ -237,18 +301,20 @@ def main():
             f"{result['status']}: pages={result['page_note']} "
             f"size={result['size_mb']}MB marker={result['marker']} "
             f"text_pages={result['extractable_pages']}/50 chars={result['text_chars']} "
+            f"ocr_pages={result['ocr_pages']} ocr_marker={result['ocr_marker']} "
+            f"metadata_marker={result['metadata_marker']} metadata_years={result['metadata_years']} "
             f"pdf_title={result['pdf_title']!r} pdf_author={result['pdf_author']!r} "
             f"detail={result['issues']}",
             flush=True,
         )
 
     headings = [
-        "| الكتاب | المادة | النتيجة | الصفحات الفعلية | الحجم MB | صفحات بنص/50 | بيانات PDF | مؤشر المادة | ملاحظات |",
-        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| الكتاب | المادة | النتيجة | الصفحات الفعلية | الحجم MB | صفحات بنص/50 | صفحات OCR | بيانات PDF | مؤشر المادة | ملاحظات |",
+        "|---|---|---:|---:|---:|---:|---:|---|---|---|",
     ]
     for result in results:
         headings.append(
-            "| {title} | {subject} | {status} | {pages} {note} | {size} | {text_pages} | {metadata} | {marker} | {issues} |".format(
+            "| {title} | {subject} | {status} | {pages} {note} | {size} | {text_pages} | {ocr_pages} | {metadata} | {marker} | {issues} |".format(
                 title=str(result["title"]).replace("|", "/"),
                 subject=result["subject"],
                 status=result["status"],
@@ -256,6 +322,7 @@ def main():
                 note=f"({result['page_note']})" if result["page_note"] else "",
                 size=result["size_mb"] if result["size_mb"] is not None else "—",
                 text_pages=f"{result['extractable_pages']} ({result['text_chars']} chars)" if result["extractable_pages"] is not None else "—",
+                ocr_pages=result["ocr_pages"],
                 metadata=("; ".join(x for x in (result["pdf_title"], result["pdf_author"]) if x) or "—").replace("|", "/"),
                 marker=result["marker"] or "—",
                 issues=(result["issues"] or "—").replace("|", "/"),
