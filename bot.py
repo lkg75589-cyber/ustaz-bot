@@ -11351,6 +11351,26 @@ def _restart():
     try: os.execv(sys.executable, [sys.executable] + sys.argv)
     except Exception as e: log.error("restart failed: %s", e); os._exit(3)
 
+DASHBOARD_PUBLISH_INTERVAL = _int("DASHBOARD_PUBLISH_INTERVAL", 300, 60, 3600)
+
+def dashboard_metrics_publish_loop():
+    """Publish only aggregate counters periodically when an explicit token is configured."""
+    time.sleep(30)
+    command = [sys.executable, os.path.join(APP_DIR, "tools", "publish_dashboard_metrics.py"),
+               "--events", _DASHBOARD_METRICS_PATH]
+    while True:
+        try:
+            proc = subprocess.run(command, cwd=APP_DIR, env=os.environ.copy(),
+                                  capture_output=True, text=True, timeout=75)
+            if proc.returncode == 0:
+                log.info("dashboard metrics: %s", (proc.stdout or "updated").strip()[:240])
+            else:
+                log.warning("dashboard metrics publish failed (exit %s): %s",
+                            proc.returncode, (proc.stderr or "no details")[-240:])
+        except Exception as exc:
+            log.warning("dashboard metrics publisher unavailable: %s", str(exc)[:160])
+        time.sleep(DASHBOARD_PUBLISH_INTERVAL)
+
 def update_loop():
     time.sleep(20)
     while True:
@@ -11413,6 +11433,12 @@ def main():
     threading.Thread(target=maintenance_loop, daemon=True, name="maint").start()
     threading.Thread(target=provider_health_loop, daemon=True, name="provider-health").start()
     threading.Thread(target=remind_loop, daemon=True, name="remind").start()
+    if _DASHBOARD_METRICS_ENABLED:
+        if _env("DASHBOARD_GITHUB_TOKEN"):
+            threading.Thread(target=dashboard_metrics_publish_loop, daemon=True, name="dashboard-metrics").start()
+            log.info("anonymous dashboard metrics enabled; publishing every %d seconds", DASHBOARD_PUBLISH_INTERVAL)
+        else:
+            log.warning("dashboard metrics recording enabled; auto-publishing disabled until DASHBOARD_GITHUB_TOKEN is configured")
     if GH_REPO: threading.Thread(target=update_loop, daemon=True, name="ghupdate").start(); log.info("🔁 تحديث تلقائي من GitHub: %s@%s كل %d د", GH_REPO, GH_BRANCH, GH_EVERY)
     if NGROK_TOKEN: threading.Thread(target=ngrok_loop, daemon=True, name="ngrok").start()
     elif not WEB["url"] or CF_TUNNEL_TOKEN: threading.Thread(target=tunnel_loop, daemon=True, name="tunnel").start()
