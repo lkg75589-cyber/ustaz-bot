@@ -17,6 +17,12 @@ class EducationalAIPipelineTests(unittest.TestCase):
   self.assertEqual(run_parallel_pipeline("سؤال",stages={"retrieval":lambda:[]},providers=[]).decision,"review_required")
  def test_worker_limit_is_bounded(self):
   with self.assertRaises(ValueError): run_parallel_pipeline("سؤال",stages={},max_workers=99)
+ def test_pipeline_returns_at_deadline_without_waiting_for_slow_provider(self):
+  import time
+  started=time.monotonic()
+  result=run_parallel_pipeline("سؤال",stages={},providers=[("slow",lambda q:(time.sleep(0.3) or "جواب"))],timeout=0.03)
+  self.assertLess(time.monotonic()-started,0.15)
+  self.assertEqual(result.models[0].status,"timeout")
  def test_review_queue_requires_provenance_and_excludes_student_data(self):
   with tempfile.TemporaryDirectory() as tmp:
    queue=ReviewQueue(Path(tmp)/"review.sqlite")
