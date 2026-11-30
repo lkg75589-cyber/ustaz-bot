@@ -73,7 +73,7 @@ class TextbookQuestionBankTests(unittest.TestCase):
         ))
         self.assertTrue(any(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-            and n.func.id == "is_student_textbook_source"
+            and n.func.id == "is_latest_student_textbook_source"
             for n in ast.walk(node)
         ))
 
