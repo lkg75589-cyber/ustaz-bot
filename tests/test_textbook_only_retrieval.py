@@ -318,6 +318,8 @@ class SourceIdSqlFilterTests(unittest.TestCase):
         )
         namespace = {
             "sqlite3": sqlite3,
+            # search_chunks is extracted in isolation, so provide its module-level subject map.
+            "SUBJECTS": {"biology": {"name": "Biology"}, "general": {"name": "General"}},
             "logging": logging,
             "log": logging.getLogger("test-search"),
             "db": lambda: conn,
