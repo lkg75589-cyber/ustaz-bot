@@ -2991,7 +2991,8 @@ def _record_dashboard_event(result=None, failed=False):
         log.warning("dashboard metrics append failed", exc_info=True)
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    _META.v = {}
+    if globals().get("_DASHBOARD_METRICS_ENABLED", False):
+        _META.v = {}
     result = None
     failed = False
     try:
@@ -3006,7 +3007,8 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
         failed = True
         raise
     finally:
-        _record_dashboard_event(result, failed)
+        if globals().get("_DASHBOARD_METRICS_ENABLED", False):
+            _record_dashboard_event(result, failed)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
