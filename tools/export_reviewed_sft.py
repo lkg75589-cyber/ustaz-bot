@@ -17,7 +17,7 @@ def _clean(value):
     return " ".join(unicodedata.normalize("NFKC", str(value)).split()).strip()
 
 def _group_key(question):
-    return re.sub(r"[^\\w\\u0600-\\u06ff]+", " ", _clean(question).casefold()).strip()
+    return re.sub(r"[^\w\u0600-\u06ff]+", " ", _clean(question).casefold()).strip()
 
 def _assign_splits(groups, seed):
     unique = sorted(set(groups), key=lambda g: hashlib.sha256((seed + "|" + g).encode()).hexdigest())
@@ -69,13 +69,13 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
         if record_id in seen:
             raise ValueError("duplicate review item id")
         seen.add(record_id)
-        user = f"المادة: {subject}\\nالسؤال: {question}\\nأجب اعتماداً على الدليل الموثق فقط."
-        assistant = (f"{answer}\\n\\nالمصدر: {_clean(payload['source_title'])}، "
-                     f"الطبعة: {_clean(payload['edition'])}، الصفحة: {_clean(payload['page'])}.\\n"
+        user = f"المادة: {subject}\nالسؤال: {question}\nأجب اعتماداً على الدليل الموثق فقط."
+        assistant = (f"{answer}\n\nالمصدر: {_clean(payload['source_title'])}، "
+                     f"الطبعة: {_clean(payload['edition'])}، الصفحة: {_clean(payload['page'])}.\n"
                      f"الدليل المعتمد: {evidence}")
         records.append({
             "id": record_id, "split": split_map[group],
-            "text": f"### المستخدم\\n{user}\\n\\n### الأستاذ\\n{assistant}",
+            "text": f"### المستخدم\n{user}\n\n### الأستاذ\n{assistant}",
             "provenance": {
                 "subject": subject, "source_title": _clean(payload["source_title"]),
                 "edition": _clean(payload["edition"]), "page": _clean(payload["page"]),
@@ -86,7 +86,7 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as stream:
         for record in records:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
     counts = {name: sum(item["split"] == name for item in records) for name in ("train", "validation", "test")}
     return {"approved_records": len(records), "splits": counts, "output": str(output)}
 
