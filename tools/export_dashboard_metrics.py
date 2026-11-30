@@ -16,7 +16,8 @@ STAGE_ALIASES = {
     "context": ("context", "intent", "classify", "understand"),
     "retrieval": ("retrieval", "search", "textbook", "source"),
     "evidence": ("evidence", "citation", "verify"),
-    "parallel_ai": ("parallel_ai", "provider", "model"),
+    "parallel_ai": ("parallel_ai", "provider"),
+    "model": ("model",),
     "answer": ("answer", "compose", "respond"),
     "abstain": ("abstain",),
     "error": ("error",),
@@ -93,7 +94,7 @@ def export_metrics(events_path: str | Path, output_path: str | Path) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--events", default="data/educational_ai_events.jsonl")
+    parser.add_argument("--events", default="data/dashboard_events.jsonl")
     parser.add_argument("--output", default="dashboard/data/metrics.json")
     args = parser.parse_args(argv)
     metrics = export_metrics(args.events, args.output)
