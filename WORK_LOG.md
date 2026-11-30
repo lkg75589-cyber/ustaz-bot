@@ -595,3 +595,12 @@ This file records development work performed on the repository. Each entry disti
 - Live bot integration remains disabled: `_ask_one` still uses the existing provider router. This PR only adds the no-key local adapters to the educational AI provider registry and pipeline foundation; no student questions are sent to them yet. Do not configure a public unauthenticated model endpoint.
 
 - Follow-up validation note: the first CI attempts caught escaped-newline formatting in the new tests; the test source was corrected to use real line breaks before the current validation run.
+
+
+## 2026-11-30 — Enforce the parallel AI pipeline response deadline
+
+- **Issue found during review:** The pipeline used a `ThreadPoolExecutor` context manager. Even after `as_completed(..., timeout=...)` raised a timeout, leaving the context manager called `shutdown(wait=True)`, so a slow provider could still hold the caller until its worker finished. The advertised pipeline deadline therefore did not bound response latency.
+- **Fix:** Explicitly shut down the executor with `wait=False, cancel_futures=True` after collecting completed work and marking unfinished tasks as timed out. Queued tasks are cancelled; already-running provider calls are not forcibly killed and remain bounded by their own request-level timeout.
+- **Regression test:** Added a slow-provider test asserting the pipeline returns close to its configured deadline and records a timeout.
+- **Safety:** This changes only the open PR #56 feature branch. It does not connect the pipeline to the live bot, alter production settings, merge any PR, or deploy anything.
+- **Validation:** GitHub Actions is expected to run the updated suite; the new test has not yet been confirmed by CI at the time of this log entry.
