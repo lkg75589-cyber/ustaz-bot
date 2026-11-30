@@ -93,6 +93,10 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         titles = {item["title"] for item in pending}
         self.assertEqual(len(pending), 6)
         self.assertTrue(any(item["subject"] == "math" for item in pending))
+        math = next(item for item in pending if item["subject"] == "math")
+        self.assertEqual(math["pages"], 140)
+        self.assertEqual(math["year"], 2027)
+        self.assertTrue(math["external_download_url"].startswith("https://teraboxlink.com/"))
         self.assertTrue(any(item["subject"] == "english" and "الطالب" in item["title"] for item in pending))
         english_student = next(item for item in pending if item["subject"] == "english" and "الطالب" in item["title"])
         self.assertEqual(english_student["backup_drive_id"], "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV")
