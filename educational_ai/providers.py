@@ -43,6 +43,15 @@ def _local_url(value, default):
     parsed=urlsplit(value)
     if parsed.scheme not in {"http","https"} or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("local model endpoint must be an http(s) URL without embedded credentials")
+    import ipaddress
+    host=parsed.hostname.lower()
+    try:
+        address=ipaddress.ip_address(host)
+        private_host=address.is_private or address.is_loopback
+    except ValueError:
+        private_host=host == "localhost" or host.endswith((".local",".lan",".internal"))
+    if not private_host:
+        raise ValueError("no-key model endpoints must use localhost or a private-network hostname/IP")
     return value
 
 def ollama_provider(model, base_url=None):
