@@ -151,9 +151,10 @@ def audit_one(item: dict, markers: dict) -> dict:
         size_mb = path.stat().st_size / (1024 * 1024)
         with fitz.open(str(path)) as doc:
             actual_pages = len(doc)
+            # Search further into the book so scanned covers/front matter do not cause false mismatches.
             sample = " ".join(
                 doc[index].get_text("text") or ""
-                for index in range(min(15, actual_pages))
+                for index in range(min(50, actual_pages))
             )
         sample_norm = normalize(sample)
         subject_markers = markers.get(item["subject"], ())
