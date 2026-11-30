@@ -3019,7 +3019,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
             _record_dashboard_event(result, failed)
-        if _append_question_trace and _env("QUESTION_TRACE_ENABLED", "1").lower() in ("1", "true", "yes", "on"):
+        if _append_question_trace and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on"):
             try:
                 _append_question_trace(question, result, failed, channel, trace_started, getattr(_META, "v", {}) or {})
             except Exception:
