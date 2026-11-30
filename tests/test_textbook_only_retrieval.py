@@ -38,7 +38,7 @@ def load_helpers(search_results=None):
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"}),
         "threading": __import__("threading"),
         "time": __import__("time"),
-        "_BOOK_EDITION_CACHE": {"at": __import__("time").time(), "years": {"math": 2027, "physics": 2027, "biology": 2027, "english": 2027, "french": 2025}},
+        "_BOOK_EDITION_CACHE": {"at": __import__("time").time(), "years": {"math": 2027, "physics": 2027, "biology": 2027, "english": 2027, "french": 2027}},
         "_BOOK_EDITION_CACHE_LOCK": __import__("threading").Lock(),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
@@ -80,6 +80,23 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         }))
         self.assertTrue(helpers["is_student_textbook_source"]({
             "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي", "year": 2027
+        }))
+
+    def test_current_2027_french_book_is_not_rejected_for_having_80_pages(self):
+        helpers, _calls = load_helpers()
+        self.assertTrue(helpers["is_student_book_title"]({
+            "kind": "book", "subject": "french", "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80
+        }))
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "french", "title": "كتاب الفرنسي السادس العلمي 2027",
+            "year": 2027, "pages": 80
+        }))
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "french", "title": "كتاب الفرنسي المنهج الجديد 2025",
+            "year": 2025, "pages": 173
+        }))
+        self.assertFalse(helpers["is_student_book_title"]({
+            "kind": "book", "subject": "french", "title": "كتاب الفرنسي المنهج القديم 2025", "pages": 80
         }))
 
     def test_student_textbook_classifier_rejects_unknown_or_old_editions(self):
