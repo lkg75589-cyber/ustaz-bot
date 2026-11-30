@@ -61,7 +61,7 @@ def load_validator():
 
 class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_manifest_contains_nine_direct_download_books_with_unique_ids(self):
-        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         self.assertEqual(len(books), 9)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
@@ -71,12 +71,13 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
                 "math", "physics", "chemistry", "biology", "islamic",
                 "english", "arabic", "french"
             })
-            self.assertIn("2027", item["title"])
+            self.assertGreaterEqual(int(item["year"]), 2000)
+            self.assertLessEqual(int(item["year"]), 2035)
             self.assertGreater(item["pages"], 20)
             self.assertTrue(item["source_page"].startswith("https://eduiiq.com/book/"))
 
     def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
-        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
         self.assertEqual(subjects, {
             "math", "physics", "chemistry", "biology", "islamic",
@@ -88,12 +89,23 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertTrue(any("الجزء الثاني" in item["title"] for item in arabic))
 
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
-        pending = literal_assignment(module_tree(), "SIXTH_2027_BOOKS_PENDING")
+        pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
         titles = {item["title"] for item in pending}
         self.assertEqual(len(pending), 3)
         self.assertTrue(any("نشاط الانكليزي" in title for title in titles))
         self.assertTrue(any("ادب الانكليزي" in title for title in titles))
         self.assertTrue(all(item["reason"] for item in pending))
+
+    def test_manifest_stores_an_edition_year_per_book(self):
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
+        self.assertTrue(all(isinstance(item.get("year"), int) for item in books))
+        self.assertTrue(all(2000 <= item["year"] <= 2035 for item in books))
+
+    def test_sync_persists_the_per_book_year_instead_of_a_global_2027(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("year=book_edition_year(item)", source)
+        self.assertIn("UPDATE sources SET kind='book',year=?", source)
+        self.assertNotIn("UPDATE sources SET kind='book',year=2027", source)
 
     def test_french_is_a_supported_sixth_scientific_subject(self):
         tree = module_tree()
@@ -198,7 +210,8 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
     def test_partial_books_are_hidden_until_successful_completion(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("'book_sync'", source)
-        self.assertIn("UPDATE sources SET kind='book',year=2027", source)
+        self.assertIn("UPDATE sources SET kind='book',year=?", source)
+        self.assertIn("year=book_edition_year(item)", source)
         self.assertIn("CREATE TABLE IF NOT EXISTS book_sync_jobs", source)
         node = function_node(module_tree(), "_book_sync_index_one")
         names = {
