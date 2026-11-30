@@ -623,3 +623,6 @@ This file records development work performed on the repository. Each entry disti
 - **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
 - **Fix:** Restrict literal IPv4 endpoints to loopback and RFC1918 ranges; restrict literal IPv6 endpoints to loopback and unique-local fc00::/7. Keep the documented local hostnames supported.
 - **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
+
+
+- **Dataset minimization:** The exporter requires the teacher-verified evidence excerpt but no longer copies the excerpt verbatim into model training targets. It retains only a SHA-256 integrity hash alongside source/page/reviewer metadata, reducing copyrighted-text reproduction risk while keeping provenance auditable.
