@@ -55,8 +55,12 @@ class SearchFallbackRankingTests(unittest.TestCase):
                 id INTEGER PRIMARY KEY,
                 title TEXT,
                 kind TEXT,
+                pages INTEGER,
                 year INTEGER,
-                round TEXT
+                round TEXT,
+                edition_label TEXT,
+                edition_source_url TEXT,
+                edition_status TEXT
             );
             CREATE TABLE chunks (
                 raw TEXT,
