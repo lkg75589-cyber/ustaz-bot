@@ -147,6 +147,16 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
                 "/tmp/book.pdf", {"subject": "math", "pages": 240}
             )
 
+    def test_pdf_validation_finds_subject_after_scanned_cover_and_front_matter(self):
+        namespace, FakeFitz = load_validator()
+        pages = [""] * 20 + ["كتاب الرياضيات السادس العلمي"] * 220
+        namespace["fitz"] = FakeFitz(pages)
+        count, has_text = namespace["_validate_official_book_pdf"](
+            "/tmp/book.pdf", {"subject": "math", "pages": 240}
+        )
+        self.assertEqual(count, 240)
+        self.assertTrue(has_text)
+
     def test_pdf_validation_rejects_wrong_subject_cover(self):
         namespace, FakeFitz = load_validator()
         namespace["fitz"] = FakeFitz(["كتاب الفيزياء السادس العلمي"] * 240)
