@@ -22,6 +22,7 @@ def load_curriculum_helpers():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted_functions = {
         "resolve_study_subject", "curriculum_catalogue_response", "is_curriculum_subject_reply",
+        "is_curriculum_catalogue_followup",
     }
     wanted_assignments = {
         "_SIXTH_SCIENTIFIC_CHAPTER_OUTLINES", "_CURRICULUM_ORDINALS", "_SUBJ_KW",
@@ -98,8 +99,35 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         )
         self.assertIn("الأعداد المركبة", answer)
         self.assertIn("الوحدة التخيلية", answer)
-        self.assertIn("ليس تلخيصاً متحققاً من صفحات PDF", answer)
+        self.assertIn("ليس اقتباساً أو تلخيصاً متحققاً من صفحات PDF", answer)
         self.assertIn("إذا فرعك أدبي", answer)
+
+    def test_first_topic_followup_returns_the_actual_first_lesson(self):
+        combined_question = (
+            "عن شنو يحچي الفصل الاول بالرياضيات للسادس اعدادي "
+            "وشنو اول موضوع بالفصل"
+        )
+        answer = self.helpers["curriculum_catalogue_response"](combined_question, "math")
+        self.assertIn("أول درس بالفصل الأول", answer)
+        self.assertIn("الحاجة إلى توسيع مجموعة الأعداد الحقيقية", answer)
+        self.assertIn("x² = -1", answer)
+        self.assertNotIn("المفهوم الأساسي للموضوع", answer)
+
+    def test_curriculum_catalogue_followup_is_detected_only_after_a_chapter_question(self):
+        check = self.helpers["is_curriculum_catalogue_followup"]
+        recent = [
+            {"role": "user", "content": "عن شنو يحچي الفصل الاول بالرياضيات للسادس اعدادي"},
+            {"role": "assistant", "content": "الفصل الأول بالرياضيات هو الأعداد المركبة"},
+        ]
+        self.assertTrue(check("وشنو اول موضوع بالفصل", recent))
+        self.assertTrue(check("وشنو اول درس بالفصل", recent))
+        self.assertFalse(check("وضح اكثر", recent))
+        self.assertFalse(check("حل المثال", recent))
+        unrelated = [
+            {"role": "user", "content": "حل المعادلة 2x + 5 = 9"},
+            {"role": "assistant", "content": "الحل هو x=2"},
+        ]
+        self.assertFalse(check("وشنو اول موضوع بالفصل", unrelated))
 
     def test_student_reply_with_subject_continues_the_pending_catalogue_question(self):
         recent = [
@@ -162,6 +190,7 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         }
         self.assertIn("resolve_study_subject", calls)
         self.assertIn("curriculum_catalogue_response", calls)
+        self.assertIn("is_curriculum_catalogue_followup", calls)
 
 
 if __name__ == "__main__":
