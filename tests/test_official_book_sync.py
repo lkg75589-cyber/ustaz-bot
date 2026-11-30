@@ -164,6 +164,16 @@ def function_node(tree, name):
 
 
 class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
+    def test_owner_approval_is_required_to_activate_candidate_textbooks(self):
+        node = function_node(module_tree(), "cmd_bookapprove")
+        decorators = {
+            item.id for item in node.decorator_list if isinstance(item, ast.Name)
+        }
+        self.assertIn("owner_only", decorators)
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("edition_status='approved'", source)
+        self.assertIn("edition_source_url", source[source.index("def cmd_bookapprove"):source.index("def cmd_delbook")])
+
     def test_sync_uses_page_batches_and_never_calls_whole_file_ingestion(self):
         tree = module_tree()
         node = function_node(tree, "sync_official_sixth_books")
