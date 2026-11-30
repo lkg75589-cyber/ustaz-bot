@@ -4776,6 +4776,7 @@ SIXTH_SCIENTIFIC_BOOKS_PENDING = (
     {"subject": "islamic", "title": "كتاب الإسلامية السادس العلمي 2026-2027", "pages": 164, "year": 2027,
      "edition_label": "2026-2027",
      "source_page": "https://manahijuna.net/كتاب-الاسلامية-للصف-السادس-العلمي/",
+     "external_download_url": "https://teraboxlink.com/s/1SJoMJGZ_Y2d7Yr4Qxc-nEQ",
      "backup_drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY",
      "backup_source_page": "https://eduiiq.com/book/a61/",
      "reason": "المصدر الأحدث (مناهجنا، تحديث 16/11/2026) يذكر 164 صفحة وطبعة 2026-2027 لكن التنزيل عبر TeraBox/Telegram. نسخة EDUIIQ الاحتياطية فتحت بنجاح، لكن metadata داخل PDF يذكر 2022؛ لذلك لا تُستورد ولا تُعتمد."},
