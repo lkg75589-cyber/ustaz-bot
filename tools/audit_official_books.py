@@ -216,7 +216,7 @@ def audit_one(item: dict, markers: dict) -> dict:
 
         metadata_years = [
             int(value) for value in re.findall(
-                r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)", " ".join((pdf_title, pdf_author))
+                r"(?<!\d)(?:19|20)\d{2}(?!\d)", " ".join((pdf_title, pdf_author))
             )
         ]
         metadata_years = sorted(set(metadata_years))
