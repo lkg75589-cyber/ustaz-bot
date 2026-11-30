@@ -21,7 +21,7 @@ def normalize(value):
 def load_curriculum_helpers():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted_functions = {
-        "resolve_study_subject", "curriculum_catalogue_response",
+        "resolve_study_subject", "curriculum_catalogue_response", "is_curriculum_subject_reply",
     }
     wanted_assignments = {
         "_SIXTH_SCIENTIFIC_CHAPTER_OUTLINES", "_CURRICULUM_ORDINALS",
@@ -98,8 +98,27 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         )
         self.assertIn("الأعداد المركبة", answer)
         self.assertIn("الوحدة التخيلية", answer)
-        self.assertIn("ليس اقتباساً من PDF", answer)
+        self.assertIn("ليس تلخيصاً متحققاً من صفحات PDF", answer)
         self.assertIn("إذا فرعك أدبي", answer)
+
+    def test_student_reply_with_subject_continues_the_pending_catalogue_question(self):
+        recent = [
+            {"role": "user", "content": "شنو اول موضوع بكتاب السادس اعدادي"},
+            {"role": "assistant", "content": "حتى أحدد لك أول موضوع بدون تخمين، اكتب اسم المادة أولاً"},
+        ]
+        check = self.helpers["is_curriculum_subject_reply"]
+        self.assertTrue(check("رياضيات", recent))
+        self.assertFalse(check("رياضيات وفيزياء", recent))
+        self.assertFalse(check("رياضيات", [
+            {"role": "assistant", "content": "هلا، شلون أساعدك؟"},
+        ]))
+
+    def test_literary_track_is_not_answered_with_scientific_record(self):
+        answer = self.helpers["curriculum_catalogue_response"](
+            "شنو الفصل الاول بالرياضيات للسادس الادبي", ""
+        )
+        self.assertIn("يخص السادس العلمي", answer)
+        self.assertNotIn("الأعداد المركبة", answer)
 
     def test_unverified_subject_chapter_does_not_get_fabricated(self):
         answer = self.helpers["curriculum_catalogue_response"](
