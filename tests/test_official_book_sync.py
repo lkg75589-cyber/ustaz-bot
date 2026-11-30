@@ -54,6 +54,7 @@ def load_validator():
         "fitz": FakeFitz(["كتاب الرياضيات السادس العلمي"] * 240),
         "ar_norm": lambda value: (value or "").replace("ة", "ه").lower(),
         "_BOOK_MARKERS": markers,
+        "re": __import__("re"),
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace, FakeFitz
@@ -177,6 +178,23 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "عدد الصفحات"):
             namespace["_validate_official_book_pdf"](
                 "/tmp/book.pdf", {"subject": "math", "pages": 240}
+            )
+
+    def test_pdf_validation_accepts_matching_printed_edition_year(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي 2026-2027"] * 240)
+        pages, has_text = namespace["_validate_official_book_pdf"](
+            "/tmp/book.pdf", {"subject": "math", "pages": 240, "year": 2027}
+        )
+        self.assertEqual(pages, 240)
+        self.assertTrue(has_text)
+
+    def test_pdf_validation_rejects_conflicting_printed_edition_year(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي 2025-2026"] * 240)
+        with self.assertRaisesRegex(RuntimeError, "سنة الطبعة على الغلاف"):
+            namespace["_validate_official_book_pdf"](
+                "/tmp/book.pdf", {"subject": "math", "pages": 240, "year": 2027}
             )
 
     def test_pdf_validation_rejects_wrong_subject_cover(self):
