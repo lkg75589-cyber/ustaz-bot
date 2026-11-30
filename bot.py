@@ -1211,7 +1211,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if source_ids is not None:
                 source_ids = tuple(int(value) for value in source_ids)
                 if not source_ids: return []
-                sql += f" AND c.source_id IN ({",".join("?" * len(source_ids))})"; params += list(source_ids)
+                sql += f" AND c.source_id IN ({','.join('?' * len(source_ids))})"; params += list(source_ids)
             if _CM["ok"] and only_ct: sql += f" AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
@@ -1228,7 +1228,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if source_ids is not None:
                 source_ids = tuple(int(value) for value in source_ids)
                 if not source_ids: return []
-                inner += f" AND source_id IN ({",".join("?" * len(source_ids))})"; params += list(source_ids)
+                inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params += list(source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
