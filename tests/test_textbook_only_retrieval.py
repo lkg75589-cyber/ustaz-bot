@@ -65,13 +65,13 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([
-            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
-            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "edition_status": "approved"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027", "edition_status": "approved"},
             {"kind": "mulzama", "subject": "biology", "title": "ملزمة الاحياء 2027"},
             {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح", "biology")
-        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
+        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "edition_status": "approved"}])
 
     def test_student_textbook_classifier_keeps_current_student_activity_book(self):
         helpers, _calls = load_helpers()
@@ -89,7 +89,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         }))
         self.assertTrue(helpers["is_student_textbook_source"]({
             "kind": "book", "subject": "french", "title": "كتاب الفرنسي السادس العلمي 2027",
-            "year": 2027, "pages": 80
+            "year": 2027, "pages": 80, "edition_status": "approved"
         }))
         self.assertFalse(helpers["is_student_textbook_source"]({
             "kind": "book", "subject": "french", "title": "كتاب الفرنسي المنهج الجديد 2025",
@@ -109,6 +109,13 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         approved = dict(base, edition_status="approved")
         self.assertFalse(helpers["is_student_textbook_source"](candidate))
         self.assertTrue(helpers["is_student_textbook_source"](approved))
+
+    def test_unverified_legacy_book_is_not_used_without_owner_approval(self):
+        helpers, _calls = load_helpers()
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "biology",
+            "title": "كتاب الاحياء السادس العلمي 2027", "year": 2027,
+        }))
 
     def test_student_textbook_classifier_rejects_unknown_or_old_editions(self):
         helpers, _calls = load_helpers()
