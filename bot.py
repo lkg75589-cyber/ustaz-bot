@@ -5172,6 +5172,108 @@ def official_book_sync_status():
     return "\n".join(out)
 
 
+def verify_official_sixth_books(chat_id):
+    """يفحص ملفات Drive المرشحة دون فهرسة أو تغيير قاعدة البيانات أو تشغيل OCR."""
+    if fitz is None:
+        return say(chat_id, "❌ فحص PDF يحتاج مكتبة PyMuPDF المثبتة على الاستضافة.")
+    if not _OFFICIAL_BOOK_SYNC_LOCK.acquire(blocking=False):
+        return say(chat_id, "⏳ توجد عملية كتب أخرى تعمل حالياً. أعد طلب الفحص بعد انتهائها.")
+
+    _BOOK_SYNC_STOP.clear()
+    items = list(SIXTH_SCIENTIFIC_BOOKS)
+    known_ids = {str(x.get("drive_id") or "") for x in items}
+    for pending in SIXTH_SCIENTIFIC_BOOKS_PENDING:
+        backup_id = str(pending.get("backup_drive_id") or "")
+        if backup_id and backup_id not in known_ids:
+            items.append({
+                "drive_id": backup_id,
+                "subject": pending["subject"],
+                "title": pending["title"],
+                "pages": None,
+                "page_claims": pending.get("page_claims", ""),
+                "source_page": pending.get("backup_source_page") or pending.get("source_page", ""),
+            })
+            known_ids.add(backup_id)
+
+    report = [
+        "🔎 <b>فحص ملفات الكتب — بدون استيراد</b>",
+        "هذا الفحص لا يضيف كتباً إلى قاعدة البيانات ولا يشغّل OCR أو بنك الأسئلة.",
+    ]
+    try:
+        for index, item in enumerate(items, 1):
+            if _BOOK_SYNC_STOP.is_set():
+                report.append("⏸️ أوقف المالك الفحص عند الحد الآمن.")
+                break
+            path = None
+            try:
+                say(chat_id, f"🔎 ({index}/{len(items)}) أفحص ملف: {esc(item['title'])}")
+                path = _download_official_book_to_temp(item)
+                doc = fitz.open(str(path))
+                try:
+                    actual_pages = len(doc)
+                    sample = " ".join(
+                        doc[i].get_text("text") or ""
+                        for i in range(min(15, actual_pages))
+                    )
+                finally:
+                    doc.close()
+
+                normal = ar_norm(sample)
+                markers = _BOOK_MARKERS.get(item["subject"], ())
+                marker_match = None
+                if len(normal.strip()) >= 100 and markers:
+                    marker_match = any(ar_norm(marker) in normal for marker in markers)
+
+                expected = item.get("pages")
+                if expected:
+                    page_match = abs(actual_pages - int(expected)) <= 2
+                    page_text = f"{actual_pages}/{int(expected)} صفحة"
+                else:
+                    claims = [
+                        int(value) for value in re.findall(
+                            r"(?<!\d)\d{2,4}(?!\d)", str(item.get("page_claims") or "")
+                        )
+                    ]
+                    page_match = bool(claims and actual_pages in claims)
+                    page_text = f"{actual_pages} صفحة؛ المطالبات: " + (
+                        "/".join(str(x) for x in sorted(set(claims))) if claims else "غير محسومة"
+                    )
+
+                flags = []
+                if not page_match:
+                    flags.append("عدد الصفحات يحتاج حسم")
+                if marker_match is False:
+                    flags.append("النص المستخرج لا يطابق المادة")
+                if marker_match is None:
+                    flags.append("النص غير كافٍ؛ يلزم فحص الغلاف يدوياً")
+                size_mb = path.stat().st_size / (1024 * 1024)
+                if flags:
+                    report.append(
+                        f"⚠️ <b>{esc(item['title'])}</b>: {page_text} · {size_mb:.1f}MB — {esc('، '.join(flags))}"
+                    )
+                else:
+                    report.append(
+                        f"✅ <b>{esc(item['title'])}</b>: تطابق أولي {page_text} · {size_mb:.1f}MB"
+                    )
+                time.sleep(0.5)
+            except Exception as error:
+                report.append(f"❌ <b>{esc(item['title'])}</b>: {esc(str(error)[:180])}")
+            finally:
+                if path:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                gc.collect()
+
+        report.append("")
+        report.append("⚠️ نتيجة التطابق الأولي ليست اعتماداً نهائياً؛ يجب مراجعة الغلاف وسنة الطبعة قبل تفعيل الكتاب.")
+        report.append("لم يتم استيراد أي ملف. للاستيراد لاحقاً استخدم /syncbooks import بعد اعتماد نتيجة الفحص.")
+        say(chat_id, "\n".join(report), disable_web_page_preview=True)
+    finally:
+        _OFFICIAL_BOOK_SYNC_LOCK.release()
+
+
 def sync_official_sixth_books(chat_id, import_books=False):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
     if not import_books:
@@ -5272,6 +5374,10 @@ def cmd_syncbooks(m):
         return reply(m, "⏸ طلبت إيقاف المزامنة. ستنتهي الدفعة الحالية ثم تحفظ نقطة الاستكمال.")
     if mode == "status":
         return say(m.chat.id, official_book_sync_status())
+    if mode == "verify":
+        reply(m, "🔎 سأفحص ملفات PDF المتاحة فقط؛ لن أستوردها ولن أشغّل OCR أو بنك الأسئلة.")
+        threading.Thread(target=verify_official_sixth_books, args=(m.chat.id,), daemon=True).start()
+        return
     if mode in ("", "list"):
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
@@ -5280,7 +5386,7 @@ def cmd_syncbooks(m):
         reply(m, "⏳ سأبدأ/أستكمل المزامنة بالدفعات الصغيرة. لن أعيد الصفحات التي حُفظت سابقاً.")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
         return
-    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
+    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks verify</code> لفحص PDF دون استيراد · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
 
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
