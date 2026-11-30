@@ -24,9 +24,9 @@ Install a CUDA-compatible PyTorch build for the chosen runtime, then:
 
 ```bash
 pip install -r training/requirements.txt
-python training/train_lora.py \\
-  --model <approved-base-model-id> \\
-  --dataset training/data/reviewed_sft.jsonl \\
+python training/train_lora.py \
+  --model <approved-base-model-id> \
+  --dataset training/data/reviewed_sft.jsonl \
   --output training/output/ustaz-lora
 ```
 
