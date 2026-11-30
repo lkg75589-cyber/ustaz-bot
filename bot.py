@@ -5218,7 +5218,11 @@ def sync_official_sixth_books(chat_id, import_books=False):
                     except Exception: pass
                 gc.collect()
         with db() as con:
-            ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND year=2027 AND chunks>0").fetchone()["n"])
+            ready_rows = [dict(row) for row in con.execute(
+                "SELECT title,subject,kind,pages,year,edition_label FROM sources "
+                "WHERE kind='book' AND chunks>0 AND subject IS NOT NULL"
+            ).fetchall()]
+        ready = sum(1 for row in ready_rows if row.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(row))
         out = ["📚 <b>تقرير مزامنة كتب السادس العلمي</b>"] + results
         out.append(f"\nالكتب المفهرسة والمعتمدة حالياً: {ready}")
         out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حتى تستقر فهرسة الكتب.")
