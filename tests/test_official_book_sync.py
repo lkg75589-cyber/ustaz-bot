@@ -189,6 +189,15 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertEqual(pages, 240)
         self.assertTrue(has_text)
 
+    def test_pdf_validation_accepts_arabic_indic_printed_edition_year(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي ٢٠٢٦-٢٠٢٧"] * 240)
+        pages, has_text = namespace["_validate_official_book_pdf"](
+            "/tmp/book.pdf", {"subject": "math", "pages": 240, "year": 2027}
+        )
+        self.assertEqual(pages, 240)
+        self.assertTrue(has_text)
+
     def test_pdf_validation_rejects_conflicting_printed_edition_year(self):
         namespace, FakeFitz = load_validator()
         namespace["fitz"] = FakeFitz(["كتاب الرياضيات السادس العلمي 2025-2026"] * 240)
