@@ -584,3 +584,12 @@ This file records development work performed on the repository. Each entry disti
 - **Tests/CI:** Added tests for parallel agreement/disagreement, bounded worker settings, audit privacy, provenance-required review, student-data rejection, and both monitoring summaries. Python compile CI now includes the educational_ai package.
 - **Important integration boundary:** This foundation is intentionally not wired into live ask-one handling, Telegram owner review commands, or the existing PWA yet. It does not send production student traffic to multiple providers, change production SQLite, deploy to Wispbyte, or train model weights. Those require a separate integration and acceptance pass.
 - **PR:** Draft PR #56 is stacked on the existing educational AI foundation PR #55; neither PR is merged. GitHub Actions validation is queued/running for PR #56.
+
+
+## 2026-11-30 — Add API-key-free local model connectivity
+
+- Added no-key inference adapters for Ollama (`/api/chat`) and llama.cpp (`/v1/chat/completions`) using local/self-hosted HTTP endpoints.
+- `OLLAMA_MODELS` and `LLAMA_CPP_MODELS` allow multiple local models to be discovered as separate providers for the existing bounded parallel pipeline. No Authorization header or API credential is used by these adapters.
+- Added endpoint validation (HTTP(S) only; reject embedded username/password), mocked adapter tests, multi-model discovery tests, and no-API-key discovery coverage.
+- Runtime constraint: the inference server must already be running and reachable from the bot host. `127.0.0.1` means the bot host itself. This code does not install Ollama, download model weights, or provision compute. Wispbyte's current resource limitations mean an Ollama daemon/model should not be assumed to fit there; a separate machine/server with a reachable private endpoint may be required.
+- Live bot integration remains disabled: `_ask_one` still uses the existing provider router. This PR only adds the no-key local adapters to the educational AI provider registry and pipeline foundation; no student questions are sent to them yet. Do not configure a public unauthenticated model endpoint.
