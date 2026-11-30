@@ -56,6 +56,7 @@ class SearchFallbackRankingTests(unittest.TestCase):
                 title TEXT,
                 kind TEXT,
                 year INTEGER,
+                pages INTEGER DEFAULT 0,
                 round TEXT
             );
             CREATE TABLE chunks (
@@ -65,8 +66,8 @@ class SearchFallbackRankingTests(unittest.TestCase):
                 subject TEXT,
                 source_id INTEGER
             );
-            INSERT INTO sources(id, title, kind, year, round)
-            VALUES (1, 'كتاب الأحياء', 'book', 2025, '');
+            INSERT INTO sources(id, title, kind, year, pages, round)
+            VALUES (1, 'كتاب الأحياء', 'book', 2025, 402, '');
         """)
         # أول 400 مقطع تحتوي كلمة عامة واحدة فقط؛ المقطع الأشد صلة يأتي بعدها.
         self.connection.executemany(
