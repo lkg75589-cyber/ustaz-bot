@@ -73,7 +73,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
             })
             self.assertGreater(item["pages"], 20)
             self.assertTrue(item["source_page"].startswith("https://"))
-            self.assertIn(item["subject"], {"physics", "islamic", "arabic"})
+            self.assertIn(item["subject"], {"physics", "chemistry", "biology", "islamic", "arabic"})
 
     def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
