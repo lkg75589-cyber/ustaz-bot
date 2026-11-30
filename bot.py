@@ -7121,12 +7121,14 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
     """كل سؤال يُفكَّر به ويُجاب وحده من المنهج، ثم تُجمع الأجوبة."""
     qs = split_questions(question)
     if not qs: return None
-    answers, allhits, seen = [], [], set()
+    answers, allhits, seen, all_attempts = [], [], set(), []
     per = 900 if len(qs) <= 3 else 700
     for i, q in enumerate(qs, 1):
         a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None,
                         kw.get("from_image", False), (i, len(qs)), nocache=kw.get("nocache", False),
                         history_before_id=kw.get("history_before_id"))
+        for attempt in (getattr(_META, "v", {}) or {}).get("provider_attempts", []) or []:
+            if isinstance(attempt, dict): all_attempts.append({**attempt, "part": i})
         answers.append(f"**❓ السؤال {i}:** {q[:140]}\n\n{a}")
         for x in h:
             if x["raw"] not in seen: seen.add(x["raw"]); allhits.append(x)
@@ -7135,7 +7137,7 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
         src = "miniapp" if channel == "app" else "telegram"
         db_save_message(uid, "user", kw.get("shown") or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     touch_activity(uid, 1)
-    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject}
+    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject, "provider_attempts": all_attempts}
     return ans, allhits[:6]
 
 def show_mat_choices(m, rows, head):
