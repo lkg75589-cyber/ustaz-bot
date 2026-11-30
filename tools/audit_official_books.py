@@ -43,7 +43,7 @@ def load_manifest():
                 "drive_id": file_id,
                 "subject": item["subject"],
                 "title": item["title"],
-                "pages": None,
+                "pages": item.get("backup_pages"),
                 "page_claim_values": item.get("page_claim_values", []),
                 "year": item.get("year"),
                 "edition_label": item.get("edition_label", ""),
