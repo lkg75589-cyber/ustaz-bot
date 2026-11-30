@@ -83,11 +83,12 @@ def main():
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=compute_dtype,
         )
+    model_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     model = AutoModelForCausalLM.from_pretrained(
         args.model,
         device_map="auto",
         quantization_config=quantization,
-        torch_dtype=torch.float16 if not args.qlora else None,
+        torch_dtype=model_dtype,
     )
     if args.qlora:
         model = prepare_model_for_kbit_training(model)
