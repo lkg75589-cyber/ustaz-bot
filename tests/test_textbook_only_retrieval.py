@@ -62,6 +62,11 @@ def load_helpers(search_results=None, registered_sources=None):
                 for row in rows
             ]
             rows = [row for row in rows if row.get("source_id") in allowed]
+            rows = [
+                ({k: v for k, v in row.items() if k != "source_id"}
+                 if "source_id" not in (search_results or [])[index] else row)
+                for index, row in enumerate(rows)
+            ]
         return rows
 
     namespace = {
