@@ -39,6 +39,7 @@ def load_validator():
             return self.value
 
     class FakeDocument(list):
+        metadata = {}
         def close(self):
             pass
 
