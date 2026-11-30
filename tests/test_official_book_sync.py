@@ -219,6 +219,21 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         self.assertIn("_source_add_raw", names)
         self.assertIn("_book_sync_reconcile", names)
 
+    def test_pdf_preflight_verify_is_non_ingesting_and_does_not_run_question_generation(self):
+        node = function_node(module_tree(), "verify_official_sixth_books")
+        names = {
+            item.func.id for item in ast.walk(node)
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+        }
+        self.assertIn("_download_official_book_to_temp", names)
+        self.assertIn("fitz", {
+            item.id for item in ast.walk(node) if isinstance(item, ast.Name)
+        })
+        self.assertNotIn("_book_sync_index_one", names)
+        self.assertNotIn("_source_add_raw", names)
+        self.assertNotIn("ocr_pdf_pages", names)
+        self.assertNotIn("qcfg_set", names)
+
     def test_owner_can_check_status_and_request_safe_stop(self):
         node = function_node(module_tree(), "cmd_syncbooks")
         comparisons = {
@@ -226,7 +241,13 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
             if isinstance(item, ast.Constant) and isinstance(item.value, str)
         }
         self.assertIn("status", comparisons)
+        self.assertIn("verify", comparisons)
         self.assertIn("stop", comparisons)
+        names = {
+            item.func.id for item in ast.walk(node)
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+        }
+        self.assertIn("verify_official_sixth_books", names)
         self.assertIn("import", comparisons)
 
 
