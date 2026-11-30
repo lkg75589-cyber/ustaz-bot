@@ -81,7 +81,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertEqual(subjects, {"physics", "chemistry", "biology", "islamic", "arabic", "english", "french"})
         arabic = [item for item in books if item["subject"] == "arabic"]
         self.assertEqual({item["pages"] for item in arabic}, {164, 112})
-        self.assertTrue(any("الجزء الاول" in item["title"] for item in arabic))
+        self.assertTrue(any("الجزء الأول" in item["title"] for item in arabic))
         self.assertTrue(any("الجزء الثاني" in item["title"] for item in arabic))
         french = [item for item in books if item["subject"] == "french"]
         self.assertEqual(len(french), 1)
