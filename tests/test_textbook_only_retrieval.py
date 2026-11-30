@@ -99,6 +99,17 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             "kind": "book", "subject": "french", "title": "كتاب الفرنسي المنهج القديم 2025", "pages": 80
         }))
 
+    def test_unapproved_candidate_books_are_not_used_for_student_answers(self):
+        helpers, _calls = load_helpers()
+        base = {
+            "kind": "book", "subject": "biology",
+            "title": "كتاب الاحياء السادس العلمي 2027", "year": 2027,
+        }
+        candidate = dict(base, edition_status="candidate")
+        approved = dict(base, edition_status="approved")
+        self.assertFalse(helpers["is_student_textbook_source"](candidate))
+        self.assertTrue(helpers["is_student_textbook_source"](approved))
+
     def test_student_textbook_classifier_rejects_unknown_or_old_editions(self):
         helpers, _calls = load_helpers()
         self.assertFalse(helpers["is_student_textbook_source"]({
