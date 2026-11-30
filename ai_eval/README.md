@@ -26,6 +26,10 @@ python tools/evaluate_educational_ai.py --dataset ai_eval/cases.jsonl --predicti
 
 The evaluator reports structural coverage, simple required-phrase coverage, abstention agreement, and citation metadata agreement. Phrase coverage is only a screening metric: it is not a substitute for a teacher's semantic correctness review, mathematical verification, or curriculum expertise.
 
+## Human review
+
+Follow [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md) before approving any item. It defines source verification, independent mathematical checking, curriculum matching, abstention cases, and rejection criteria.
+
 ## Privacy and quality
 
 - Never put student names, Telegram IDs, private chats, API keys, or production database exports in benchmark files.
