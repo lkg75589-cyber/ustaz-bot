@@ -157,6 +157,16 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertEqual(count, 240)
         self.assertTrue(has_text)
 
+    def test_pdf_validation_does_not_reject_sparse_scanned_pages_for_missing_text_marker(self):
+        namespace, FakeFitz = load_validator()
+        pages = ["نص افتتاحي " * 12] * 8 + [""] * 232
+        namespace["fitz"] = FakeFitz(pages)
+        count, has_text = namespace["_validate_official_book_pdf"](
+            "/tmp/book.pdf", {"subject": "math", "pages": 240}
+        )
+        self.assertEqual(count, 240)
+        self.assertTrue(has_text)
+
     def test_pdf_validation_rejects_wrong_subject_cover(self):
         namespace, FakeFitz = load_validator()
         namespace["fitz"] = FakeFitz(["كتاب الفيزياء السادس العلمي"] * 240)
