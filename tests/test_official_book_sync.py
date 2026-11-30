@@ -62,7 +62,7 @@ def load_validator():
 class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_manifest_contains_eight_direct_download_books_with_unique_ids(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
-        self.assertEqual(len(books), 8)
+        self.assertEqual(len(books), 7)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
         for item in books:
@@ -80,7 +80,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
         self.assertEqual(subjects, {
-            "math", "physics", "chemistry", "biology", "islamic",
+            "physics", "chemistry", "biology", "islamic",
             "english", "arabic"
         })
         arabic = [item for item in books if item["subject"] == "arabic"]
@@ -91,7 +91,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
         pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
         titles = {item["title"] for item in pending}
-        self.assertEqual(len(pending), 4)
+        self.assertEqual(len(pending), 5)
         self.assertTrue(any("نشاط الانكليزي" in title for title in titles))
         self.assertTrue(any("ادب الانكليزي" in title for title in titles))
         french = next(item for item in pending if item["subject"] == "french")
@@ -100,6 +100,17 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertEqual(french["pages"], 173)
         self.assertIn("teraboxlink.com", french["external_download_page"])
         self.assertTrue(all(item["reason"] for item in pending))
+
+    def test_current_math_140_page_edition_is_pending_not_legacy_240_drive_item(self):
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
+        self.assertFalse(any(item["subject"] == "math" for item in books))
+        pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
+        math_books = [item for item in pending if item["subject"] == "math"]
+        self.assertEqual(len(math_books), 1)
+        self.assertEqual(math_books[0]["year"], 2027)
+        self.assertEqual(math_books[0]["pages"], 140)
+        self.assertEqual(math_books[0]["replaces_drive_id"], "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy")
+        self.assertIn("teraboxlink.com", math_books[0]["external_download_page"])
 
     def test_legacy_french_edition_is_pending_not_a_direct_candidate(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
