@@ -2191,6 +2191,8 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         return _oai_chain("cerebras", CEREBRAS_BASE, CEREBRAS_KEYS, CEREBRAS_MODELS, msgs, max_tokens, temperature, deadline, errors, state, on_delta=on_delta)
 
     prov = {"groq": p_groq, "gemini": p_gemini, "mistral": p_mistral, "openrouter": p_openrouter, "qwen": p_qwen, "cerebras": p_cerebras}
+    attempts = []
+    _LAST.trace_attempts = attempts
     for nm in (order or answer_order()):
         errors_before = len(errors)
         started = time.time()
@@ -2198,8 +2200,11 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         elapsed = time.time() - started
         if ans:
             _provider_health_record(nm, True, elapsed)
+            attempts.append({"provider": nm, "status": "success", "elapsed_ms": int(elapsed * 1000)})
             return ans
-        if len(errors) > errors_before:
+        failed_provider = len(errors) > errors_before
+        attempts.append({"provider": nm, "status": "failed" if failed_provider else "skipped", "elapsed_ms": int(elapsed * 1000)})
+        if failed_provider:
             _provider_health_record(nm, False, elapsed)
     if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
     msg = "فشلت خدمات الذكاء الاصطناعي: " + " | ".join(errors[:8])
@@ -3141,7 +3146,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             h0 = hits[0]; hits = hits[:1] if h0.get("cov", 0) >= 0.8 * h0.get("qn", 1) else []
     if channel == "app": ans = normalize_math(ans)
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
-    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])]}
+    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
         db_save_message(uid, "assistant", ans, src, chat_id)
