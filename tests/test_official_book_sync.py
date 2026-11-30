@@ -60,7 +60,7 @@ def load_validator():
 
 
 class OfficialSixthBookSyncTests(unittest.TestCase):
-    def test_manifest_contains_eight_direct_download_books_with_unique_ids(self):
+    def test_manifest_contains_seven_direct_download_books_with_unique_ids(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         self.assertEqual(len(books), 7)
         ids = [item["drive_id"] for item in books]
@@ -68,7 +68,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         for item in books:
             self.assertRegex(item["drive_id"], r"^[A-Za-z0-9_-]{15,80}$")
             self.assertIn(item["subject"], {
-                "math", "physics", "chemistry", "biology", "islamic",
+                "physics", "chemistry", "biology", "islamic",
                 "english", "arabic"
             })
             self.assertGreaterEqual(int(item["year"]), 2000)
