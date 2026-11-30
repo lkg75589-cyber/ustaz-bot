@@ -27,3 +27,8 @@ dist/
 app/android/.gradle/
 app/android/build/
 app/android/app/build/
+
+# Private reviewed training data and generated model artifacts
+training/data/
+training/output/
+training/checkpoints/
