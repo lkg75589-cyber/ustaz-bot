@@ -9,7 +9,9 @@
 - **Resource correction:** The importer had a configured two-page default but shadowed it with a separate four-page constant. It now uses the configured `BOOK_SYNC_BATCH_PAGES` value (currently two) and reports that batch size accurately.
 - **Tests and documentation:** Updated regression tests to cover mixed edition years by subject, explicit per-item sync years, and the new curriculum profile. Updated README study-path documentation.
 - **GitHub changes:** `bot.py` commits `ed1bcbb` and `d973198`; regression-test commits `8f7bd11` and `9e00736`; README commit `f660ea9`.
-- **Validation/deployment boundary:** CI result is being checked after the pushes. These are GitHub source changes only; no Wispbyte process or production SQLite database was accessed, and no live book import or host restart was performed.
+- **Validation:** GitHub Actions run #398 (`46419902092`) passed on final main commit `30c9ed35cf9ab6aec5ce5b88de202f8dc10eacf3`: Python compilation, all 177 unittest cases, JavaScript syntax, extracted Mini App JavaScript, and JSON validation all passed. Two legacy test expectations were updated to assert the new latest-edition filter.
+- **External source audit:** Public textbook catalogues show conflicting page-count claims for some 2026–2027 books (for example, mathematics and biology differ between catalogues). Current manifest values were not overwritten based only on catalogue snippets; inspect the actual PDF cover and physical page count before replacing any item. The English activity/literature entries still need a verified downloadable file.
+- **Deployment boundary:** Final code and tests are committed to GitHub `main`. No Wispbyte process or production SQLite database was accessed, no live book import or host restart was performed, and live hosting is not yet confirmed updated.
 
 ## 2026-11-28 — Restore bottom navigation and constrain the mobile viewport
 
