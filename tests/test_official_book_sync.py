@@ -62,7 +62,7 @@ def load_validator():
 class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_manifest_contains_only_unambiguous_candidate_books(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
-        self.assertEqual(len(books), 4)
+        self.assertEqual(len(books), 6)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
         for item in books:
@@ -78,7 +78,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
-        self.assertEqual(subjects, {"physics", "islamic", "arabic"})
+        self.assertEqual(subjects, {"physics", "chemistry", "biology", "islamic", "arabic"})
         arabic = [item for item in books if item["subject"] == "arabic"]
         self.assertEqual({item["pages"] for item in arabic}, {164, 112})
         self.assertTrue(any("الجزء الاول" in item["title"] for item in arabic))
@@ -87,10 +87,10 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
         pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
         titles = {item["title"] for item in pending}
-        self.assertEqual(len(pending), 8)
+        self.assertEqual(len(pending), 6)
         self.assertTrue(any(item["subject"] == "math" for item in pending))
-        self.assertTrue(any(item["subject"] == "biology" for item in pending))
-        self.assertTrue(any(item["subject"] == "chemistry" for item in pending))
+        self.assertTrue(any(item["subject"] == "english" for item in pending))
+        self.assertFalse(any(item["subject"] in {"biology", "chemistry"} for item in pending))
         french = [item for item in pending if item["subject"] == "french"]
         self.assertEqual(len(french), 1)
         self.assertEqual(french[0]["pages"], 173)
