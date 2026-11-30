@@ -4760,9 +4760,6 @@ SIXTH_SCIENTIFIC_BOOKS = (
     {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
      "title": "كتاب الأحياء السادس العلمي 2027", "pages": 228, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a69/"},
-    {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
-     "title": "كتاب الإسلامية السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
-     "source_page": "https://eduiiq.com/book/a61/"},
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
      "title": "كتاب العربي الجزء الأول السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a62/"},
@@ -4776,6 +4773,12 @@ SIXTH_SCIENTIFIC_BOOKS = (
 
 # كتب لم يُحسم ملفها المباشر أو عدد صفحاتها؛ لا تبدأ المزامنة لها بالتخمين.
 SIXTH_SCIENTIFIC_BOOKS_PENDING = (
+    {"subject": "islamic", "title": "كتاب الإسلامية السادس العلمي 2026-2027", "pages": 164, "year": 2027,
+     "edition_label": "2026-2027",
+     "source_page": "https://manahijuna.net/كتاب-الاسلامية-للصف-السادس-العلمي/",
+     "backup_drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY",
+     "backup_source_page": "https://eduiiq.com/book/a61/",
+     "reason": "المصدر الأحدث (مناهجنا، تحديث 16/11/2026) يذكر 164 صفحة وطبعة 2026-2027 لكن التنزيل عبر TeraBox/Telegram. نسخة EDUIIQ الاحتياطية فتحت بنجاح، لكن metadata داخل PDF يذكر 2022؛ لذلك لا تُستورد ولا تُعتمد."},
     {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 140, "year": 2027,
      "edition_label": "2026-2027",
      "page_claims": "140 (العراق التعليمي، تحديث 04/10/2026) / 220 (يلا ندرس، تحديث 06/10/2026) / 240 (EDUIIQ)",
@@ -5243,6 +5246,8 @@ def verify_official_sixth_books(chat_id):
                 "pages": None,
                 "page_claims": pending.get("page_claims", ""),
                 "page_claim_values": pending.get("page_claim_values", []),
+                "year": pending.get("year"),
+                "edition_label": pending.get("edition_label", ""),
                 "source_page": pending.get("backup_source_page") or pending.get("source_page", ""),
             })
             known_ids.add(backup_id)
