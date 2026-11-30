@@ -641,3 +641,10 @@ This file records development work performed on the repository. Each entry disti
 - **Teacher review guide:** Added `ai_eval/REVIEWER_GUIDE.md` with curriculum/edition verification, independent calculation checks, subject-specific review points, citation honesty, abstention criteria, privacy, copyright, and split hygiene. Linked it from the evaluation README.
 - **Validation status:** The latest commits do not yet have a GitHub Actions run/check result. A previous CI failure on an older commit concerned public-IP validation for local model endpoints; later commits fixed that guard, but the new retrieval tests still need a fresh CI run. No local full-suite result is claimed.
 - **Production safety:** No student chat history or production database was accessed; no live route, default provider, merge, or deployment was changed.
+
+
+## 2026-11-30 — Rebase training PR validation onto current main
+
+- Reconciled the training branch with the latest main history using a two-parent merge commit; retained the training exporter, reviewer guide, LoRA runner, and textbook retrieval changes while bringing in the dashboard deployment files.
+- Retargeted PR #57 to main so its diff contains only the training/retrieval batch.
+- A fresh CI run is required for this updated head; no training execution or model artifact is claimed.
