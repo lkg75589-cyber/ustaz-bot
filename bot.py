@@ -4935,7 +4935,8 @@ def _validate_official_book_pdf(path, book):
         expected = int(book["pages"])
         if abs(actual - expected) > 2:
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
-        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(15, actual)))
+        # Extend the sample beyond scanned covers, contents and front matter.
+        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(50, actual)))
         normal = ar_norm(sample)
         markers = _BOOK_MARKERS.get(book["subject"], ())
         has_marker = bool(normal.strip() and markers and any(ar_norm(x) in normal for x in markers))
