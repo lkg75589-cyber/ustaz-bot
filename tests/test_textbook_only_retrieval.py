@@ -76,10 +76,10 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
     def test_student_textbook_classifier_keeps_current_student_activity_book(self):
         helpers, _calls = load_helpers()
         self.assertTrue(helpers["is_student_textbook_source"]({
-            "kind": "book", "subject": "english", "title": "كتاب الانكليزي النشاط للصف السادس العلمي 2027"
+            "kind": "book", "subject": "english", "title": "كتاب الانكليزي النشاط للصف السادس العلمي 2027", "edition_status": "approved"
         }))
         self.assertTrue(helpers["is_student_textbook_source"]({
-            "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي", "year": 2027
+            "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي", "year": 2027, "edition_status": "approved"
         }))
 
     def test_current_2027_french_book_is_not_rejected_for_having_80_pages(self):
@@ -157,8 +157,8 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_subject_can_be_inferred_from_question_text(self):
         helpers, calls = load_helpers([
-            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
-            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "edition_status": "approved"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027", "edition_status": "approved"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح الوراثة")
         self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
