@@ -4941,15 +4941,30 @@ def _book_sync_prepare(item):
             "SELECT id,pages,chunks,year FROM sources WHERE title=? AND subject=? AND kind='book'",
             (title, item["subject"])
         ).fetchone()
+        job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
             target_year = int(item["year"]) if item.get("year") else None
+            ready_id = int(ready["id"])
+            same_job_source = bool(job and int(job["source_id"] or 0) == ready_id)
             if ready["year"] == target_year and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.98)):
-                return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
+                return {"done": True, "source_id": ready_id, "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
+            if ready["year"] == target_year and same_job_source:
+                # نسخة مزامنة سابقة قد تكون اكتملت وفق شرط 80% القديم؛ أخفِها وأعد فهرستها من الصفحة الأولى.
+                stale = con.execute("SELECT rowid FROM chunks WHERE source_id=?", (ready_id,)).fetchall()
+                if stale and _CM.get("ok"):
+                    con.executemany("DELETE FROM chunk_meta WHERE rid=?", [(int(x["rowid"]),) for x in stale])
+                con.execute("DELETE FROM chunks WHERE source_id=?", (ready_id,))
+                con.execute("UPDATE sources SET kind='book_sync',pages=0,chars=0,chunks=0,year=? WHERE id=?",
+                            (target_year, ready_id))
+                con.execute(
+                    "UPDATE book_sync_jobs SET title=?,subject=?,expected_pages=?,source_id=?,next_page=1,status='downloading',last_error='',updated_at=? WHERE drive_id=?",
+                    (title, item["subject"], expected_pages, ready_id, now_iso(), drive_id)
+                )
+                return {"done": False, "source_id": ready_id, "next_page": 1, "indexed_pages": 0}
             raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن سنة الطبعة أو تغطية الصفحات مختلفة؛ لم أستبدله تلقائياً حفاظاً على النسخة الموجودة.")
 
-        job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
         next_page = int(job["next_page"] or 1) if job else 1
         source = con.execute("SELECT id,kind FROM sources WHERE id=?", (source_id,)).fetchone() if source_id else None
