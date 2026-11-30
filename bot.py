@@ -4952,7 +4952,7 @@ def _validate_official_book_pdf(path, book):
         # edition even if its subject and physical page count happen to match.
         expected_year = int(book.get("year") or 0)
         printed_pairs = re.findall(
-            r"(?<!\\d)(20\\d{2})\\s*[-–—/]\\s*(20\\d{2})(?!\\d)", sample
+            r"(?<!\d)(20\d{2})\s*[-–—/]\s*(20\d{2})(?!\d)", sample
         )
         if expected_year and printed_pairs and not any(
             int(end) == expected_year for _start, end in printed_pairs
