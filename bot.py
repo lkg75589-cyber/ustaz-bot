@@ -2954,13 +2954,61 @@ def chat_reply(uid, text, channel="telegram", name="", chat_id=0, save=True, his
         db_save_message(uid, "user", text, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     return ans
 
+_DASHBOARD_METRICS_ENABLED = _env("DASHBOARD_METRICS_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+_DASHBOARD_METRICS_PATH = _env("DASHBOARD_METRICS_PATH", os.path.join(APP_DIR, "data", "dashboard_events.jsonl"))
+_DASHBOARD_METRICS_LOCK = threading.Lock()
+
+def _record_dashboard_event(result=None, failed=False):
+    """Append only stage statuses; never persist question, answer, user/chat IDs or hashes."""
+    if not _DASHBOARD_METRICS_ENABLED:
+        return
+    try:
+        meta = getattr(_META, "v", {}) or {}
+        if not isinstance(meta, dict): meta = {}
+        answer = result[0] if isinstance(result, tuple) and result else ""
+        hits = meta.get("hits") or []
+        provider = str(meta.get("prov") or "").strip().lower()
+        cached = provider in {"cache", "fixed", "cache-fallback", "curriculum-index"}
+        stages = {
+            "received": "ok",
+            "context": "ok",
+            "retrieval": "ok" if hits else "empty",
+            "evidence": "ok" if hits else "missing",
+            "model": ("skipped" if cached else ("ok" if provider else "unknown")),
+            "answer": "error" if failed else ("ok" if isinstance(answer, str) and answer.strip() else "empty"),
+            "error": "error" if failed else "ok",
+        }
+        decision = "error" if failed else ("answered" if stages["answer"] == "ok" else "review_required")
+        row = {"decision": decision, "stage_status": stages,
+               "provider_status": {"model": stages["model"]}}
+        target = Path(_DASHBOARD_METRICS_PATH)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with _DASHBOARD_METRICS_LOCK:
+            with target.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        # Monitoring must never interrupt a student's answer.
+        log.warning("dashboard metrics append failed", exc_info=True)
+
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    if not group and not from_image and classify_intent(question) != "chat":
-        r = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
-                      from_image=from_image, nocache=nocache, history_before_id=history_before_id)
-        if r: return r
-    return _ask_one(uid, question, subject, chat_id, channel, name, group, save, max_tokens, shown, from_image,
-                    on_delta=on_delta, nocache=nocache, history_before_id=history_before_id)
+    if globals().get("_DASHBOARD_METRICS_ENABLED", False):
+        _META.v = {}
+    result = None
+    failed = False
+    try:
+        if not group and not from_image and classify_intent(question) != "chat":
+            result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
+                               from_image=from_image, nocache=nocache, history_before_id=history_before_id)
+            if result: return result
+        result = _ask_one(uid, question, subject, chat_id, channel, name, group, save, max_tokens, shown, from_image,
+                          on_delta=on_delta, nocache=nocache, history_before_id=history_before_id)
+        return result
+    except Exception:
+        failed = True
+        raise
+    finally:
+        if globals().get("_DASHBOARD_METRICS_ENABLED", False):
+            _record_dashboard_event(result, failed)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 

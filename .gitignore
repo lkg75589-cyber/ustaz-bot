@@ -32,3 +32,6 @@ app/android/app/build/
 training/data/
 training/output/
 training/checkpoints/
+
+# Anonymous local dashboard telemetry (never commit runtime events)
+data/dashboard_events.jsonl

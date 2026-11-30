@@ -1,0 +1,58 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.export_dashboard_metrics import build_metrics, export_metrics
+
+
+class DashboardMetricsExportTests(unittest.TestCase):
+    def test_exports_only_aggregate_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            output = Path(tmp) / "public" / "metrics.json"
+            events.write_text(json.dumps({
+                "request_id": "private-request-id",
+                "question_sha256": "private-question-hash",
+                "decision": "candidate_for_review",
+                "stage_status": {"context": "ok", "textbook_retrieval": "ok",
+                                 "evidence": "ok"},
+                "provider_status": {"ollama:model": "ok"},
+                "raw_question": "لا يجب أن يظهر",
+                "raw_answer": "لا يجب أن يظهر",
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            result = export_metrics(events, output)
+            public = output.read_text(encoding="utf-8")
+            self.assertEqual(result["total_questions"], 1)
+            self.assertEqual(result["with_sources"], 1)
+            self.assertEqual(result["candidate_for_review"], 1)
+            self.assertEqual(result["answered"], 0)
+            self.assertEqual(result["stages"]["model"], 1)
+            self.assertEqual(result["stages"]["parallel_ai"], 0)
+            self.assertNotIn("private-request-id", public)
+            self.assertNotIn("private-question-hash", public)
+            self.assertNotIn("لا يجب أن يظهر", public)
+            self.assertEqual(json.loads(public)["status"], "live")
+
+    def test_missing_events_remains_not_live(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_metrics(Path(tmp) / "missing.jsonl")
+            self.assertEqual(result["status"], "awaiting_bot_integration")
+            self.assertEqual(result["total_questions"], 0)
+
+    def test_malformed_lines_are_ignored_and_errors_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            events.write_text("not-json\n" + json.dumps({
+                "decision": "review_required",
+                "stage_status": {"textbook_retrieval": "timeout"},
+                "provider_status": {"local_model": "error"},
+            }) + "\n", encoding="utf-8")
+            result = build_metrics(events)
+            self.assertEqual(result["total_questions"], 1)
+            self.assertEqual(result["stages"]["error"], 1)
+            self.assertEqual(result["stages"]["retrieval"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
