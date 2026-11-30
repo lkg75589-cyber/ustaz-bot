@@ -1265,30 +1265,71 @@ def is_student_book_title(hit):
     return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
 
 
+def book_edition_year(hit):
+    """يرجع سنة نهاية الطبعة من حقل السنة أولاً، ثم من العنوان عند غيابها."""
+    if isinstance(hit, dict):
+        raw = hit.get("year")
+        if raw is None or not str(raw).strip():
+            raw = hit.get("title") or ""
+    else:
+        raw = hit or ""
+    digits = str(raw).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
+    years = [int(value) for value in re.findall(r"(?<!\d)(20\d{2})(?!\d)", digits)]
+    valid = [year for year in years if 2000 <= year <= 2035]
+    return max(valid, default=0)
+
+
 def is_student_textbook_source(hit):
-    """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
-    if not is_student_book_title(hit):
+    """يقبل كتاب الطالب ذي سنة طبعة واضحة؛ لا يفرض سنة موحدة على كل المواد."""
+    return is_student_book_title(hit) and book_edition_year(hit) > 0
+
+
+def _latest_student_book_year(rows, subject):
+    """يحدد أحدث سنة طبعة مفهرسة للمادة من كتب الطالب المقبولة فقط."""
+    years = (
+        book_edition_year(row) for row in (rows or [])
+        if row.get("subject") == subject and is_student_textbook_source(row)
+    )
+    return max(years, default=0)
+
+
+def latest_student_book_year(subject):
+    """يجلب أحدث طبعة مفهرسة لمادة واحدة؛ لا يخلط سنوات المواد المختلفة."""
+    if subject not in SIXTH_SCIENTIFIC_SUBJECTS:
+        return 0
+    with db() as con:
+        rows = [dict(row) for row in con.execute(
+            "SELECT title,kind,year,subject FROM sources "
+            "WHERE subject=? AND kind='book' AND chunks>0",
+            (subject,)
+        ).fetchall()]
+    return _latest_student_book_year(rows, subject)
+
+
+def is_latest_student_textbook_source(hit, latest_year=None):
+    """يرفض الطبعات الأقدم إذا كانت طبعة أحدث من المادة نفسها مفهرسة."""
+    if not is_student_textbook_source(hit):
         return False
-    year = str(hit.get("year") or "").strip()
-    title = ar_norm(hit.get("title") or "")
-    edition_text = ar_norm(year + " " + title).replace("–", "-").replace("—", "-")
-    if year and not re.search(r"(?<!\d)2027(?!\d)", year):
-        return False  # بيانات سنة قديمة تتقدم على أي رقم ورد في العنوان.
-    return bool(re.search(r"(?<!\d)2027(?!\d)", edition_text))
+    if latest_year is None:
+        latest_year = latest_student_book_year(hit.get("subject") or "")
+    return bool(latest_year and book_edition_year(hit) == int(latest_year))
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
-    """بحث إجابات الطالب في كتب العلمي فقط، مع منع تسرب نتائج من مادة أخرى."""
+    """بحث إجابات الطالب في أحدث كتاب مفهرس لكل مادة، مع منع خلط المواد والطبعات."""
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
     if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
         return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
+    latest_year = latest_student_book_year(requested_subject)
+    if not latest_year:
+        return []
     hits = search_chunks(
         question, requested_subject, limit, kinds=("book",), **route_args(qtype)
     )
     # search_chunks قد يوسّع بحثاً قليل النتائج إلى بقية المواد؛ نعيد تقييده هنا.
     return [
         h for h in hits
-        if is_student_textbook_source(h)
+        if is_latest_student_textbook_source(h, latest_year)
         and h.get("subject") == requested_subject
     ][:limit]
 
@@ -2578,9 +2619,9 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v3"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
-- الأولوية لكتب السادس العلمي العراقي، العام الدراسي 2026–2027، متى توفرت مقاطع مناسبة من الكتاب.
+- الأولوية لأحدث طبعة رسمية موثوقة ومتاحة من كتاب الطالب لكل مادة على حدة؛ قد تختلف سنة الطبعة بين المواد والأجزاء، ولا تُفرض سنة موحدة على المنهج كله.
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
@@ -2928,29 +2969,45 @@ def qb_good_chunk(h, subject=""):
     return not any(b.lower() in low for b in QB_BAD_CHUNK)
 
 def qb_counts():
-    """يعرض فقط الأسئلة المرتبطة بكتب الطالب المقبولة للعام 2027."""
+    """يعرض فقط الأسئلة المرتبطة بأحدث كتب الطالب المقبولة لكل مادة."""
     with db() as con:
         rows = con.execute(
             "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
             "JOIN sources s ON s.id=q.source_id WHERE q.q!='—'"
         ).fetchall()
+    with db() as con:
+        book_sources = [dict(x) for x in con.execute(
+            "SELECT title,kind,year,subject FROM sources WHERE kind='book' AND chunks>0"
+        ).fetchall()]
+    latest_by_subject = {
+        sub: _latest_student_book_year(book_sources, sub)
+        for sub in SIXTH_SCIENTIFIC_SUBJECTS
+    }
     out = {}
     for r in rows:
-        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"]}
-        if r["subject"] not in SIXTH_SCIENTIFIC_SUBJECTS or not is_student_textbook_source(meta):
+        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"], "subject": r["subject"]}
+        if r["subject"] not in SIXTH_SCIENTIFIC_SUBJECTS or not is_latest_student_textbook_source(meta, latest_by_subject.get(r["subject"])):
             continue
         bucket = out.setdefault(r["subject"], {})
         bucket[r["status"]] = bucket.get(r["status"], 0) + 1
     return out
 
 def qb_pick_subject():
-    """يختار مادة لديها كتاب طالب 2027 مفهرس فقط، ويحسب أسئلتها من تلك الكتب حصراً."""
+    """يختار مادة لديها أحدث كتاب طالب مفهرس، ويحسب أسئلتها من تلك الطبعة حصراً."""
     with db() as con:
         sources = [dict(r) for r in con.execute(
             "SELECT id,subject,title,kind,year FROM sources "
             "WHERE kind='book' AND subject IS NOT NULL AND subject!='general' AND chunks>0"
         ).fetchall()]
-    valid = [r for r in sources if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(r)]
+    latest_by_subject = {
+        sub: _latest_student_book_year(sources, sub)
+        for sub in SIXTH_SCIENTIFIC_SUBJECTS
+    }
+    valid = [
+        r for r in sources
+        if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
+        and is_latest_student_textbook_source(r, latest_by_subject.get(r["subject"]))
+    ]
     if not valid:
         return None
     ids = [int(r["id"]) for r in valid]
@@ -3067,9 +3124,10 @@ def qb_cycle():
     if not sub: QB["cur"] = "اكتمل الهدف لكل المواد ✅"; return -1
     QB["cur"] = "أولّد: " + subj_name(sub)
     chunk = None
+    latest_year = latest_student_book_year(sub)
     eligible_chunks = [
         h for h in random_chunks(sub, kinds=("book",), n=100)
-        if h.get("subject") == sub and is_student_textbook_source(h)
+        if h.get("subject") == sub and is_latest_student_textbook_source(h, latest_year)
     ]
     for h in eligible_chunks:
         with db() as con: used = con.execute("SELECT 1 FROM qbank WHERE ck=? LIMIT 1", (hashlib.md5((h["raw"][:200]).encode()).hexdigest()[:12],)).fetchone()
@@ -3134,10 +3192,17 @@ def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False)
     if uid: sql += " AND q.id NOT IN (SELECT qid FROM qseen WHERE user_id=?)"; p.append(int(uid))
     sql += " ORDER BY random() LIMIT 500"
     with db() as con: rows = [dict(r) for r in con.execute(sql, p)]
+    latest_by_subject = {
+        sub: latest_student_book_year(sub)
+        for sub in {r["subject"] for r in rows if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS}
+    }
     rows = [
         r for r in rows
         if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
-        and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+        and is_latest_student_textbook_source(
+            {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"]},
+            latest_by_subject.get(r["subject"])
+        )
     ]
     toks = [t for t in tokens(topic or "") if len(t) >= 3][:8]
     if toks:
@@ -4386,19 +4451,26 @@ def books_text():
     # تقرير المكتبة مخصص لفحص الكتب الفعلية، ولا يخلط إجابات QA معها.
     rows = sources_list(("book",))
     if not rows: return "📖 لا توجد كتب مدرجة حالياً. استخدم /addbook لإضافة كتاب الطالب."
-    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ «مرشح» لا تعني أن الطبعة دُقّقت؛ راجع غلاف الكتاب والسنة."]
+    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "تُستخدم أحدث سنة طبعة مسجلة لكل مادة؛ اختلاف السنوات بين المواد طبيعي. «مرشح» لا يعني أن المصدر الرسمي دُقّق خارجياً."]
+    latest_by_subject = {
+        sub: _latest_student_book_year(rows, sub)
+        for sub in SIXTH_SCIENTIFIC_SUBJECTS
+    }
     cur = None
     for r in rows:
         if r["subject"] != cur:
             cur = r["subject"]
             lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
         eligible = is_student_textbook_source(r)
-        if eligible:
-            status = "✅ مرشح لإجابات كتاب 2027"
+        edition_year = book_edition_year(r)
+        if eligible and edition_year == latest_by_subject.get(r["subject"]):
+            status = "✅ أحدث طبعة مسجلة؛ مرشحة للإجابات"
+        elif eligible:
+            status = "⏸️ طبعة أقدم؛ لا تُستخدم لوجود طبعة أحدث (" + str(latest_by_subject.get(r["subject"])) + ")"
         elif not is_student_book_title(r):
             status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
         else:
-            status = "⚠️ غير مفعّل: طبعة 2027 غير مثبتة"
+            status = "⚠️ غير مفعّل: سنة الطبعة غير مثبتة"
         year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
         lines.append(
             f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
@@ -4642,45 +4714,45 @@ def _books_notify(txt):
 # روابط ملفات الكتب المنشورة للطبعة 2026–2027. الروابط من مرآة تعليمية عامة
 # تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
-SIXTH_2027_BOOKS = (
+SIXTH_SCIENTIFIC_BOOKS = (
     {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
-     "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
+     "year": 2027, "title": "كتاب الرياضيات السادس العلمي 2027, "pages": 240,
      "source_page": "https://eduiiq.com/book/a65/"},
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
-     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
+     "year": 2027, "title": "كتاب الفيزياء السادس العلمي 2027, "pages": 284,
      "source_page": "https://eduiiq.com/book/a588/"},
     {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
-     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
+     "year": 2027, "title": "كتاب الكيمياء السادس العلمي 2027, "pages": 288,
      "source_page": "https://eduiiq.com/book/a67/"},
     {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
-     "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
+     "year": 2027, "title": "كتاب الاحياء السادس العلمي 2027, "pages": 228,
      "source_page": "https://eduiiq.com/book/a69/"},
     {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
-     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
+     "year": 2027, "title": "كتاب الاسلامية السادس العلمي 2027, "pages": 164,
      "source_page": "https://eduiiq.com/book/a61/"},
     {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
-     "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
+     "year": 2027, "title": "كتاب الانكليزي الطالب السادس العلمي 2027, "pages": 143,
      "source_page": "https://eduiiq.com/book/a64/"},
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
-     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
+     "year": 2027, "title": "كتاب العربي الجزء الاول السادس العلمي 2027, "pages": 164,
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
-     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
+     "year": 2027, "title": "كتاب العربي الجزء الثاني السادس العلمي 2027, "pages": 112,
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
-     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
+     "year": 2027, "title": "كتاب الفرنسي السادس العلمي 2027, "pages": 80,
      "source_page": "https://eduiiq.com/book/a6a/"},
 )
 
 # هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
 # يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
-SIXTH_2027_BOOKS_PENDING = (
+SIXTH_SCIENTIFIC_BOOKS_PENDING = (
     {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
-     "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
+     "year": 2027, "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
     {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+     "year": 2027, "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
     {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+     "year": 2027, "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
 )
 
 _OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
@@ -4864,9 +4936,10 @@ def _book_sync_prepare(item):
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
-            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
+            expected_year = book_edition_year(item)
+            if str(ready["year"] or "") == str(expected_year) and expected_year and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
                 return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
-            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن تغطيته/بيانات فهرسته لا تطابق شروط طبعة 2027؛ لم أستبدله تلقائياً.")
+            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن سنة الطبعة أو تغطية الفهرسة لا تطابق بيانات المصدر؛ لم أستبدله تلقائياً.")
 
         job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
@@ -4883,9 +4956,12 @@ def _book_sync_prepare(item):
             if orphan:
                 con.execute("DELETE FROM chunks WHERE source_id=?", (int(orphan["id"]),))
                 con.execute("DELETE FROM sources WHERE id=?", (int(orphan["id"]),))
+            edition_year = book_edition_year(item)
+            if not edition_year:
+                raise RuntimeError("بيانات سنة الطبعة غير واضحة؛ أوقفت الاستيراد قبل إنشاء المصدر.")
             cur = con.execute(
-                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,2027)",
-                (title, item["subject"], now_iso())
+                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,?)",
+                (title, item["subject"], now_iso(), edition_year)
             )
             source_id = int(cur.lastrowid)
             next_page = 1
@@ -4987,7 +5063,7 @@ def _book_sync_index_one(item, path, chat_id):
             # Add raw chunks without re-classifying the entire growing book after every small batch.
             _source_add_raw(
                 clean_title(item["title"]), item["subject"], "book_sync",
-                batch_pages, 0, year=2027, append_to=source_id
+                batch_pages, 0, year=book_edition_year(item), append_to=source_id
             )
         next_page = end_page + 1
         with db() as con:
@@ -5025,7 +5101,7 @@ def _book_sync_index_one(item, path, chat_id):
     except Exception as e:
         log.warning("book sync meta_fill %s: %s", item["title"], str(e)[:120])
     with db() as con:
-        con.execute("UPDATE sources SET kind='book',year=2027 WHERE id=?", (source_id,))
+        con.execute("UPDATE sources SET kind='book',year=? WHERE id=?", (book_edition_year(item), source_id))
         con.execute(
             "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
             (source_id, actual + 1, now_iso(), str(item["drive_id"]))
@@ -5066,11 +5142,11 @@ def official_book_sync_status():
 def sync_official_sixth_books(chat_id, import_books=False):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
     if not import_books:
-        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines = ["📚 <b>أحدث كتب السادس العلمي المتاحة بروابط تنزيل مباشرة</b>", "سنة الطبعة تُحدد لكل مادة على حدة بعد التحقق من الملف وعدد صفحاته."]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_SCIENTIFIC_BOOKS]
         lines.append("")
         lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_2027_BOOKS_PENDING]
+        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_SCIENTIFIC_BOOKS_PENDING]
         lines.append("")
         lines.append("تُستورد الكتب بالتدريج، وتُحفظ نقطة التوقف بعد كل دفعة صفحات.")
         return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
@@ -5087,7 +5163,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
         say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(SIXTH_2027_BOOKS, 1):
+        for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
@@ -5097,7 +5173,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 if state["done"]:
                     results.append("↩️ موجود ومفهرس: " + item["title"])
                     continue
-                say(chat_id, f"⬇️ ({index}/{len(SIXTH_2027_BOOKS)}) تنزيل {esc(item['title'])}…")
+                say(chat_id, f"⬇️ ({index}/{len(SIXTH_SCIENTIFIC_BOOKS)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
@@ -5137,7 +5213,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                     except Exception: pass
                 gc.collect()
         with db() as con:
-            ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND year=2027 AND chunks>0").fetchone()["n"])
+            ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND chunks>0").fetchone()["n"])
         out = ["📚 <b>تقرير مزامنة كتب السادس العلمي</b>"] + results
         out.append(f"\nالكتب المفهرسة والمعتمدة حالياً: {ready}")
         out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حتى تستقر فهرسة الكتب.")
@@ -5175,11 +5251,9 @@ def books_validate(d):
     if not isinstance(d, dict) or d.get("v") != 1: return None, "صيغة غير مدعومة (الحقل v لازم يكون 1)"
     title = re.sub(r"\s+", " ", str(d.get("title") or "")).strip()
     if not 2 <= len(title) <= 120: return None, "العنوان مفقود أو طوله غير مقبول"
-    year = str(d.get("year") or "").strip()
-    if year and year not in ("2027", "2026-2027", "2026–2027"):
-        return None, "سنة الكتاب غير مقبولة؛ المطلوب طبعة 2026–2027"
-    if not year and not re.search(r"(?<!\d)2027(?!\d)", title):
-        return None, "لا توجد علامة تثبت أن هذا كتاب طبعة 2027"
+    year = book_edition_year({"year": d.get("year"), "title": title})
+    if not year:
+        return None, "لا توجد سنة طبعة واضحة بين 2000 و2035؛ أضف سنة الطبعة إلى الحقل year أو عنوان الكتاب"
     subject = subject_key(str(d.get("subject") or ""))
     if subject == "general": return None, "المادة غير معروفة: " + str(d.get("subject") or "")[:40]
     bid = str(d.get("book_id") or "")
@@ -5199,7 +5273,7 @@ def books_validate(d):
         if not 1 <= p <= 5000 or len(t) < 20: skipped += 1; continue
         pages.append((p, t))
     if not pages: return None, "كل الصفحات فارغة أو غير صالحة"
-    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": 2027}, ""
+    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": year}, ""
 
 def books_process(m):
     """يستقبل ملف JSON موقّعاً من قناة الكتب: توقيع ← تحقق ← عدم تكرار ← فهرسة ← تقرير للمالك."""
@@ -5736,10 +5810,17 @@ def _book_audit_worker(chat_id, uid, count=20, subject=""):
             if subject:
                 sql += " AND q.subject=?"; params.append(subject)
             rows = [dict(r) for r in con.execute(sql, params).fetchall()]
+        latest_by_subject = {
+            sub: latest_student_book_year(sub)
+            for sub in {r["subject"] for r in rows if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS}
+        }
         rows = [
             r for r in rows
             if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
-            and is_student_textbook_source({"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"]})
+            and is_latest_student_textbook_source(
+                {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"]},
+                latest_by_subject.get(r["subject"])
+            )
         ]
         random.shuffle(rows)
         rows = rows[:max(1, min(40, int(count)))]
@@ -5769,7 +5850,7 @@ def _book_audit_worker(chat_id, uid, count=20, subject=""):
                 correct += int(is_correct)
                 valid_hits = [
                     h for h in (hits or [])
-                    if h.get("subject") == row["subject"] and is_student_textbook_source(h)
+                    if h.get("subject") == row["subject"] and is_latest_student_textbook_source(h, latest_by_subject.get(row["subject"]))
                 ]
                 grounded += int(bool(valid_hits))
                 same_book += int(any(int(h.get("sid") or 0) == int(row["source_id"] or 0) for h in valid_hits))
