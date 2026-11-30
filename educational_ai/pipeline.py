@@ -91,7 +91,7 @@ def run_parallel_pipeline(question: str, *, stages: dict[str, Callable[[], Any]]
 def _append_audit(path, result, question):
     target = Path(path); target.parent.mkdir(parents=True, exist_ok=True)
     row = {"request_id": result.request_id, "question_sha256": hashlib.sha256(question.encode()).hexdigest(), "decision": result.decision, "stage_status": {s.name:s.status for s in result.stages}, "provider_status": {m.provider:m.status for m in result.models}, "reason_codes": result.reasons, "created_at": int(time.time())}
-    with target.open("a", encoding="utf-8") as stream: stream.write(json.dumps(row, ensure_ascii=False) + "\\n")
+    with target.open("a", encoding="utf-8") as stream: stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 def summarize_events(path):
     totals = {"requests":0, "candidate_for_review":0, "conflict_review":0, "review_required":0}; stages={}; providers={}
