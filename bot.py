@@ -43,6 +43,10 @@ def _load_env_files():
 _load_env_files()
 
 import requests
+try:
+    from tools.question_trace import append_trace as _append_question_trace, list_traces as _list_question_traces, get_trace as _get_question_trace
+except Exception:
+    _append_question_trace = _list_question_traces = _get_question_trace = None
 import telebot
 from telebot import types, apihelper
 
@@ -2995,6 +2999,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
         _META.v = {}
     result = None
     failed = False
+    trace_started = time.time()
     try:
         if not group and not from_image and classify_intent(question) != "chat":
             result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
@@ -3009,6 +3014,11 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
             _record_dashboard_event(result, failed)
+        if _append_question_trace and _env("QUESTION_TRACE_ENABLED", "1").lower() in ("1", "true", "yes", "on"):
+            try:
+                _append_question_trace(question, result, failed, channel, trace_started, getattr(_META, "v", {}) or {})
+            except Exception:
+                log.warning("private question trace append failed", exc_info=True)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
@@ -11383,7 +11393,19 @@ def update_loop():
         except Exception as e: log.warning("GitHub update: %s", str(e)[:160])
         time.sleep(GH_EVERY * 60)
 
-ROUTES_GET.update({"/api/exams": api_exams, "/api/cards": api_cards, "/api/week": api_week})
+def api_admin_question_traces(uid, user, body):
+    if not is_owner(uid): return err("هذا السجل للمالك فقط.", 403)
+    if not _list_question_traces or not _get_question_trace:
+        return err("وحدة تتبع الأسئلة غير مثبتة على الخادم.", 503)
+    trace_id = str(body.get("id") or "").strip()
+    if trace_id:
+        trace = _get_question_trace(trace_id)
+        return {"trace": trace} if trace else err("السؤال غير موجود أو انتهت مدة الاحتفاظ به.", 404)
+    try: limit = max(1, min(200, int(body.get("limit") or 100)))
+    except (TypeError, ValueError): limit = 100
+    return {"items": _list_question_traces(limit)}
+
+ROUTES_GET.update({"/api/admin/question-traces": api_admin_question_traces, "/api/exams": api_exams, "/api/cards": api_cards, "/api/week": api_week})
 ROUTES_POST.update({"/api/cd_set": api_cd_set, "/api/cd_del": api_cd_del, "/api/remind_set": api_remind_set, "/api/card_add": api_card_add, "/api/card_del": api_card_del,
                     "/api/admin/maint": api_admin_maint, "/api/admin/limit": api_admin_limit, "/api/admin/prices": api_admin_prices})
 
