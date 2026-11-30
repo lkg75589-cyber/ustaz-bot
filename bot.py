@@ -2985,7 +2985,7 @@ def _record_dashboard_event(result=None, failed=False):
         target.parent.mkdir(parents=True, exist_ok=True)
         with _DASHBOARD_METRICS_LOCK:
             with target.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(row, ensure_ascii=False) + "\\n")
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:
         # Monitoring must never interrupt a student's answer.
         log.warning("dashboard metrics append failed", exc_info=True)
