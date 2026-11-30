@@ -30,6 +30,7 @@ class ReviewedSFTExportTests(unittest.TestCase):
             self.assertEqual(report["approved_records"], 1)
             self.assertEqual(len(rows), 1)
             self.assertIn("الصفحة: 12", rows[0]["text"])
+            self.assertNotIn("نص الدليل من الصفحة", rows[0]["text"])
             self.assertEqual(rows[0]["provenance"]["reviewer"], "teacher")
 
     def test_question_variants_share_a_split(self):
