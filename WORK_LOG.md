@@ -1,3 +1,10 @@
+## 2026-11-30 — Reject PDFs whose printed edition year conflicts
+
+- **Risk addressed:** Matching a textbook's subject and page count alone can allow an older PDF to pass when the previous edition has the same physical length.
+- **Importer safeguard:** The PDF validator now inspects the first five pages for an explicitly printed academic-year pair (for example, 2025–2026). When such a pair exists, its ending year must match the manifest year. If no year pair is printed, existing subject and page-count validation remains in force rather than guessing.
+- **Regression tests:** Added acceptance for a matching 2026–2027 cover and rejection for a 2025–2026 cover registered as 2027.
+- **Safety:** This validation applies during PDF import only; no existing indexed content was changed and no live sync was started.
+
 ## 2026-11-30 — Cross-check current sixth-science catalogue records
 
 - **Independent catalogue check:** Revisited the current catalogue pages and opened the linked Google Drive records for all seven direct candidates. The Drive IDs in the code manifest match the files linked by the source pages for physics (284 pages), chemistry (288), biology (228), Islamic education (164), English student book (143), and Arabic parts 1 and 2 (164 and 112 pages).
