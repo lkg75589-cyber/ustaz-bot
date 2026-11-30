@@ -12,7 +12,7 @@ This is an optional, offline-first training path. It is **not** run by the bot o
 python tools/export_reviewed_sft.py --db /secure/path/review.sqlite --output training/data/reviewed_sft.jsonl
 ```
 
-4. The exporter rejects nested student/private-data fields, requires page-level provenance, groups identical normalized questions into the same deterministic split, and exports only approved records. It does not read bot conversation history.
+4. The exporter rejects nested student/private-data fields, requires page-level provenance, groups identical normalized questions into the same deterministic split, and exports only approved records. Evidence excerpts are required and hashed for integrity but are not copied verbatim into model targets. It does not read bot conversation history.
 
 Do not commit the database or generated training data to Git. Keep the held-out test split untouched.
 
