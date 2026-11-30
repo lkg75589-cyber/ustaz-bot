@@ -4716,31 +4716,31 @@ def _books_notify(txt):
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
 SIXTH_SCIENTIFIC_BOOKS = (
     {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
-     "year": 2027, "title": "كتاب الرياضيات السادس العلمي 2027, "pages": 240,
+     "year": 2027, "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
      "source_page": "https://eduiiq.com/book/a65/"},
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
-     "year": 2027, "title": "كتاب الفيزياء السادس العلمي 2027, "pages": 284,
+     "year": 2027, "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
      "source_page": "https://eduiiq.com/book/a588/"},
     {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
-     "year": 2027, "title": "كتاب الكيمياء السادس العلمي 2027, "pages": 288,
+     "year": 2027, "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
      "source_page": "https://eduiiq.com/book/a67/"},
     {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
-     "year": 2027, "title": "كتاب الاحياء السادس العلمي 2027, "pages": 228,
+     "year": 2027, "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
      "source_page": "https://eduiiq.com/book/a69/"},
     {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
-     "year": 2027, "title": "كتاب الاسلامية السادس العلمي 2027, "pages": 164,
+     "year": 2027, "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
      "source_page": "https://eduiiq.com/book/a61/"},
     {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
-     "year": 2027, "title": "كتاب الانكليزي الطالب السادس العلمي 2027, "pages": 143,
+     "year": 2027, "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
      "source_page": "https://eduiiq.com/book/a64/"},
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
-     "year": 2027, "title": "كتاب العربي الجزء الاول السادس العلمي 2027, "pages": 164,
+     "year": 2027, "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
-     "year": 2027, "title": "كتاب العربي الجزء الثاني السادس العلمي 2027, "pages": 112,
+     "year": 2027, "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
-     "year": 2027, "title": "كتاب الفرنسي السادس العلمي 2027, "pages": 80,
+     "year": 2027, "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
      "source_page": "https://eduiiq.com/book/a6a/"},
 )
 
@@ -4899,7 +4899,7 @@ _SYNC_BOOK_PAUSE_SEC = _int("SYNC_BOOK_PAUSE_SEC", 6, 2, 30)
 
 _OFFICIAL_BOOK_SYNC_LOCK = threading.Lock()
 _BOOK_SYNC_STOP = threading.Event()
-_BOOK_SYNC_BATCH_PAGES = _int("BOOK_SYNC_BATCH_PAGES", 4, 1, 8)
+_BOOK_SYNC_BATCH_PAGES = BOOK_SYNC_BATCH_PAGES
 _BOOK_SYNC_PAUSE_SECONDS = 1.0
 
 
@@ -5162,7 +5162,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
     try:
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
-        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
+        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، صفحتين بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
         for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
