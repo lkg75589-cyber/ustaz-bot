@@ -4722,10 +4722,16 @@ def _books_notify(txt):
 # تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
 SIXTH_SCIENTIFIC_BOOKS = (
-    # روابط مرشحة ذات عدد صفحات غير متعارض في الفهارس التي تمت مراجعتها؛ لا تُعد الطبعة مؤكدة قبل فحص PDF.
+    # ملفات مرشحة بروابط Google Drive من فهارس تعليمية؛ لا تُعد رسمية مؤكدة قبل فحص PDF والغلاف.
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
      "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284, "year": 2027, "edition_label": "2026-2027",
-     "source_page": "https://iraqedu.net/"},
+     "source_page": "https://iraqedu.net/كتب-السادس-الاعدادي-2026-2027/"},
+    {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
+     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288, "year": 2027, "edition_label": "2026-2027",
+     "source_page": "https://eduiiq.com/book/a67/"},
+    {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
+     "title": "كتاب الأحياء السادس العلمي 2027", "pages": 228, "year": 2027, "edition_label": "2026-2027",
+     "source_page": "https://eduiiq.com/book/a69/"},
     {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
      "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a61/"},
@@ -4737,17 +4743,11 @@ SIXTH_SCIENTIFIC_BOOKS = (
      "source_page": "https://eduiiq.com/book/a62/"},
 )
 
-# مؤجلة عن المزامنة التلقائية إلى أن نحصل على ملف PDF قابل للفحص أو نحسم تعارض النسخ.
+# مؤجلة إلى حسم اختلاف البيانات أو توفير ملف PDF مباشر قابل للفحص.
 SIXTH_SCIENTIFIC_BOOKS_PENDING = (
     {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 0,
-     "page_claims": "140 / 220 / 240",
-     "reason": "فهرس العراق التعليمي الأحدث يسجل 140 صفحة، وروابط أخرى تسجل 220 أو 240؛ رابط التنزيل الحالي لا يثبت أنه ملف 140 صفحة."},
-    {"subject": "biology", "title": "كتاب الأحياء السادس العلمي 2026-2027", "pages": 0,
-     "page_claims": "228 / 270",
-     "reason": "توجد مطالبتان لعدد الصفحات بين الفهارس؛ يلزم مطابقة PDF والغلاف قبل اختيار النسخة."},
-    {"subject": "chemistry", "title": "كتاب الكيمياء السادس العلمي", "pages": 0,
-     "page_claims": "288 / 320",
-     "reason": "تظهر نسخة 2025-2026 بعدد 288 صفحة، بينما فهرس آخر يعرض إصدار 2026-2027 بعدد 320 صفحة؛ نحتاج ملف الطبعة الأحدث."},
+     "page_claims": "140 / 240",
+     "reason": "العراق التعليمي يسجل 140 صفحة، والطالب العراقي يربط ملفاً بعدد 240 صفحة؛ نحتاج تنزيل الملفين أو إثبات الطبعة الأحدث قبل الاختيار."},
     {"subject": "english", "title": "كتاب الإنكليزي الطالب السادس العلمي", "pages": 0,
      "page_claims": "135 / 143",
      "reason": "تختلف بيانات صفحات نسخة 2026-2027 ونسخة 2025-2026؛ نتحقق من إصدار الطالب قبل التنزيل."},
@@ -4761,7 +4761,7 @@ SIXTH_SCIENTIFIC_BOOKS_PENDING = (
     {"subject": "french", "title": "كتاب الفرنسي المنهج الجديد السادس العلمي 2025", "pages": 173,
      "year": 2025, "edition_label": "2025 - المنهج الجديد",
      "source_page": "https://iraqedu.net/كتاب-الفرنسي-منهج-جديد-للصف-سادس-علمي/",
-     "reason": "المنهج الجديد 173 صفحة، والقديم 80 صفحة؛ رابط التنزيل يحوّل إلى TeraBox/Telegram ولا يوفر PDF مباشراً آمناً."},
+     "reason": "المنهج الجديد 173 صفحة، والقديم 80 صفحة؛ رابط التنزيل يحوّل إلى TeraBox/Telegram ولا يوفر PDF مباشراً قابلاً للفحص."},
 )
 
 
