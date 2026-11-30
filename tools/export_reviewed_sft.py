@@ -70,9 +70,10 @@ def export_approved_queue(database, output, *, seed="ustaz-v1"):
             raise ValueError("duplicate review item id")
         seen.add(record_id)
         user = f"المادة: {subject}\nالسؤال: {question}\nأجب اعتماداً على الدليل الموثق فقط."
+        # Evidence is required for teacher approval, but is not copied verbatim
+        # into the model target; the model learns the verified answer + citation.
         assistant = (f"{answer}\n\nالمصدر: {_clean(payload['source_title'])}، "
-                     f"الطبعة: {_clean(payload['edition'])}، الصفحة: {_clean(payload['page'])}.\n"
-                     f"الدليل المعتمد: {evidence}")
+                     f"الطبعة: {_clean(payload['edition'])}، الصفحة: {_clean(payload['page'])}.")
         records.append({
             "id": record_id, "split": split_map[group],
             "text": f"### المستخدم\n{user}\n\n### الأستاذ\n{assistant}",
