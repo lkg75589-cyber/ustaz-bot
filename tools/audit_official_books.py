@@ -45,6 +45,8 @@ def load_manifest():
                 "title": item["title"],
                 "pages": None,
                 "page_claim_values": item.get("page_claim_values", []),
+                "year": item.get("year"),
+                "edition_label": item.get("edition_label", ""),
             })
             known.add(file_id)
     markers = literal_assignment(tree, "_BOOK_MARKERS")
