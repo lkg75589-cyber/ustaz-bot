@@ -4718,46 +4718,49 @@ def _books_notify(txt):
 # روابط ملفات الكتب المنشورة للطبعة 2026–2027. الروابط من مرآة تعليمية عامة
 # تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
-SIXTH_2027_BOOKS = (
-    {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
-     "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
-     "source_page": "https://eduiiq.com/book/a65/"},
+SIXTH_SCIENTIFIC_BOOKS = (
+    # روابط مرشحة ذات عدد صفحات غير متعارض في الفهارس التي تمت مراجعتها؛ لا تُعد الطبعة مؤكدة قبل فحص PDF.
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
-     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
-     "source_page": "https://eduiiq.com/book/a588/"},
-    {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
-     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
-     "source_page": "https://eduiiq.com/book/a67/"},
-    {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
-     "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
-     "source_page": "https://eduiiq.com/book/a69/"},
+     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284, "year": 2027, "edition_label": "2026-2027",
+     "source_page": "https://iraqedu.net/"},
     {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
-     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
+     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a61/"},
-    {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
-     "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
-     "source_page": "https://eduiiq.com/book/a64/"},
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
-     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
+     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
-     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
+     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a62/"},
-    {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
-     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
-     "source_page": "https://eduiiq.com/book/a6a/"},
 )
 
-# هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
-# يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
-SIXTH_2027_BOOKS_PENDING = (
-    {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
-     "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
-    {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
-    {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+# مؤجلة عن المزامنة التلقائية إلى أن نحصل على ملف PDF قابل للفحص أو نحسم تعارض النسخ.
+SIXTH_SCIENTIFIC_BOOKS_PENDING = (
+    {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 0,
+     "page_claims": "140 / 220 / 240",
+     "reason": "فهرس العراق التعليمي الأحدث يسجل 140 صفحة، وروابط أخرى تسجل 220 أو 240؛ رابط التنزيل الحالي لا يثبت أنه ملف 140 صفحة."},
+    {"subject": "biology", "title": "كتاب الأحياء السادس العلمي 2026-2027", "pages": 0,
+     "page_claims": "228 / 270",
+     "reason": "توجد مطالبتان لعدد الصفحات بين الفهارس؛ يلزم مطابقة PDF والغلاف قبل اختيار النسخة."},
+    {"subject": "chemistry", "title": "كتاب الكيمياء السادس العلمي", "pages": 0,
+     "page_claims": "288 / 320",
+     "reason": "تظهر نسخة 2025-2026 بعدد 288 صفحة، بينما فهرس آخر يعرض إصدار 2026-2027 بعدد 320 صفحة؛ نحتاج ملف الطبعة الأحدث."},
+    {"subject": "english", "title": "كتاب الإنكليزي الطالب السادس العلمي", "pages": 0,
+     "page_claims": "135 / 143",
+     "reason": "تختلف بيانات صفحات نسخة 2026-2027 ونسخة 2025-2026؛ نتحقق من إصدار الطالب قبل التنزيل."},
+    {"subject": "english", "title": "كتاب نشاط الإنكليزي السادس العلمي", "pages": 0,
+     "page_claims": "188 / 191 / 195",
+     "reason": "توجد أرقام مختلفة لعدد الصفحات؛ لا نختار ملفاً بالتخمين."},
+    {"subject": "english", "title": "كتاب أدب الإنكليزي السادس الإعدادي 2026-2027", "pages": 29,
+     "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+    {"subject": "english", "title": "كتاب نشاط أدب الإنكليزي السادس الإعدادي 2026-2027", "pages": 24,
+     "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+    {"subject": "french", "title": "كتاب الفرنسي المنهج الجديد السادس العلمي 2025", "pages": 173,
+     "year": 2025, "edition_label": "2025 - المنهج الجديد",
+     "source_page": "https://iraqedu.net/كتاب-الفرنسي-منهج-جديد-للصف-سادس-علمي/",
+     "reason": "المنهج الجديد 173 صفحة، والقديم 80 صفحة؛ رابط التنزيل يحوّل إلى TeraBox/Telegram ولا يوفر PDF مباشراً آمناً."},
 )
+
 
 _OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
 _OFFICIAL_BOOK_MIN_BYTES = 100 * 1024
@@ -5144,11 +5147,11 @@ def official_book_sync_status():
 def sync_official_sixth_books(chat_id, import_books=False):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
     if not import_books:
-        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines = ["📚 <b>مصادر الكتب المرشحة لأحدث طبعة لكل مادة</b>", "⚠️ الكتب المرشحة لا تُعد معتمدة إلا بعد مطابقة PDF والغلاف وعدد الصفحات."]
+        lines += [f"📌 {esc(x['title'])} · {x['pages']} صفحة متوقعة · مرشح للفحص" for x in SIXTH_SCIENTIFIC_BOOKS]
         lines.append("")
-        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_2027_BOOKS_PENDING]
+        lines.append("⏸ <b>كتب مؤجلة حتى حسم الطبعة أو رابط التنزيل</b>")
+        lines += [f"• {esc(x['title'])} · {esc(x.get('page_claims') or str(x['pages']))} صفحة/مطالبة — {esc(x['reason'])}" for x in SIXTH_SCIENTIFIC_BOOKS_PENDING]
         lines.append("")
         lines.append("تُستورد الكتب بالتدريج، وتُحفظ نقطة التوقف بعد كل دفعة صفحات.")
         return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
@@ -5164,8 +5167,8 @@ def sync_official_sixth_books(chat_id, import_books=False):
     try:
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
-        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(SIXTH_2027_BOOKS, 1):
+        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع ودفعات صفحات صغيرة. كل ملف يبقى مرشحاً حتى فحصه، والتقدم محفوظ للاستكمال.")
+        for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
@@ -5175,7 +5178,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 if state["done"]:
                     results.append("↩️ موجود ومفهرس: " + item["title"])
                     continue
-                say(chat_id, f"⬇️ ({index}/{len(SIXTH_2027_BOOKS)}) تنزيل {esc(item['title'])}…")
+                say(chat_id, f"⬇️ ({index}/{len(SIXTH_SCIENTIFIC_BOOKS)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
