@@ -477,6 +477,10 @@ def db_init():
         for col, ddl in (("private_started", "INTEGER NOT NULL DEFAULT 0"), ("hide_lb", "INTEGER NOT NULL DEFAULT 0"), ("last_ctx", "TEXT")):
             _add_col(con, "users", col, ddl)
         _add_col(con, "sources", "year", "INTEGER")
+        _add_col(con, "sources", "edition_label", "TEXT DEFAULT ''")
+        _add_col(con, "sources", "edition_source_url", "TEXT DEFAULT ''")
+        _add_col(con, "sources", "edition_status", "TEXT NOT NULL DEFAULT 'unverified'")
+        _add_col(con, "sources", "edition_checked_at", "TEXT DEFAULT ''")
         _add_col(con, "users", "focus_goal", "INTEGER DEFAULT 60")
         for col in ("mkind", "teacher", "part", "batch", "mtype", "file_ids", "msg_ids", "src"):
             _add_col(con, "materials", col, "TEXT DEFAULT ''")
@@ -1177,7 +1181,7 @@ def sources_list(kinds=("book", "qa"), subject=None):
     kinds = tuple(k for k in kinds if k not in HIDDEN_KINDS)
     if not kinds: return []
     q = ",".join("?" * len(kinds)); params = list(kinds)
-    sql = f"SELECT id,title,subject,kind,pages,chunks,year,round,created_at FROM sources WHERE kind IN ({q})"
+    sql = f"SELECT id,title,subject,kind,pages,chunks,year,round,created_at,edition_label,edition_source_url,edition_status,edition_checked_at FROM sources WHERE kind IN ({q})"
     if subject: sql += " AND subject=?"; params.append(subject)
     with db() as con:
         rows = con.execute(sql + " ORDER BY subject, id", params).fetchall()
@@ -1192,7 +1196,7 @@ def src_label(h):
 def src_tag(h):
     return ""
 
-_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round"
+_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.pages pages, s.year year, s.round round, s.edition_label edition_label, s.edition_source_url edition_source_url, s.edition_status edition_status"
 
 def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
@@ -1265,16 +1269,83 @@ def is_student_book_title(hit):
     return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
 
 
+def is_legacy_french_book(hit):
+    """نسخة الفرنسي ذات 80 صفحة هي المنهج القديم، فلا تدخل في إجابات المنهج الجديد."""
+    if not isinstance(hit, dict) or hit.get("subject") != "french":
+        return False
+    try:
+        pages = int(hit.get("pages") or 0)
+    except (TypeError, ValueError):
+        pages = 0
+    title = ar_norm(hit.get("title") or "")
+    return (0 < pages <= 120) or "المنهج القديم" in title
+
+
+def is_student_book_title(hit):
+    """يرفض أدلة المدرس والملازم وكتب المتميزين والمنهج الفرنسي القديم."""
+    if not isinstance(hit, dict) or hit.get("kind") != "book":
+        return False
+    title = ar_norm(hit.get("title") or "")
+    blocked = ("دليل المدرس", "دليل المعلم", "للمتميزين", "المتميزين", "متميزين", "ملزمه", "ملازم", "مؤشر", "المنهج القديم")
+    return bool(title) and not is_legacy_french_book(hit) and not any(x in title for x in blocked)
+
+
+_BOOK_EDITION_CACHE = {"at": 0.0, "years": {}}
+_BOOK_EDITION_CACHE_LOCK = threading.Lock()
+
+
+def _book_edition_year(hit):
+    """يستخرج سنة نهاية الطبعة من الوصف أو السنة المسجلة أو عنوان الكتاب."""
+    text = " ".join(str(hit.get(k) or "") for k in ("edition_label", "year", "title"))
+    years = [int(x) for x in re.findall(r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)", text)]
+    return max(years) if years else 0
+
+
+def _latest_student_book_years():
+    """يحسب أحدث سنة طبعة مسجلة لكل مادة، مع السماح باختلاف السنة بين المواد."""
+    now = time.time()
+    if now - _BOOK_EDITION_CACHE["at"] < 30:
+        return _BOOK_EDITION_CACHE["years"]
+    with _BOOK_EDITION_CACHE_LOCK:
+        if time.time() - _BOOK_EDITION_CACHE["at"] < 30:
+            return _BOOK_EDITION_CACHE["years"]
+        latest = {}
+        try:
+            with db() as con:
+                rows = [dict(r) for r in con.execute(
+                    "SELECT title,subject,kind,pages,year,edition_label FROM sources "
+                    "WHERE kind='book' AND chunks>0 AND subject IS NOT NULL"
+                ).fetchall()]
+        except Exception as e:
+            log.warning("latest textbook edition lookup failed: %s", str(e)[:120])
+            return {}
+        for row in rows:
+            sub = row.get("subject")
+            if sub not in SIXTH_SCIENTIFIC_SUBJECTS or not is_student_book_title(row):
+                continue
+            year = _book_edition_year(row)
+            if year:
+                latest[sub] = max(latest.get(sub, 0), year)
+        _BOOK_EDITION_CACHE["at"] = time.time()
+        _BOOK_EDITION_CACHE["years"] = latest
+        return latest
+
+
+def invalidate_book_edition_cache():
+    with _BOOK_EDITION_CACHE_LOCK:
+        _BOOK_EDITION_CACHE["at"] = 0.0
+        _BOOK_EDITION_CACHE["years"] = {}
+
+
 def is_student_textbook_source(hit):
-    """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
+    """يقبل أعلى طبعة مسجلة لكل مادة؛ لا يفترض أن كل المواد طبعتها 2027."""
     if not is_student_book_title(hit):
         return False
-    year = str(hit.get("year") or "").strip()
-    title = ar_norm(hit.get("title") or "")
-    edition_text = ar_norm(year + " " + title).replace("–", "-").replace("—", "-")
-    if year and not re.search(r"(?<!\d)2027(?!\d)", year):
-        return False  # بيانات سنة قديمة تتقدم على أي رقم ورد في العنوان.
-    return bool(re.search(r"(?<!\d)2027(?!\d)", edition_text))
+    sub = hit.get("subject")
+    year = _book_edition_year(hit)
+    if not sub or not year:
+        return False
+    return year == _latest_student_book_years().get(sub, 0)
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
@@ -2578,9 +2649,11 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v3"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
-- الأولوية لكتب السادس العلمي العراقي، العام الدراسي 2026–2027، متى توفرت مقاطع مناسبة من الكتاب.
+- الأولوية لأحدث طبعة رسمية متاحة لكل مادة من كتب السادس العلمي العراقي، حتى لو اختلفت سنة الطبعة بين المواد.
+- لا تشترط سنة 2027 لجميع الكتب؛ تُقارن سنة الطبعة لكل مادة على حدة، وتبقى الطبعات الأقدم احتياطية عند توفر أحدث منها.
+- لا تثبت رسمية الطبعة من عنوان موقع التحميل وحده؛ يجب مطابقة الغلاف وبيانات الكتاب وعدد الصفحات والملف الفعلي قبل وصفها بالمؤكدة.
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
