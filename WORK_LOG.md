@@ -1,3 +1,10 @@
+## 2026-11-30 — Final validation of catalogue and edition safeguards
+
+- **CI result:** GitHub Actions run [46427350362](https://github.com/lkg75589-cyber/ustaz-bot/actions/runs/46427350362) passed on code commit `ceb1feb5ac80ba656bbe7180cd01a4b741303984`.
+- **Checks passed:** Python compilation, all 184 unit tests, JavaScript syntax for `world.js` and the extracted Mini App script, and JSON validation for the project assets.
+- **Edition-year cases covered:** The PDF importer accepts a 2026–2027 cover for the 2027 manifest, rejects a 2025–2026 cover registered as 2027, and accepts the same current year pair when written with Arabic-Indic digits.
+- **Deployment boundary unchanged:** GitHub `main` has the updates; no Wispbyte restart, database import, or live sync has been performed.
+
 ## 2026-11-30 — Reject PDFs whose printed edition year conflicts
 
 - **Risk addressed:** Matching a textbook's subject and page count alone can allow an older PDF to pass when the previous edition has the same physical length.
