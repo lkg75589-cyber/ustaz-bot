@@ -60,9 +60,9 @@ def load_validator():
 
 
 class OfficialSixthBookSyncTests(unittest.TestCase):
-    def test_manifest_contains_nine_direct_download_books_with_unique_ids(self):
-        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
-        self.assertEqual(len(books), 9)
+    def test_manifest_contains_only_unambiguous_candidate_books(self):
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
+        self.assertEqual(len(books), 4)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
         for item in books:
@@ -71,28 +71,29 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
                 "math", "physics", "chemistry", "biology", "islamic",
                 "english", "arabic", "french"
             })
-            self.assertIn("2027", item["title"])
             self.assertGreater(item["pages"], 20)
-            self.assertTrue(item["source_page"].startswith("https://eduiiq.com/book/"))
+            self.assertTrue(item["source_page"].startswith("https://"))
+            self.assertIn(item["subject"], {"physics", "islamic", "arabic"})
 
     def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
-        books = literal_assignment(module_tree(), "SIXTH_2027_BOOKS")
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
-        self.assertEqual(subjects, {
-            "math", "physics", "chemistry", "biology", "islamic",
-            "english", "arabic", "french"
-        })
+        self.assertEqual(subjects, {"physics", "islamic", "arabic"})
         arabic = [item for item in books if item["subject"] == "arabic"]
         self.assertEqual({item["pages"] for item in arabic}, {164, 112})
         self.assertTrue(any("الجزء الاول" in item["title"] for item in arabic))
         self.assertTrue(any("الجزء الثاني" in item["title"] for item in arabic))
 
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
-        pending = literal_assignment(module_tree(), "SIXTH_2027_BOOKS_PENDING")
+        pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
         titles = {item["title"] for item in pending}
-        self.assertEqual(len(pending), 3)
-        self.assertTrue(any("نشاط الانكليزي" in title for title in titles))
-        self.assertTrue(any("ادب الانكليزي" in title for title in titles))
+        self.assertEqual(len(pending), 8)
+        self.assertTrue(any(item["subject"] == "math" for item in pending))
+        self.assertTrue(any(item["subject"] == "biology" for item in pending))
+        self.assertTrue(any(item["subject"] == "chemistry" for item in pending))
+        french = [item for item in pending if item["subject"] == "french"]
+        self.assertEqual(len(french), 1)
+        self.assertEqual(french[0]["pages"], 173)
         self.assertTrue(all(item["reason"] for item in pending))
 
     def test_french_is_a_supported_sixth_scientific_subject(self):
@@ -198,7 +199,7 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
     def test_partial_books_are_hidden_until_successful_completion(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("'book_sync'", source)
-        self.assertIn("UPDATE sources SET kind='book',year=2027", source)
+        self.assertIn("UPDATE sources SET kind='book',year=?", source)
         self.assertIn("CREATE TABLE IF NOT EXISTS book_sync_jobs", source)
         node = function_node(module_tree(), "_book_sync_index_one")
         names = {
@@ -319,7 +320,7 @@ class OfficialSixthBookSyncResourceTests(unittest.TestCase):
 
     def test_existing_books_with_at_least_eighty_percent_coverage_are_skipped(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("indexed_pages >= max(20, int(expected_pages * 0.80))", source)
+        self.assertIn("indexed_pages >= max(20, int(expected_pages * 0.98))", source)
         self.assertNotIn('abs(int(ready["pages"] or 0) - int(item["pages"])) <= 2', source)
 
     def test_active_question_generator_is_paused_during_import(self):
