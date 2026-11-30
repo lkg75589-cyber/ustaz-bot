@@ -626,3 +626,10 @@ This file records development work performed on the repository. Each entry disti
 
 
 - **Dataset minimization:** The exporter requires the teacher-verified evidence excerpt but no longer copies the excerpt verbatim into model training targets. It retains only a SHA-256 integrity hash alongside source/page/reviewer metadata, reducing copyrighted-text reproduction risk while keeping provenance auditable.
+
+## 2026-11-30 — Filter eligible textbook editions before retrieval ranking
+
+- **Bug fixed on the PR #57 stack:** `search_textbook_chunks()` previously asked the general FTS search for its top 14 matches and only then discarded ineligible/older editions. A cluster of old-edition hits could therefore crowd out every match from the latest student textbook.
+- **Change:** Resolve eligible current-edition student-book source IDs first, then pass those IDs into `search_chunks()` so both FTS5 and LIKE fallback constrain the candidate set before their result limits and ranking. The subject, book-kind, content-type exclusions, and existing answer ordering remain in place.
+- **Regression coverage:** Added a synthetic crowded-result case with 14 older-edition hits ahead of a current-edition hit; it asserts that only the current edition's source ID reaches retrieval. Updated retrieval test doubles for the new optional source filter.
+- **Validation:** Source and test edits are committed to the PR #57 head. GitHub Actions/check-runs are not yet visible for the latest commit; the suite has not been claimed as passing. No production DB was accessed, no bot traffic was changed, and no merge/deploy occurred.
