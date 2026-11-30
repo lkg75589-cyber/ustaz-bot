@@ -1343,7 +1343,8 @@ def is_student_textbook_source(hit):
     """يقبل أعلى طبعة مسجلة فقط بعد ألا تكون حالتها مرشحاً غير معتمد."""
     if not is_student_book_title(hit):
         return False
-    if str(hit.get("edition_status") or "").strip().lower() in {"candidate", "rejected", "pending"}:
+    # A current edition is searchable only after explicit owner approval.
+    if str(hit.get("edition_status") or "").strip().lower() != "approved":
         return False
     sub = hit.get("subject")
     year = _book_edition_year(hit)
