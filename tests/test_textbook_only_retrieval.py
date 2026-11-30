@@ -161,7 +161,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027", "edition_status": "approved"},
         ])
         hits = helpers["search_textbook_chunks"]("اشرح الوراثة")
-        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
+        self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "edition_status": "approved"}])
         self.assertEqual(calls[0][0][1], "biology")
 
     def test_missing_textbook_passage_still_instructs_model_to_answer(self):
