@@ -36,6 +36,46 @@ def gemini(key_env="GEMINI_API_KEY",model_env="GEMINI_MODEL"):
         return "\\n".join(str(p.get("text","")) for p in data.get("candidates",[{}])[0].get("content",{}).get("parts",[]) if isinstance(p,dict))
     return call
 
+
+def _local_url(value, default):
+    from urllib.parse import urlsplit
+    value=(value or default).strip().rstrip("/")
+    parsed=urlsplit(value)
+    if parsed.scheme not in {"http","https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("local model endpoint must be an http(s) URL without embedded credentials")
+    return value
+
+def ollama_provider(model, base_url=None):
+    """Connect to a locally hosted Ollama model; no API key is used."""
+    model=model.strip()
+    if not model: raise ValueError("Ollama model name is required")
+    base=_local_url(base_url or os.getenv("OLLAMA_BASE_URL"),"http://127.0.0.1:11434")
+    def call(question):
+        data=_post(base+"/api/chat",{"Content-Type":"application/json"},{"model":model,"stream":False,"messages":[{"role":"system","content":"You are an Iraqi sixth-scientific educational assistant. State uncertainty and never invent textbook citations."},{"role":"user","content":question}],"options":{"temperature":0.1}},timeout=45.0)
+        return str(data.get("message",{}).get("content",""))
+    return call
+
+def llama_cpp_provider(model, base_url=None):
+    """Connect to a local llama.cpp OpenAI-compatible server; no API key is used."""
+    model=model.strip() or "local-model"
+    base=_local_url(base_url or os.getenv("LLAMA_CPP_BASE_URL"),"http://127.0.0.1:8080")
+    def call(question):
+        data=_post(base+"/v1/chat/completions",{"Content-Type":"application/json"},{"model":model,"messages":[{"role":"system","content":"You are an Iraqi sixth-scientific educational assistant. State uncertainty and never invent textbook citations."},{"role":"user","content":question}],"temperature":0.1},timeout=45.0)
+        return str(data.get("choices",[{}])[0].get("message",{}).get("content",""))
+    return call
+
+def local_providers():
+    """Return all explicitly configured local models, requiring no API credentials."""
+    providers=[]
+    ollama_base=os.getenv("OLLAMA_BASE_URL","http://127.0.0.1:11434")
+    for model in (x.strip() for x in os.getenv("OLLAMA_MODELS","").split(",")):
+        if model: providers.append(("ollama:"+model,ollama_provider(model,ollama_base)))
+    llama_models=(x.strip() for x in os.getenv("LLAMA_CPP_MODELS",os.getenv("LLAMA_CPP_MODEL","")).split(","))
+    llama_base=os.getenv("LLAMA_CPP_BASE_URL","http://127.0.0.1:8080")
+    for model in llama_models:
+        if model: providers.append(("llama.cpp:"+model,llama_cpp_provider(model,llama_base)))
+    return providers
+
 def configured_providers():
     providers=[]
     for name,fn in (("openai",openai_compatible("openai",endpoint_env="OPENAI_BASE_URL",key_env="OPENAI_API_KEY",model_env="OPENAI_MODEL")),("anthropic",anthropic()),("gemini",gemini())):
