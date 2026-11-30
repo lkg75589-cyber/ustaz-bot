@@ -5250,11 +5250,13 @@ def books_validate(d):
     if not isinstance(d, dict) or d.get("v") != 1: return None, "صيغة غير مدعومة (الحقل v لازم يكون 1)"
     title = re.sub(r"\s+", " ", str(d.get("title") or "")).strip()
     if not 2 <= len(title) <= 120: return None, "العنوان مفقود أو طوله غير مقبول"
-    year = str(d.get("year") or "").strip()
-    if year and year not in ("2027", "2026-2027", "2026–2027"):
-        return None, "سنة الكتاب غير مقبولة؛ المطلوب طبعة 2026–2027"
-    if not year and not re.search(r"(?<!\d)2027(?!\d)", title):
-        return None, "لا توجد علامة تثبت أن هذا كتاب طبعة 2027"
+    year = str(d.get("edition") or d.get("year") or "").strip()
+    if not year:
+        year = next((m.group(0) for m in re.finditer(r"(?<!\d)(?:19|20)\d{2}(?:\s*[-–/]\s*(?:19|20)\d{2})?", title)), "")
+    year_values = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", year)]
+    if not year_values:
+        return None, "سنة/طبعة الكتاب غير مثبتة؛ أرسل year أو edition مثل 2025-2026"
+    edition_year = max(year_values)
     subject = subject_key(str(d.get("subject") or ""))
     if subject == "general": return None, "المادة غير معروفة: " + str(d.get("subject") or "")[:40]
     bid = str(d.get("book_id") or "")
@@ -5274,7 +5276,15 @@ def books_validate(d):
         if not 1 <= p <= 5000 or len(t) < 20: skipped += 1; continue
         pages.append((p, t))
     if not pages: return None, "كل الصفحات فارغة أو غير صالحة"
-    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": 2027}, ""
+    source_url = str(d.get("source_url") or "").strip()[:500]
+    if source_url:
+        try:
+            parsed = urlparse(source_url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                source_url = ""
+        except Exception:
+            source_url = ""
+    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": edition_year, "edition_label": year, "source_url": source_url}, ""
 
 def books_process(m):
     """يستقبل ملف JSON موقّعاً من قناة الكتب: توقيع ← تحقق ← عدم تكرار ← فهرسة ← تقرير للمالك."""
@@ -5308,7 +5318,9 @@ def books_process(m):
                 if not first: return rej(f"الجزء {part} وصل قبل الجزء 1 (أرسل الأجزاء بالترتيب)")
                 res = source_add(title, subject, "book", c["pages"], 0, year=c["year"], append_to=first["source_id"])
             with db() as con:
+                con.execute("UPDATE sources SET edition_label=?,edition_source_url=?,edition_status='candidate',edition_checked_at=? WHERE id=?", (c["edition_label"], c["source_url"], now_iso(), res["id"]))
                 con.execute("INSERT INTO book_imports(book_id,part,source_id,pages,chunks,at) VALUES(?,?,?,?,?,?)", (bid, part, res["id"], res["pages"], res["chunks"], now_iso()))
+            invalidate_book_edition_cache()
             db_event(0, "book_imported", f"{res['id']}:{title}:{part}/{c['parts']}")
             gc.collect()
             _books_notify(f"✅ <b>{esc(title)}</b>\n📚 {esc(subj_name(subject))} · الجزء {part}/{c['parts']} · {res['pages']} صفحة · {res['chunks']} مقطع · رقم <code>{res['id']}</code>"
