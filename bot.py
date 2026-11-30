@@ -1469,7 +1469,7 @@ def is_curriculum_catalogue_followup(question):
     """يتعرف على متابعة تسأل عن أول موضوع/درس داخل فصل ذُكر قبل قليل."""
     q = ar_norm(question or "")
     asks_first_item = bool(re.search(r"(?:اول|الاول)\s+(?:موضوع|درس)", q))
-    asks_topic_of_chapter = bool(re.search(r"(?:موضوع|درس)\\s+(?:الفصل|بالفصل)", q))
+    asks_topic_of_chapter = bool(re.search(r"(?:موضوع|درس)\s+(?:الفصل|بالفصل)", q))
     return asks_first_item or asks_topic_of_chapter
 
 
