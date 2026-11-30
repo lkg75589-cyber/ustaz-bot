@@ -1192,7 +1192,7 @@ def src_label(h):
 def src_tag(h):
     return ""
 
-_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round"
+_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round"
 
 def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
@@ -1224,7 +1224,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
-            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
+            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
             with db() as con: return [dict(r) for r in con.execute(sql, params)]
         except sqlite3.OperationalError as e:
@@ -1248,6 +1248,12 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
 SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
     "math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"
 ))
+
+
+_KNOWN_STUDENT_BOOK_PAGE_COUNTS = {
+    # Verified catalogue page count for the current 2026-2027 student mathematics book.
+    ("math", 2027): 140,
+}
 
 
 _NON_STUDENT_BOOK_TITLE_MARKERS = (
@@ -1284,8 +1290,25 @@ def book_edition_year(hit):
 
 
 def is_student_textbook_source(hit):
-    """يقبل كتاب الطالب ذي سنة طبعة واضحة؛ لا يفرض سنة موحدة على كل المواد."""
-    return is_student_book_title(hit) and book_edition_year(hit) > 0
+    """يقبل كتاب الطالب ذي سنة واضحة، ويرفض عدد الصفحات المخالف لطبعة معلومة."""
+    if not is_student_book_title(hit):
+        return False
+    year = book_edition_year(hit)
+    if not year:
+        return False
+    subject = str(hit.get("subject") or "")
+    expected_pages = _KNOWN_STUDENT_BOOK_PAGE_COUNTS.get((subject, year))
+    actual_pages = hit.get("source_pages", hit.get("pages"))
+    if expected_pages and actual_pages not in (None, ""):
+        try:
+            actual_pages = int(actual_pages)
+        except (TypeError, ValueError):
+            return False
+        # Indexing can miss image-only pages; accept 80%+ coverage, but not an
+        # unrelated 240-page file registered under the 140-page student edition.
+        if actual_pages < max(20, int(expected_pages * 0.80)) or actual_pages > expected_pages + 2:
+            return False
+    return True
 
 
 def _latest_student_book_year(rows, subject):
@@ -1303,7 +1326,7 @@ def latest_student_book_year(subject):
         return 0
     with db() as con:
         rows = [dict(row) for row in con.execute(
-            "SELECT title,kind,year,subject FROM sources "
+            "SELECT title,kind,year,subject,pages FROM sources "
             "WHERE subject=? AND kind='book' AND chunks>0",
             (subject,)
         ).fetchall()]
@@ -2976,12 +2999,12 @@ def qb_counts():
     """يعرض فقط الأسئلة المرتبطة بأحدث كتب الطالب المقبولة لكل مادة."""
     with db() as con:
         rows = con.execute(
-            "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
+            "SELECT q.subject,q.status,s.title,s.kind,s.year,s.pages AS source_pages FROM qbank q "
             "JOIN sources s ON s.id=q.source_id WHERE q.q!='—'"
         ).fetchall()
     with db() as con:
         book_sources = [dict(x) for x in con.execute(
-            "SELECT title,kind,year,subject FROM sources WHERE kind='book' AND chunks>0"
+            "SELECT title,kind,year,subject,pages FROM sources WHERE kind='book' AND chunks>0"
         ).fetchall()]
     latest_by_subject = {
         sub: _latest_student_book_year(book_sources, sub)
@@ -2989,7 +3012,7 @@ def qb_counts():
     }
     out = {}
     for r in rows:
-        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"], "subject": r["subject"]}
+        meta = {"title": r["title"], "kind": r["kind"], "year": r["year"], "subject": r["subject"], "source_pages": r["source_pages"]}
         if r["subject"] not in SIXTH_SCIENTIFIC_SUBJECTS or not is_latest_student_textbook_source(meta, latest_by_subject.get(r["subject"])):
             continue
         bucket = out.setdefault(r["subject"], {})
@@ -3188,7 +3211,7 @@ def qb_worker():
 def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False):
     """يسحب أسئلة جاهزة ومتحققاً منها لم يرها الطالب."""
     sub = subject if subject in SUBJECTS and subject != "general" else ""
-    sql = ("SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year "
+    sql = ("SELECT q.*,s.title AS book_title,s.kind AS source_kind,s.year AS source_year,s.pages AS source_pages "
            "FROM qbank q JOIN sources s ON s.id=q.source_id "
            "WHERE q.status='live' AND q.q!='—'"); p = []
     if sub: sql += " AND q.subject=?"; p.append(sub)
@@ -3204,7 +3227,7 @@ def qb_pick(subject, topic, count, uid=None, source_id=None, strict_topic=False)
         r for r in rows
         if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
         and is_latest_student_textbook_source(
-            {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"]},
+            {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"], "source_pages": r["source_pages"]},
             latest_by_subject.get(r["subject"])
         )
     ]
@@ -4719,9 +4742,6 @@ def _books_notify(txt):
 # تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
 SIXTH_SCIENTIFIC_BOOKS = (
-    {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
-     "year": 2027, "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
-     "source_page": "https://eduiiq.com/book/a65/"},
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
      "year": 2027, "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
      "source_page": "https://eduiiq.com/book/a588/"},
@@ -4748,6 +4768,14 @@ SIXTH_SCIENTIFIC_BOOKS = (
 # كتب طالب ظهرت لها صفحات مصدر، لكن ملف PDF لم يُتحقق من تنزيله بعد.
 # لا تُدرج هذه المرشحات في قاعدة إجابات الطلاب قبل جلب PDF وفحص الغلاف وعدد الصفحات.
 SIXTH_SCIENTIFIC_BOOKS_PENDING = (
+    {
+        "subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027",
+        "year": 2027, "pages": 140,
+        "replaces_drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy",
+        "source_page": "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
+        "external_download_page": "https://teraboxlink.com/s/1pCXqo5FvVzrSr8I2PGO7jQ",
+        "reason": "أحدث سجل متاح يذكر 140 صفحة (18.3MB) وتحديث 04/10/2026، بينما مرشح Drive القديم كان مسجلاً 240 صفحة. رابط الملف الحالي عبر Telegram/TeraBox وليس PDF مباشراً يمكن التحقق منه."
+    },
     {
         "subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
         "year": 2027, "pages": 195, "candidate_page_counts": [188, 191, 195],
@@ -5850,7 +5878,7 @@ def _book_audit_worker(chat_id, uid, count=20, subject=""):
             r for r in rows
             if r["subject"] in SIXTH_SCIENTIFIC_SUBJECTS
             and is_latest_student_textbook_source(
-                {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"]},
+                {"title": r["book_title"], "kind": r["source_kind"], "year": r["source_year"], "subject": r["subject"], "source_pages": r["source_pages"]},
                 latest_by_subject.get(r["subject"])
             )
         ]
