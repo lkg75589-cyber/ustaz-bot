@@ -38,7 +38,7 @@ def main():
     parser.add_argument("--gradient-accumulation", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--qlora", action="store_true", help="Use 4-bit QLoRA; requires a compatible CUDA GPU and bitsandbytes")
-    parser.add_argument("--target-modules", default="q_proj,k_proj,v_proj,o_proj")
+    parser.add_argument("--target-modules", default="q_proj,k_proj,v_proj,o_proj")\n    parser.add_argument("--min-train-examples", type=int, default=10)\n    parser.add_argument("--min-validation-examples", type=int, default=2)\n    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     import torch
@@ -121,7 +121,7 @@ def main():
     trainer.save_model(args.output)
     tokenizer.save_pretrained(args.output)
     manifest = {
-        "base_model": args.model,
+        "base_model": args.model,\n        "dataset_sha256": hashlib.sha256(Path(args.dataset).read_bytes()).hexdigest(),\n        "seed": args.seed,
         "dataset": str(Path(args.dataset)),
         "train_examples": len(train_texts),
         "validation_examples": len(validation_texts),
