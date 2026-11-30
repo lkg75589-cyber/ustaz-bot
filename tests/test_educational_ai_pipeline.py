@@ -59,5 +59,6 @@ class LocalModelProviderTests(unittest.TestCase):
  def test_local_endpoint_rejects_embedded_credentials_and_invalid_scheme(self):
   with self.assertRaises(ValueError): providers.ollama_provider("model","file:///etc/passwd")
   with self.assertRaises(ValueError): providers.llama_cpp_provider("model","http://user:pass@localhost:8080")
+  with self.assertRaises(ValueError): providers.ollama_provider("model","http://203.0.113.10:11434")
 
 if __name__=="__main__": unittest.main()
