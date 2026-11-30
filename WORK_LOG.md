@@ -1,5 +1,16 @@
 # Work Log — Ustaz Bot
 
+## 2026-11-30 — Remove the fixed 2027 textbook gate and select editions per subject
+
+- **Reported correction:** The owner clarified that 2027 is not a required edition year. The system must use the latest official/verified edition available for each subject independently; different subjects and volumes may have different edition years.
+- **Retrieval policy:** Replaced the 2027-only classifier with explicit edition-year parsing from the source metadata (preferred) or title. Unknown edition years remain ineligible. Added a per-subject latest-edition selector so answers do not mix an older indexed book when a newer indexed edition exists for that same subject. Arabic-Indic year digits and academic-year ranges are normalized.
+- **Affected study paths:** Textbook retrieval, the book catalogue, and question-bank selection/audit now use the latest indexed edition per subject. The curriculum profile was bumped so old cached answers are not reused under the previous fixed-year policy.
+- **Sync metadata:** Renamed the official candidate manifest to remove its global 2027 implication, added an explicit year field to each book entry, and made temporary/final source records persist that item's own year. The existing nine direct-download candidates still currently carry 2027 metadata; this code change does not claim that every one is independently confirmed as the newest official edition. Three English activity/literature items remain pending because a verifiable direct PDF link is not recorded.
+- **Resource correction:** The importer had a configured two-page default but shadowed it with a separate four-page constant. It now uses the configured `BOOK_SYNC_BATCH_PAGES` value (currently two) and reports that batch size accurately.
+- **Tests and documentation:** Updated regression tests to cover mixed edition years by subject, explicit per-item sync years, and the new curriculum profile. Updated README study-path documentation.
+- **GitHub changes:** `bot.py` commits `ed1bcbb` and `d973198`; regression-test commits `8f7bd11` and `9e00736`; README commit `f660ea9`.
+- **Validation/deployment boundary:** CI result is being checked after the pushes. These are GitHub source changes only; no Wispbyte process or production SQLite database was accessed, and no live book import or host restart was performed.
+
 ## 2026-11-28 — Restore bottom navigation and constrain the mobile viewport
 
 - **Reported issue:** The bottom tabs were missing, and the home page scrolled as one oversized document instead of keeping the app shell stable within the phone viewport.
