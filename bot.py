@@ -4765,11 +4765,11 @@ SIXTH_SCIENTIFIC_BOOKS = (
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
      "year": 2027, "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
      "source_page": "https://eduiiq.com/book/a62/",
-     "catalog_secondary_page": "https://manahijuna.net/كتاب-العربي-2-للصف-السادس-العلمي/", "catalog_checked_on": "2026-11-30",
      "catalog_secondary_page": "https://manahijuna.net/كتاب-العربي-1-للصف-السادس-العلمي/", "catalog_checked_on": "2026-11-30"},
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
      "year": 2027, "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
-     "source_page": "https://eduiiq.com/book/a62/"},
+     "source_page": "https://eduiiq.com/book/a62/",
+     "catalog_secondary_page": "https://manahijuna.net/كتاب-العربي-2-للصف-السادس-العلمي/", "catalog_checked_on": "2026-11-30"},
 )
 
 # كتب طالب ظهرت لها صفحات مصدر، لكن ملف PDF لم يُتحقق من تنزيله بعد.
