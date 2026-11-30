@@ -56,7 +56,8 @@ def run_parallel_pipeline(question: str, *, stages: dict[str, Callable[[], Any]]
     result = PipelineResult(request_id=request_id)
     tasks = {}
     started = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+    try:
         for name, fn in stages.items(): tasks[pool.submit(_timed_stage, name, fn)] = ("stage", name)
         for name, fn in list(providers): tasks[pool.submit(_call_provider, name, fn, question)] = ("model", name)
         try:
@@ -75,6 +76,11 @@ def run_parallel_pipeline(question: str, *, stages: dict[str, Callable[[], Any]]
                     future.cancel()
                     if kind == "stage": result.stages.append(StageResult(name, "timeout", int(timeout*1000), detail_code="timeout"))
                     else: result.models.append(ModelResult(name, "timeout", int(timeout*1000), error_code="timeout"))
+    finally:
+        # Do not let the executor context manager wait for slow providers after
+        # the pipeline deadline. Running calls remain bounded by their own HTTP
+        # timeout; queued work is cancelled immediately.
+        pool.shutdown(wait=False, cancel_futures=True)
     result.stages.sort(key=lambda x: x.name); result.models.sort(key=lambda x: x.provider)
     usable = [m for m in result.models if m.status == "ok" and m.answer.strip()]
     distinct = {" ".join(m.answer.split()) for m in usable}
