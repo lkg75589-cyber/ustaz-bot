@@ -81,7 +81,7 @@ class TextbookQuestionBankTests(unittest.TestCase):
         node = function_node("qb_pick")
         source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), node)
         self.assertIn("JOIN sources s ON s.id=q.source_id", source)
-        self.assertIn("is_student_textbook_source", source)
+        self.assertIn("is_latest_student_textbook_source", source)
         self.assertIn("SIXTH_SCIENTIFIC_SUBJECTS", source)
 
     def test_audit_matches_answer_text_and_arabic_letter_after_normalization(self):
