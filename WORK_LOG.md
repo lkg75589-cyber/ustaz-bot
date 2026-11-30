@@ -572,3 +572,15 @@ This file records development work performed on the repository. Each entry disti
 - **Data safeguards:** The benchmark is intentionally not populated with guessed sixth-scientific facts. Only teacher-reviewed examples with permitted, page-verifiable sources should enter it. Student chats are not training data by default.
 - **Training boundary:** No model training, GPU job, external model download, production DB access, Wispbyte deployment, or student-data export occurred. The constrained bot host is not a training environment.
 - **Next:** Run CI for this branch, then expand the audit into the provider/prompt/retrieval interfaces and add reviewed benchmark cases once official textbook PDFs and human-verified answers are available.
+
+
+## 2026-11-30 — Add parallel reviewed-AI orchestration and monitoring foundation
+
+- **Owner decisions:** Both monitoring surfaces (web and Telegram); parallel model/provider execution; reviewed-only knowledge approval.
+- **Implementation:** Added an isolated bounded parallel pipeline for deterministic stages and explicitly configured model adapters. Added environment-only adapters for OpenAI-compatible APIs, Anthropic, and Gemini; importing the package makes no network calls and no credentials are stored in Git.
+- **Decision safety:** Provider agreement creates only a candidate for human review; provider disagreement is routed to conflict review. Neither agreement nor model output is an approval or training label.
+- **Knowledge governance:** Added a separate SQLite review queue requiring subject, question, proposed answer, evidence, source title, edition, page, and a named reviewer. Student identifiers and raw chat-history fields are rejected.
+- **Monitoring:** Added aggregate-only audit events (question digest and stage/provider statuses, never raw questions or answers), read-only HTML monitoring, and Telegram-friendly text summaries. Remote web binding requires a bearer token; localhost is the default.
+- **Tests/CI:** Added tests for parallel agreement/disagreement, bounded worker settings, audit privacy, provenance-required review, student-data rejection, and both monitoring summaries. Python compile CI now includes the educational_ai package.
+- **Important integration boundary:** This foundation is intentionally not wired into live ask-one handling, Telegram owner review commands, or the existing PWA yet. It does not send production student traffic to multiple providers, change production SQLite, deploy to Wispbyte, or train model weights. Those require a separate integration and acceptance pass.
+- **PR:** Draft PR #56 is stacked on the existing educational AI foundation PR #55; neither PR is merged. GitHub Actions validation is queued/running for PR #56.
