@@ -1465,12 +1465,17 @@ def curriculum_catalogue_response(question, subject=""):
     )
 
 
-def is_curriculum_catalogue_followup(question):
-    """يتعرف على متابعة تسأل عن أول موضوع/درس داخل فصل ذُكر قبل قليل."""
+def is_curriculum_catalogue_followup(question, recent):
+    """يتعرف على سؤال أول موضوع/درس ويربطه بسؤال الفصل السابق فقط."""
     q = ar_norm(question or "")
     asks_first_item = bool(re.search(r"(?:اول|الاول)\s+(?:موضوع|درس)", q))
     asks_topic_of_chapter = bool(re.search(r"(?:موضوع|درس)\s+(?:الفصل|بالفصل)", q))
-    return asks_first_item or asks_topic_of_chapter
+    if not (asks_first_item or asks_topic_of_chapter):
+        return False
+    rows = list(recent or [])
+    last_user = next((row.get("content", "") for row in reversed(rows)
+                      if row.get("role") == "user"), "")
+    return curriculum_catalogue_response(last_user, "") is not None
 
 
 def is_curriculum_subject_reply(question, recent):
@@ -2957,11 +2962,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
 
     # إذا طلبنا من الطالب اسم المادة لسؤال فهرس، اربط إجابته القصيرة بالسؤال السابق فقط.
     curriculum_subject_reply = False
-    if intent == "study" and not from_image:
+    curriculum_catalogue_followup = False
+    recent = []
+    if not from_image:
         recent = db_history(uid, chat_id, 4, source=src)
-        if is_curriculum_subject_reply(question, recent):
+        if intent == "study" and is_curriculum_subject_reply(question, recent):
             intent = "follow"
             curriculum_subject_reply = True
+        elif is_curriculum_catalogue_followup(question, recent):
+            # «وشنو أول موضوع بالفصل؟» قد يصنف كسؤال جديد؛ اربطه بالفصل السابق.
+            intent = "follow"
+            curriculum_catalogue_followup = True
 
     # ── كاش الأسئلة المكررة (أسئلة مستقلة فقط، وتتغيّر مفاتيحه تلقائياً إذا تغيّرت تعليمات المالك) ──
     ck = None; fk = None
@@ -2989,8 +3000,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     subject = resolve_study_subject(subject, squery)
     # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
-    catalogue_followup = intent == "follow" and is_curriculum_catalogue_followup(question)
-    if not from_image and (intent != "follow" or curriculum_subject_reply or catalogue_followup):
+    if not from_image and (intent != "follow" or curriculum_subject_reply or curriculum_catalogue_followup):
         catalogue_answer = curriculum_catalogue_response(squery, subject)
         if catalogue_answer is not None:
             if save:
