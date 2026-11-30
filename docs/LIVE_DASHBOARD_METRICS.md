@@ -41,7 +41,7 @@ this repository with **Contents: read and write** permission, then save it on
 the bot host as the secret environment variable `DASHBOARD_GITHUB_TOKEN`.
 Do not put it in a file committed to Git or paste it into chat.
 
-Run this command on a schedule (for example, every five minutes) on the bot host:
+Once the token is present, the bot automatically publishes the aggregate file every five minutes by default. You can change the interval with `DASHBOARD_PUBLISH_INTERVAL` (60–3600 seconds). To run it manually or from an external scheduler, use:
 
 ```bash
 DASHBOARD_GITHUB_TOKEN="$DASHBOARD_GITHUB_TOKEN" \
@@ -49,7 +49,7 @@ DASHBOARD_GITHUB_TOKEN="$DASHBOARD_GITHUB_TOKEN" \
   --events /path/to/private-data/dashboard_events.jsonl
 ```
 
-The script regenerates the aggregate JSON and updates only
+The publisher skips GitHub commits when the aggregate file has not changed. It regenerates the aggregate JSON and updates only
 `dashboard/data/metrics.json` through the GitHub Contents API. A push to
 `main` triggers the existing Pages deployment workflow. It refuses to publish
 when no events exist and never sends the private JSONL file. The token and
