@@ -4747,6 +4747,7 @@ SIXTH_SCIENTIFIC_BOOKS_PENDING = (
     {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 140, "year": 2027,
      "edition_label": "2026-2027",
      "page_claims": "140 (العراق التعليمي، تحديث 04/10/2026) / 220 (يلا ندرس، تحديث 06/10/2026) / 240 (EDUIIQ)",
+     "page_claim_values": [140, 220, 240],
      "source_page": "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
      "external_download_url": "https://teraboxlink.com/s/1pCXqo5FvVzrSr8I2PGO7jQ",
      "backup_drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy",
@@ -4754,6 +4755,7 @@ SIXTH_SCIENTIFIC_BOOKS_PENDING = (
      "reason": "أحدث فهرس IraqEdu (04/10/2026) يسجل 140 صفحة، ويلا ندرس (06/10/2026) يسجل 220، بينما نسخة EDUIIQ (10/08/2026) لها Drive مباشر وعدد 240؛ تُفحص النسخة المباشرة للمقارنة ولا تُعتمد قبل حسم أحدث ملف."},
     {"subject": "english", "title": "كتاب الإنكليزي الطالب السادس العلمي 2026-2027", "pages": 0,
      "page_claims": "135 (يلا ندرس 2026-2027) / 143 (EDUIIQ 2026-2027)",
+     "page_claim_values": [135, 143],
      "backup_drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV",
      "backup_source_page": "https://eduiiq.com/book/a64/",
      "reason": "أحدث فهرس يعرض 135 صفحة، بينما رابط Drive المتاح يعرض 143 صفحة للعام نفسه؛ لا أعتمد النسخة ذات 143 قبل حسم اختلاف الملفين."},
@@ -5193,6 +5195,7 @@ def verify_official_sixth_books(chat_id):
                 "title": pending["title"],
                 "pages": None,
                 "page_claims": pending.get("page_claims", ""),
+                "page_claim_values": pending.get("page_claim_values", []),
                 "source_page": pending.get("backup_source_page") or pending.get("source_page", ""),
             })
             known_ids.add(backup_id)
@@ -5232,10 +5235,15 @@ def verify_official_sixth_books(chat_id):
                     page_text = f"{actual_pages}/{int(expected)} صفحة"
                 else:
                     claims = [
-                        int(value) for value in re.findall(
-                            r"(?<!\d)\d{2,4}(?!\d)", str(item.get("page_claims") or "")
-                        )
+                        int(value) for value in item.get("page_claim_values", [])
+                        if str(value).isdigit() and 20 <= int(value) <= 1000
                     ]
+                    if not claims:
+                        claims = [
+                            int(value) for value in re.findall(
+                                r"(?<!\d)\d{2,4}(?!\d)", str(item.get("page_claims") or "")
+                            ) if 20 <= int(value) <= 1000
+                        ]
                     page_match = bool(claims and actual_pages in claims)
                     page_text = f"{actual_pages} صفحة؛ المطالبات: " + (
                         "/".join(str(x) for x in sorted(set(claims))) if claims else "غير محسومة"
