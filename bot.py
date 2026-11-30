@@ -4744,9 +4744,12 @@ SIXTH_SCIENTIFIC_BOOKS = (
 
 # كتب لم يُحسم ملفها المباشر أو عدد صفحاتها؛ لا تبدأ المزامنة لها بالتخمين.
 SIXTH_SCIENTIFIC_BOOKS_PENDING = (
-    {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 0,
-     "page_claims": "140 / 220 / 240",
-     "reason": "العراق التعليمي يسجل 140 صفحة، يلا ندرس 220، والطالب العراقي 240؛ لا يوجد حتى الآن PDF مباشر متطابق مع أحدث البيانات لفحصه."},
+    {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 140, "year": 2027,
+     "edition_label": "2026-2027",
+     "page_claims": "140 (العراق التعليمي، تحديث 04/10/2026) / 220 (يلا ندرس، تحديث 06/10/2026) / 240 (EDUIIQ)",
+     "source_page": "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
+     "external_download_url": "https://teraboxlink.com/s/1pCXqo5FvVzrSr8I2PGO7jQ",
+     "reason": "أحدث صفحة مفهرسة تسجل 140 صفحة وتوفر TeraBox/Telegram فقط؛ تبقى خارج المزامنة الآلية حتى نحصل على PDF مباشر ونحسم اختلاف الملفات."},
     {"subject": "english", "title": "كتاب الإنكليزي الطالب السادس العلمي 2026-2027", "pages": 0,
      "page_claims": "135 (يلا ندرس 2026-2027) / 143 (EDUIIQ 2026-2027)",
      "backup_drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV",
