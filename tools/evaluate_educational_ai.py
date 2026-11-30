@@ -56,7 +56,7 @@ def validate_cases(cases: list[dict]) -> None:
 def normalize(text: str) -> str:
     text = str(text or "").lower()
     text = re.sub(r"[\u064b-\u065f\u0670\u0640]", "", text)
-    text = text.translate(str.maketrans("أإآىة", "اااه"))
+    text = text.translate(str.maketrans("أإآىة", "ااايه"))
     return " ".join(re.findall(r"[\w]+", text))
 
 
@@ -77,11 +77,10 @@ def evaluate(cases: list[dict], predictions: list[dict]) -> dict:
             missing.append(str(case["id"]))
             continue
         answer = normalize(pred.get("answer", ""))
-        accepted = [normalize(x) for x in case.get("acceptable_phrases", []) if normalize(x)]
         for point in case["expected_points"]:
             point_total += 1
             phrase = normalize(point)
-            if phrase and (phrase in answer or any(x in answer for x in accepted)):
+            if phrase and phrase in answer:
                 point_hit += 1
         expected_abstention = bool(case.get("expected_abstention", False))
         abstain_total += 1
