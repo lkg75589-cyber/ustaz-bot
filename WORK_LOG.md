@@ -604,3 +604,15 @@ This file records development work performed on the repository. Each entry disti
 - **Regression test:** Added a slow-provider test asserting the pipeline returns close to its configured deadline and records a timeout.
 - **Safety:** This changes only the open PR #56 feature branch. It does not connect the pipeline to the live bot, alter production settings, merge any PR, or deploy anything.
 - **Validation:** GitHub Actions is expected to run the updated suite; the new test has not yet been confirmed by CI at the time of this log entry.
+
+
+## 2026-11-30 — Add a reproducible teacher-reviewed LoRA training path
+
+- **Data exporter:** Added `tools/export_reviewed_sft.py`. It reads only rows with `status='approved'` from the isolated review queue, requires answer/evidence/source/edition/page and reviewer provenance, rejects nested student/private-data fields, and never reads student conversation history.
+- **Leakage safeguards:** Identical normalized questions stay in one deterministic split. One or two independent question groups do not fabricate a test set; three or more groups are distributed across train/validation/test. The training runner never reads the held-out test split.
+- **Training runner:** Added optional CUDA-only LoRA/QLoRA fine-tuning in `training/train_lora.py`. It requires an explicit base-model ID, minimum reviewed-example counts, a fixed seed, and records the dataset SHA-256, hyperparameters, and evaluation metrics in a manifest. No model choice or training result is assumed.
+- **Dependency isolation:** Training dependencies are in `training/requirements*.txt`, not the production bot requirements. CI compiles the training scripts and tests the exporter without installing ML frameworks or using a GPU.
+- **Tests:** Added tests for approved-only export, provenance, private-field rejection, and split grouping/distribution.
+- **Compute reality:** No local computer or guaranteed free GPU is available to this workflow. Colab/Kaggle free GPU access may be used interactively when available, but neither is a persistent or guaranteed training server. A notebook owner must sign in and supply the reviewed JSONL file; repository access alone cannot access their cloud session.
+- **Training status:** No approved production review DB was accessible, no training dataset has been exported from production, no base model was selected, and no weights were downloaded or trained. No adapter is claimed.
+- **Safety:** This work is on a new draft feature branch stacked on PR #56. No production route, production database, secret, merge, or deployment was changed.
