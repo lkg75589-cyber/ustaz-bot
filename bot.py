@@ -4937,12 +4937,26 @@ def _validate_official_book_pdf(path, book):
         if abs(actual - expected) > 2:
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
         # Extend the sample beyond scanned covers, contents and front matter.
-        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(50, actual)))
+        sample_pages = [
+            doc[i].get_text("text") or "" for i in range(min(50, actual))
+        ]
+        sample = " ".join(sample_pages)
         normal = ar_norm(sample)
         markers = _BOOK_MARKERS.get(book["subject"], ())
-        has_marker = bool(normal.strip() and markers and any(ar_norm(x) in normal for x in markers))
-        if len(normal.strip()) >= 100 and markers and not has_marker:
-            raise RuntimeError("النص المستخرج من أول 15 صفحة لا يطابق مادة الكتاب المسجلة.")
+        metadata = doc.metadata or {}
+        metadata_text = ar_norm(" ".join(
+            str(metadata.get(key) or "")
+            for key in ("title", "author", "subject", "keywords")
+        ))
+        has_marker = bool(markers and any(
+            ar_norm(marker) in normal or ar_norm(marker) in metadata_text
+            for marker in markers
+        ))
+        text_pages = sum(len(ar_norm(page).strip()) >= 20 for page in sample_pages)
+        text_coverage = text_pages / max(1, len(sample_pages))
+        # Sparse text often means scanned textbook pages; don't reject it as a wrong subject.
+        if len(normal.strip()) >= 100 and text_coverage >= 0.5 and markers and not has_marker:
+            raise RuntimeError("النص المستخرج من أول 50 صفحة لا يطابق مادة الكتاب المسجلة.")
         return actual, bool(normal.strip())
     finally:
         doc.close()
