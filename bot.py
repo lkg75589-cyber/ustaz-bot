@@ -1209,9 +1209,8 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if kinds: sql += f" AND s.kind IN ({','.join('?' * len(kinds))})"; params += list(kinds)
             if source_id: sql += " AND c.source_id=?"; params.append(int(source_id))
             if source_ids is not None:
-                source_id_values = tuple(int(value) for value in source_ids)
-                if not source_id_values: return []
-                sql += f" AND c.source_id IN ({','.join('?' * len(source_id_values))})"; params += list(source_id_values)
+                if not source_ids: return []
+                sql += f" AND c.source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: sql += f" AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
@@ -1226,9 +1225,8 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if kinds: inner += f" AND source_id IN (SELECT id FROM sources WHERE kind IN ({','.join('?' * len(kinds))}))"; params += list(kinds)
             if source_id: inner += " AND source_id=?"; params.append(int(source_id))
             if source_ids is not None:
-                source_id_values = tuple(int(value) for value in source_ids)
-                if not source_id_values: return []
-                inner += f" AND source_id IN ({','.join('?' * len(source_id_values))})"; params += list(source_id_values)
+                if not source_ids: return []
+                inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
@@ -1355,34 +1353,28 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
     if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
         return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
-    # احسب مصادر أحدث طبعة المؤهلة أولاً، ثم قيّد FTS بهذه المصادر قبل LIMIT 14.
-    # التصفية بعد البحث كانت تسمح للطبعات القديمة باستهلاك سقف النتائج وإخفاء الطبعة الحالية.
-    latest_year = latest_student_book_year(requested_subject)
-    if not latest_year:
-        return []
+    # اقرأ مجموعة المصادر مرة واحدة حتى تكون سنة الطبعة ومعرّفاتها من
+    # لقطة قاعدة البيانات نفسها، ثم قيّد FTS5/LIKE قبل تطبيق حدود النتائج.
     with db() as con:
         source_rows = [dict(row) for row in con.execute(
-            "SELECT id,title,kind,year,subject,pages FROM sources "
+            "SELECT id,title,kind,year,subject,pages AS source_pages FROM sources "
             "WHERE subject=? AND kind='book' AND chunks>0",
             (requested_subject,)
         ).fetchall()]
-    eligible_ids = tuple(
+    latest_year = _latest_student_book_year(source_rows, requested_subject)
+    if not latest_year:
+        return []
+    eligible_source_ids = [
         int(row["id"]) for row in source_rows
         if row.get("id") is not None
         and is_latest_student_textbook_source(row, latest_year)
-        and row.get("subject") == requested_subject
-    )
-    if not eligible_ids:
+    ]
+    if not eligible_source_ids:
         return []
-    hits = search_chunks(
+    return search_chunks(
         question, requested_subject, limit, kinds=("book",),
-        source_ids=eligible_ids, **route_args(qtype)
+        source_ids=eligible_source_ids, **route_args(qtype)
     )
-    return [
-        h for h in hits
-        if is_latest_student_textbook_source(h, latest_year)
-        and h.get("subject") == requested_subject
-    ][:limit]
 
 
 def resolve_study_subject(subject, question):

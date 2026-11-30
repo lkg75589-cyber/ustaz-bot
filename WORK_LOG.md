@@ -606,6 +606,18 @@ This file records development work performed on the repository. Each entry disti
 - **Validation:** GitHub Actions is expected to run the updated suite; the new test has not yet been confirmed by CI at the time of this log entry.
 
 
+## 2026-11-30 — Add a reproducible teacher-reviewed LoRA training path
+
+- **Data exporter:** Added `tools/export_reviewed_sft.py`. It reads only rows with `status='approved'` from the isolated review queue, requires answer/evidence/source/edition/page and reviewer provenance, rejects nested student/private-data fields, and never reads student conversation history.
+- **Leakage safeguards:** Identical normalized questions stay in one deterministic split. One or two independent question groups do not fabricate a test set; three or more groups are distributed across train/validation/test. The training runner never reads the held-out test split.
+- **Training runner:** Added optional CUDA-only LoRA/QLoRA fine-tuning in `training/train_lora.py`. It requires an explicit base-model ID, minimum reviewed-example counts, a fixed seed, and records the dataset SHA-256, hyperparameters, and evaluation metrics in a manifest. No model choice or training result is assumed.
+- **Dependency isolation:** Training dependencies are in `training/requirements*.txt`, not the production bot requirements. CI compiles the training scripts and tests the exporter without installing ML frameworks or using a GPU.
+- **Tests:** Added tests for approved-only export, provenance, private-field rejection, and split grouping/distribution.
+- **Compute reality:** No local computer or guaranteed free GPU is available to this workflow. Colab/Kaggle free GPU access may be used interactively when available, but neither is a persistent or guaranteed training server. A notebook owner must sign in and supply the reviewed JSONL file; repository access alone cannot access their cloud session.
+- **Training status:** No approved production review DB was accessible, no training dataset has been exported from production, no base model was selected, and no weights were downloaded or trained. No adapter is claimed.
+- **Safety:** This work is on a new draft feature branch stacked on PR #56. No production route, production database, secret, merge, or deployment was changed.
+
+
 ## 2026-11-30 — Tighten private-network validation for no-key model endpoints
 
 - **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
@@ -613,10 +625,26 @@ This file records development work performed on the repository. Each entry disti
 - **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
 
 
-## 2026-11-30 — Filter textbook edition eligibility before retrieval limits
+- **Dataset minimization:** The exporter requires the teacher-verified evidence excerpt but no longer copies the excerpt verbatim into model training targets. It retains only a SHA-256 integrity hash alongside source/page/reviewer metadata, reducing copyrighted-text reproduction risk while keeping provenance auditable.
 
-- **Bug:** `search_textbook_chunks` previously called the general FTS search with its small candidate limit, then removed older or ineligible editions. A corpus dominated by older editions could consume all candidate slots and hide matching passages from the newest eligible student book.
-- **Fix:** Determine the latest eligible edition for the requested subject, collect only its eligible source IDs, and pass those IDs into `search_chunks`. Both FTS5 and LIKE fallback SQL now constrain source IDs before ranking/limits; the final eligibility check remains as defense in depth.
-- **Regression coverage:** Added a fixture with fourteen older-edition hits ahead of a matching current-edition hit and asserted that only the current edition is searched/returned. Existing subject, book-only, and content-type restrictions remain in place.
-- **Scope:** This is an isolated retrieval correction on the open PR #56 branch. No production database, live traffic, default routing, merge, or deployment was changed.
-- **Validation:** The updated commit has not yet produced a visible GitHub Actions run for its head SHA; do not treat CI as passed until a run is available.
+## 2026-11-30 — Filter eligible textbook editions before retrieval ranking
+
+- **Bug fixed on the PR #57 stack:** `search_textbook_chunks()` previously asked the general FTS search for its top 14 matches and only then discarded ineligible/older editions. A cluster of old-edition hits could therefore crowd out every match from the latest student textbook.
+- **Change:** Resolve eligible current-edition student-book source IDs first, then pass those IDs into `search_chunks()` so both FTS5 and LIKE fallback constrain the candidate set before their result limits and ranking. The subject, book-kind, content-type exclusions, and existing answer ordering remain in place.
+- **Regression coverage:** Added a synthetic crowded-result case with 14 older-edition hits ahead of a current-edition hit; it asserts that only the current edition's source ID reaches retrieval. Updated retrieval test doubles for the new optional source filter.
+- **Validation:** Source and test edits are committed to the PR #57 head. GitHub Actions/check-runs are not yet visible for the latest commit; the suite has not been claimed as passing. No production DB was accessed, no bot traffic was changed, and no merge/deploy occurred.
+
+## 2026-11-30 — Strengthen textbook retrieval and reviewer data quality
+
+- **Consistent source snapshot:** `search_textbook_chunks()` now reads eligible source metadata once, derives the latest accepted edition from that same snapshot, and passes only its source IDs into retrieval. This avoids a second database read that could observe a different index state during a textbook sync.
+- **SQL-level regression tests:** Added SQLite-backed tests for both FTS5 and the LIKE fallback. Each fixture places 14 old-edition chunks ahead of one current-edition chunk and asserts that source-ID filtering returns the current-edition passage. The earlier high-level crowded-result test remains as a separate guard.
+- **Teacher review guide:** Added `ai_eval/REVIEWER_GUIDE.md` with curriculum/edition verification, independent calculation checks, subject-specific review points, citation honesty, abstention criteria, privacy, copyright, and split hygiene. Linked it from the evaluation README.
+- **Validation status:** The latest commits do not yet have a GitHub Actions run/check result. A previous CI failure on an older commit concerned public-IP validation for local model endpoints; later commits fixed that guard, but the new retrieval tests still need a fresh CI run. No local full-suite result is claimed.
+- **Production safety:** No student chat history or production database was accessed; no live route, default provider, merge, or deployment was changed.
+
+
+## 2026-11-30 — Rebase training PR validation onto current main
+
+- Reconciled the training branch with the latest main history using a two-parent merge commit; retained the training exporter, reviewer guide, LoRA runner, and textbook retrieval changes while bringing in the dashboard deployment files.
+- Retargeted PR #57 to main so its diff contains only the training/retrieval batch.
+- A fresh CI run is required for this updated head; no training execution or model artifact is claimed.

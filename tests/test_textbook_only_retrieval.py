@@ -1,5 +1,7 @@
 import ast
+import logging
 import re
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -53,8 +55,19 @@ def load_helpers(search_results=None, registered_sources=None):
         rows = list(search_results or [])
         allowed = kwargs.get("source_ids")
         if allowed is not None:
-            default_sid = allowed[0] if len(allowed) == 1 else None
-            rows = [row for row in rows if row.get("sid", default_sid) in allowed]
+            id_by_title = {
+                row.get("title"): row.get("id", index + 1)
+                for index, row in enumerate(source_rows)
+            }
+            filtered = []
+            for row in rows:
+                source_id = row.get("source_id", id_by_title.get(row.get("title")))
+                if source_id in allowed:
+                    result = dict(row)
+                    if "source_id" in row:
+                        result["source_id"] = source_id
+                    filtered.append(result)
+            rows = filtered
         return rows
 
     namespace = {
@@ -73,6 +86,23 @@ def load_helpers(search_results=None, registered_sources=None):
 
 
 class TextbookOnlyRetrievalTests(unittest.TestCase):
+
+    def test_latest_edition_sources_are_filtered_before_fts_limit(self):
+        old = {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2024",
+               "year": 2024, "source_id": 1}
+        current = {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2026",
+                   "year": 2026, "source_id": 2}
+        sources = [
+            {"id": 1, **{k: v for k, v in old.items() if k != "source_id"}},
+            {"id": 2, **{k: v for k, v in current.items() if k != "source_id"}},
+        ]
+        # Simulate FTS relevance returning many old-edition rows before the current edition.
+        crowded_results = [dict(old, source_id=1) for _ in range(14)] + [current]
+        helpers, calls = load_helpers(crowded_results, registered_sources=sources)
+        hits = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology", 5)
+        self.assertEqual(hits, [current])
+        self.assertEqual(calls[0][1]["source_ids"], [2])
+
     def test_answer_search_requests_book_kind_only(self):
         helpers, calls = load_helpers(
             registered_sources=[{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}]
@@ -82,7 +112,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         args, kwargs = calls[0]
         self.assertEqual(args, ("اشرح الوراثة", "biology", 5))
         self.assertEqual(kwargs["kinds"], ("book",))
-        self.assertEqual(kwargs["source_ids"], (1,))
+        self.assertEqual(kwargs["source_ids"], [1])
         self.assertEqual(kwargs["exclude_ct"], ("front", "exercise"))
 
     def test_answer_search_never_uses_default_mixed_sources(self):
@@ -91,30 +121,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         )
         result = helpers["search_textbook_chunks"]("احسب المسألة", "math")
         self.assertEqual(result, [])
-        self.assertEqual(calls[0][1], {"kinds": ("book",), "source_ids": (1,)})
-
-    def test_old_editions_cannot_consume_fts_limit_before_latest_filter(self):
-        old_hits = [
-            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2024",
-             "year": 2024, "sid": 1, "page": page, "norm": "وراثة"}
-            for page in range(1, 15)
-        ]
-        latest_hit = {
-            "kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027",
-            "year": 2027, "sid": 2, "page": 9, "norm": "وراثة"
-        }
-        helpers, calls = load_helpers(
-            old_hits + [latest_hit],
-            registered_sources=[
-                {"id": 1, "kind": "book", "subject": "biology",
-                 "title": "كتاب الاحياء 2024", "year": 2024, "pages": 220},
-                {"id": 2, "kind": "book", "subject": "biology",
-                 "title": "كتاب الاحياء 2027", "year": 2027, "pages": 228},
-            ],
-        )
-        hits = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology")
-        self.assertEqual(hits, [latest_hit])
-        self.assertEqual(calls[0][1]["source_ids"], (2,))
+        self.assertEqual(calls[0][1], {"kinds": ("book",), "source_ids": [1]})
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([
@@ -266,6 +273,85 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_miss_answer", source)
         self.assertNotIn("def textbook_search_error_answer", source)
+
+
+class SourceIdSqlFilterTests(unittest.TestCase):
+    def _run_search(self, use_fts):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+        nodes = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "search_chunks":
+                nodes.append(node)
+            elif isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "_HIT_COLS"
+                for target in node.targets
+            ):
+                nodes.append(node)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            "CREATE TABLE sources(id INTEGER PRIMARY KEY, title TEXT, kind TEXT, "
+            "year INTEGER, pages INTEGER, round TEXT)"
+        )
+        conn.executemany(
+            "INSERT INTO sources(id,title,kind,year,pages,round) VALUES(?,?,?,?,?,?)",
+            [(1, "Biology 2024", "book", 2024, 100, ""),
+             (2, "Biology 2026", "book", 2026, 100, "")]
+        )
+        if use_fts:
+            conn.execute(
+                "CREATE VIRTUAL TABLE chunks USING fts5(raw, norm, page UNINDEXED, "
+                "subject UNINDEXED, source_id UNINDEXED)"
+            )
+        else:
+            conn.execute(
+                "CREATE TABLE chunks(raw TEXT, norm TEXT, page INTEGER, "
+                "subject TEXT, source_id INTEGER)"
+            )
+        rows = [
+            (f"old edition passage {i}", "alpha beta", i, "biology", 1)
+            for i in range(14)
+        ] + [("current edition passage", "alpha beta", 1, "biology", 2)]
+        conn.executemany(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            rows
+        )
+        namespace = {
+            "sqlite3": sqlite3,
+            # search_chunks is extracted in isolation, so provide its module-level subject map.
+            "SUBJECTS": {"biology": {"name": "Biology"}, "general": {"name": "General"}},
+            "logging": logging,
+            "log": logging.getLogger("test-search"),
+            "db": lambda: conn,
+            "tokens": lambda value: value.split(),
+            "HAS_FTS": use_fts,
+            "HIDDEN_KINDS": frozenset(),
+            "_CM": {"ok": False},
+            "_HIT_COLS": (
+                "c.raw raw, c.norm norm, c.page page, c.subject subject, "
+                "c.source_id sid, s.title title, s.kind kind, s.year year, "
+                "s.pages source_pages, s.round round"
+            ),
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
+        try:
+            return namespace["search_chunks"](
+                "alpha beta", "biology", 5, kinds=("book",), source_ids=[2]
+            )
+        finally:
+            conn.close()
+
+    def test_fts5_filters_allowed_source_ids_before_top_14_limit(self):
+        hits = self._run_search(use_fts=True)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["title"], "Biology 2026")
+        self.assertEqual(hits[0]["raw"], "current edition passage")
+
+    def test_like_fallback_filters_allowed_source_ids_in_sql(self):
+        hits = self._run_search(use_fts=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["title"], "Biology 2026")
+        self.assertEqual(hits[0]["raw"], "current edition passage")
 
 
 if __name__ == "__main__":
