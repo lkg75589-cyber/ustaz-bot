@@ -46,9 +46,13 @@ def publish_metrics(metrics_path: str | Path, repo: str, branch: str, token: str
     api = "https://api.github.com/repos/" + repo + "/contents/" + urllib.parse.quote(path, safe="/")
     current = _github_request(api + "?ref=" + urllib.parse.quote(branch, safe=""), token)
     content = Path(metrics_path).read_bytes()
-    existing = current.get("content", "").replace("\\n", "")
+    existing = "".join(current.get("content", "").split())
     try:
-        if base64.b64decode(existing) == content:
+        previous_metrics = json.loads(base64.b64decode(existing).decode("utf-8"))
+        next_metrics = json.loads(content.decode("utf-8"))
+        previous_metrics.pop("generated_at", None)
+        next_metrics.pop("generated_at", None)
+        if previous_metrics == next_metrics:
             return ""
     except Exception:
         pass
