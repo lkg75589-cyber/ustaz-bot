@@ -1300,7 +1300,7 @@ _BOOK_EDITION_CACHE_LOCK = threading.Lock()
 def _book_edition_year(hit):
     """يستخرج سنة نهاية الطبعة من الوصف أو السنة المسجلة أو عنوان الكتاب."""
     text = " ".join(str(hit.get(k) or "") for k in ("edition_label", "year", "title"))
-    years = [int(x) for x in re.findall(r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)", text)]
+    years = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", text)]
     return max(years) if years else 0
 
 
