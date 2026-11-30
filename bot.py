@@ -1353,17 +1353,17 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
     if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
         return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
-    latest_year = latest_student_book_year(requested_subject)
-    if not latest_year:
-        return []
-    # قيّد مجموعة المصادر قبل ترتيب FTS5 وLIMIT؛ لا تسمح للطبعات القديمة
-    # باستهلاك أول 14 نتيجة ثم تُحذف بعد البحث.
+    # اقرأ مجموعة المصادر مرة واحدة حتى تكون سنة الطبعة ومعرّفاتها من
+    # لقطة قاعدة البيانات نفسها، ثم قيّد FTS5/LIKE قبل تطبيق حدود النتائج.
     with db() as con:
         source_rows = [dict(row) for row in con.execute(
             "SELECT id,title,kind,year,subject,pages AS source_pages FROM sources "
             "WHERE subject=? AND kind='book' AND chunks>0",
             (requested_subject,)
         ).fetchall()]
+    latest_year = _latest_student_book_year(source_rows, requested_subject)
+    if not latest_year:
+        return []
     eligible_source_ids = [
         int(row["id"]) for row in source_rows
         if row.get("id") is not None
