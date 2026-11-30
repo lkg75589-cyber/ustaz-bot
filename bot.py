@@ -1361,6 +1361,120 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     ][:limit]
 
 
+def resolve_study_subject(subject, question):
+    """يستخدم المادة الصريحة، وإلا يستنتجها من نص السؤال قبل البحث وبناء سياق النموذج."""
+    if subject in SUBJECTS and subject != "general":
+        return subject
+    return guess_subject(question or "") or ""
+
+
+# بيانات فهرس محدودة: لا تُعامل كبديل عن ملف الكتاب أو نصوصه.
+# العنوان ومحاور الرياضيات أدناه متقاطعة مع فهرس تعليمي للطبعة 2026-2027؛
+# تبقى معلومة فهرس فقط إلى أن يتوفر PDF الطالب ويفحص ويُفهرس.
+_SIXTH_SCIENTIFIC_CHAPTER_OUTLINES = {
+    ("math", 2027, 1): {
+        "title": "الأعداد المركبة",
+        "topics": "مفهوم الأعداد المركبة والوحدة التخيلية والعمليات الأساسية عليها",
+        "sources": (
+            "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
+        ),
+    },
+}
+
+_CURRICULUM_ORDINALS = {
+    "اول": 1, "الاول": 1, "1": 1,
+    "ثاني": 2, "الثاني": 2, "2": 2,
+    "ثالث": 3, "الثالث": 3, "3": 3,
+    "رابع": 4, "الرابع": 4, "4": 4,
+    "خامس": 5, "الخامس": 5, "5": 5,
+    "سادس": 6, "السادس": 6, "6": 6,
+}
+
+
+def curriculum_catalogue_response(question, subject=""):
+    """يمنع تخمين عناوين الفصول؛ يجيب فقط من سجل فهرس محدود أو يطلب تحديداً."""
+    q = ar_norm(question or "")
+    has_chapter = bool(re.search(
+        r"(?:الفصل|باب)\s*(?:ال)?(?:اول|الاول|ثاني|الثاني|ثالث|الثالث|رابع|الرابع|خامس|الخامس|سادس|السادس|[1-6])",
+        q
+    ))
+    first_topic = bool(re.search(
+        r"(?:اول|الاول)\s+(?:موضوع|درس)", q
+    ) and re.search(r"(?:كتاب|منهج|السادس|اعدادي|علمي|ادبي)", q))
+    catalogue_words = any(word in q for word in ("فهرس", "محتويات الكتاب", "مواضيع الكتاب", "موضوع بكتاب"))
+    if not (has_chapter or first_topic or catalogue_words):
+        return None
+
+    resolved = resolve_study_subject(subject, question)
+    if not resolved:
+        return (
+            "حتى أحدد لك أول موضوع بدون تخمين، اكتب اسم المادة أولاً "
+            "(رياضيات، عربي، فيزياء، كيمياء، أحياء...). "
+            "ومهم تذكر العلمي أو الأدبي إذا كان السؤال يخص فرعاً معيناً."
+        )
+    if "ادبي" in q and "علمي" not in q:
+        return (
+            "السجل المنهجي المتاح عندي حالياً يخص السادس العلمي، "
+            "وما عندي فهرس متحقق للفرع الأدبي. أرسل صورة فهرس كتاب الأدبي حتى ما أخلط بينهما."
+        )
+
+    chapter_no = 1 if first_topic else None
+    match = re.search(
+        r"(?:الفصل|باب)\s*(?:ال)?(اول|الاول|ثاني|الثاني|ثالث|الثالث|رابع|الرابع|خامس|الخامس|سادس|السادس|[1-6])",
+        q
+    )
+    if match:
+        chapter_no = _CURRICULUM_ORDINALS.get(match.group(1))
+    if chapter_no is None:
+        return (
+            f"حدّد رقم الفصل في مادة {subj_name(resolved)} حتى أتحقق من عنوانه. "
+            "ما راح أخمّن ترتيب فصول الكتاب."
+        )
+
+    outline = _SIXTH_SCIENTIFIC_CHAPTER_OUTLINES.get((resolved, 2027, chapter_no))
+    if not outline:
+        return (
+            f"ما عندي حالياً فهرس متحقق للفصل {chapter_no} من كتاب {subj_name(resolved)} "
+            "ضمن مصادر المشروع. حتى ما أعطيك عنواناً أو شرحاً غير صحيح، أرسل صورة الفهرس "
+            "أو صفحات بداية الفصل، ونبني الإجابة على الكتاب نفسه."
+        )
+
+    source_note = (
+        "ملاحظة: عنوان الفصل مستند إلى فهرس تعليمي منشور للطبعة 2026–2027؛ "
+        "أما هذا التوضيح فتمهيدي عام وليس تلخيصاً متحققاً من صفحات PDF. "
+        "نسخة الرياضيات ذات 140 صفحة لم تُفهرس بعد داخل البوت."
+    )
+    return (
+        "إذا تقصد السادس العلمي، فالفصل الأول بالرياضيات هو **" + outline["title"] + "**.\n\n"
+        + outline["topics"] + ".\n\n"
+        + source_note
+        + "\nإذا فرعك أدبي، نبّهني حتى ما أخلط بين المنهجين. "
+        "ولشرح أمثلة الكتاب وخطواته بدقة نحتاج نسخة الكتاب نفسها."
+    )
+
+
+def is_curriculum_subject_reply(question, recent):
+    """يتعرف على إجابة قصيرة وواضحة لمادة واحدة بعد سؤال توضيح الفهرس."""
+    normalized = ar_norm(question or "")
+    if not guess_subject(normalized):
+        return False
+    if len(re.findall(r"\w+", normalized)) > 2:
+        return False
+    # لا نقبل جملة قصيرة تذكر مادتين؛ guess_subject وحدها قد تعيد أول تطابق فقط.
+    matched_subjects = {
+        key for key, keywords in _SUBJ_KW
+        if any(ar_norm(keyword) in normalized for keyword in keywords)
+    }
+    if len(matched_subjects) != 1:
+        return False
+    rows = list(recent or [])
+    last_assistant = next((row.get("content", "") for row in reversed(rows)
+                           if row.get("role") == "assistant"), "")
+    last_user = next((row.get("content", "") for row in reversed(rows)
+                      if row.get("role") == "user"), "")
+    return "اكتب اسم المادة" in last_assistant and curriculum_catalogue_response(last_user, "") is not None
+
+
 def random_chunks(subject="", kinds=None, n=6, source_id=None):
     sql = f"SELECT c.rowid rid, {_HIT_COLS} FROM chunks c JOIN sources s ON s.id=c.source_id WHERE 1=1"
     params = []
@@ -2646,8 +2760,9 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v4"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v5"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
+- نطاق المناهج الموثق في هذا الإصدار هو السادس العلمي العراقي؛ لا تخلط منهج العلمي بالأدبي، وإذا لم يُذكر الفرع فصرّح عندما تفترض العلمي.
 - الأولوية لأحدث طبعة رسمية موثوقة ومتاحة من كتاب الطالب لكل مادة على حدة؛ قد تختلف سنة الطبعة بين المواد والأجزاء، ولا تُفرض سنة موحدة على المنهج كله.
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
@@ -2816,8 +2931,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         a = chat_reply(uid, question, channel, name, chat_id, save, history_before_id=history_before_id)
         _META.v = {"kind": "chat", "q": question, "prov": getattr(_LAST, "v", "")}
         return a, []
+    subject = resolve_study_subject(subject, question)
     kind = None if (intent == "follow" or from_image) else q_kind(question)
     src = "miniapp" if channel == "app" else "telegram"
+
+    # إذا طلبنا من الطالب اسم المادة لسؤال فهرس، اربط إجابته القصيرة بالسؤال السابق فقط.
+    curriculum_subject_reply = False
+    if intent == "study" and not from_image:
+        recent = db_history(uid, chat_id, 4, source=src)
+        if is_curriculum_subject_reply(question, recent):
+            intent = "follow"
+            curriculum_subject_reply = True
 
     # ── كاش الأسئلة المكررة (أسئلة مستقلة فقط، وتتغيّر مفاتيحه تلقائياً إذا تغيّرت تعليمات المالك) ──
     ck = None; fk = None
@@ -2843,6 +2967,18 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                  if history_before_id is not None else db_history(uid, chat_id, 6, source=chat_source))
         prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
+    subject = resolve_study_subject(subject, squery)
+    # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
+    if not from_image and (intent != "follow" or curriculum_subject_reply):
+        catalogue_answer = curriculum_catalogue_response(squery, subject)
+        if catalogue_answer is not None:
+            if save:
+                db_save_message(uid, "user", shown or question, src, chat_id)
+                db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
+            _META.v = {"kind": "curriculum_index", "q": question, "prov": "curriculum-index",
+                       "ck": None, "fk": None, "subject": subject, "hits": []}
+            touch_activity(uid, 1)
+            return catalogue_answer, []
     qtype = question_type(question)
     search_failed = False
     try:
