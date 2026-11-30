@@ -43,13 +43,18 @@ def load_helpers(search_results=None, registered_sources=None):
         def execute(self, _sql, params=()):
             subject = params[0] if params else ""
             return FakeRows([
-                dict(row) for row in source_rows
+                {**dict(row), "id": row.get("id", index + 1)}
+                for index, row in enumerate(source_rows)
                 if row.get("kind") == "book" and row.get("subject") == subject
             ])
 
     def fake_search_chunks(*args, **kwargs):
         calls.append((args, kwargs))
-        return list(search_results or [])
+        rows = list(search_results or [])
+        allowed = kwargs.get("source_ids")
+        if allowed is not None:
+            rows = [row for row in rows if row.get("source_id") in allowed]
+        return rows
 
     namespace = {
         "re": re,
@@ -67,6 +72,23 @@ def load_helpers(search_results=None, registered_sources=None):
 
 
 class TextbookOnlyRetrievalTests(unittest.TestCase):
+
+    def test_latest_edition_sources_are_filtered_before_fts_limit(self):
+        old = {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2024",
+               "year": 2024, "source_id": 1}
+        current = {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2026",
+                   "year": 2026, "source_id": 2}
+        sources = [
+            {"id": 1, **{k: v for k, v in old.items() if k != "source_id"}},
+            {"id": 2, **{k: v for k, v in current.items() if k != "source_id"}},
+        ]
+        # Simulate FTS relevance returning many old-edition rows before the current edition.
+        crowded_results = [dict(old, source_id=1) for _ in range(14)] + [current]
+        helpers, calls = load_helpers(crowded_results, registered_sources=sources)
+        hits = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology", 5)
+        self.assertEqual(hits, [current])
+        self.assertEqual(calls[0][1]["source_ids"], [2])
+
     def test_answer_search_requests_book_kind_only(self):
         helpers, calls = load_helpers(
             registered_sources=[{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}]
