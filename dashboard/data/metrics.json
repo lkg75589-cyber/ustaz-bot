@@ -12,6 +12,7 @@
     "retrieval": 0,
     "evidence": 0,
     "parallel_ai": 0,
+    "model": 0,
     "answer": 0,
     "abstain": 0,
     "error": 0
