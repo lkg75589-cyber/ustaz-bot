@@ -1165,6 +1165,8 @@ def source_add(title, subject, kind, pages, added_by=0, year=None, rnd=None, app
     res = _source_add_raw(title, subject, kind, pages, added_by, year, rnd, append_to)
     try: meta_fill(res["id"])
     except Exception: log.exception("meta_fill")
+    if kind == "book":
+        invalidate_book_edition_cache()
     return res
 
 def source_delete(sid):
@@ -1173,6 +1175,7 @@ def source_delete(sid):
         except sqlite3.OperationalError: pass
         con.execute("DELETE FROM chunks WHERE source_id=?", (int(sid),))
         r = con.execute("DELETE FROM sources WHERE id=?", (int(sid),)).rowcount
+    invalidate_book_edition_cache()
     return r
 
 HIDDEN_KINDS = ("wazari",)      # الوزاريات شُطبت من الميزات؛ بياناتها القديمة محفوظة ومخفية
@@ -1228,7 +1231,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
-            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
+            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.pages pages, s.year year, s.round round, s.edition_label edition_label, s.edition_source_url edition_source_url, s.edition_status edition_status, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
             with db() as con: return [dict(r) for r in con.execute(sql, params)]
         except sqlite3.OperationalError as e:
@@ -4459,7 +4462,7 @@ def books_text():
     # تقرير المكتبة مخصص لفحص الكتب الفعلية، ولا يخلط إجابات QA معها.
     rows = sources_list(("book",))
     if not rows: return "📖 لا توجد كتب مدرجة حالياً. استخدم /addbook لإضافة كتاب الطالب."
-    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ «مرشح» لا تعني أن الطبعة دُقّقت؛ راجع غلاف الكتاب والسنة."]
+    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ يختار الأستاذ أعلى سنة طبعة مسجّلة لكل مادة؛ وهذا لا يثبت رسمية الكتاب دون مطابقة الغلاف والمصدر والصفحات."]
     cur = None
     for r in rows:
         if r["subject"] != cur:
@@ -4467,12 +4470,12 @@ def books_text():
             lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
         eligible = is_student_textbook_source(r)
         if eligible:
-            status = "✅ مرشح لإجابات كتاب 2027"
+            status = "📌 أعلى طبعة مسجّلة للمادة (مرشح؛ لم يُثبت رسمياً بعد)"
         elif not is_student_book_title(r):
             status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
         else:
-            status = "⚠️ غير مفعّل: طبعة 2027 غير مثبتة"
-        year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
+            status = "⚠️ غير مفعّل: لا توجد سنة طبعة قابلة للتحقق"
+        year = f" · الطبعة: {r.get('edition_label') or r['year']}" if (r.get("edition_label") or r.get("year")) else " · سنة الطبعة غير محددة"
         lines.append(
             f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
         )
