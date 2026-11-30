@@ -24,7 +24,7 @@ def load_curriculum_helpers():
         "resolve_study_subject", "curriculum_catalogue_response", "is_curriculum_subject_reply",
     }
     wanted_assignments = {
-        "_SIXTH_SCIENTIFIC_CHAPTER_OUTLINES", "_CURRICULUM_ORDINALS",
+        "_SIXTH_SCIENTIFIC_CHAPTER_OUTLINES", "_CURRICULUM_ORDINALS", "_SUBJ_KW",
     }
     nodes = []
     for node in tree.body:
@@ -112,6 +112,15 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         self.assertFalse(check("رياضيات", [
             {"role": "assistant", "content": "هلا، شلون أساعدك؟"},
         ]))
+
+    def test_multi_subject_short_reply_is_not_accepted_as_single_subject(self):
+        check = self.helpers["is_curriculum_subject_reply"]
+        recent = [
+            {"role": "user", "content": "شنو اول موضوع بكتاب السادس اعدادي"},
+            {"role": "assistant", "content": "حتى أحدد لك أول موضوع بدون تخمين، اكتب اسم المادة أولاً"},
+        ]
+        self.assertFalse(check("رياضيات وفيزياء", recent))
+        self.assertTrue(check("رياضيات", recent))
 
     def test_literary_track_is_not_answered_with_scientific_record(self):
         answer = self.helpers["curriculum_catalogue_response"](
