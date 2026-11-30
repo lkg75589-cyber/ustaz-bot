@@ -1,11 +1,8 @@
-"""Optional GPU-only LoRA/QLoRA supervised fine-tuning runner.
-
-Requires an explicit base model ID and a reviewed dataset produced by
-tools/export_reviewed_sft.py. This script never downloads student data.
-"""
+"""Optional GPU-only LoRA/QLoRA supervised fine-tuning runner."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -38,8 +35,20 @@ def main():
     parser.add_argument("--gradient-accumulation", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--qlora", action="store_true", help="Use 4-bit QLoRA; requires a compatible CUDA GPU and bitsandbytes")
-    parser.add_argument("--target-modules", default="q_proj,k_proj,v_proj,o_proj")\n    parser.add_argument("--min-train-examples", type=int, default=10)\n    parser.add_argument("--min-validation-examples", type=int, default=2)\n    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--target-modules", default="q_proj,k_proj,v_proj,o_proj")
+    parser.add_argument("--min-train-examples", type=int, default=10)
+    parser.add_argument("--min-validation-examples", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+
+    train_texts = load_records(args.dataset, "train")
+    validation_texts = load_records(args.dataset, "validation")
+    if len(train_texts) < args.min_train_examples or len(validation_texts) < args.min_validation_examples:
+        raise SystemExit(
+            f"Not enough reviewed examples: need at least {args.min_train_examples} train "
+            f"and {args.min_validation_examples} validation records; got "
+            f"{len(train_texts)} and {len(validation_texts)}."
+        )
 
     import torch
     if not torch.cuda.is_available():
@@ -48,11 +57,10 @@ def main():
     from torch.utils.data import Dataset
     from transformers import (
         AutoModelForCausalLM, AutoTokenizer, DataCollatorForLanguageModeling,
-        Trainer, TrainingArguments,
+        Trainer, TrainingArguments, set_seed,
     )
+    set_seed(args.seed)
 
-    train_texts = load_records(args.dataset, "train")
-    validation_texts = load_records(args.dataset, "validation")
     tokenizer = AutoTokenizer.from_pretrained(args.model, use_fast=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -84,12 +92,13 @@ def main():
     if args.qlora:
         model = prepare_model_for_kbit_training(model)
     model.config.use_cache = False
-    lora = LoraConfig(
+    target_modules = [x.strip() for x in args.target_modules.split(",") if x.strip()]
+    if not target_modules:
+        raise SystemExit("At least one LoRA target module is required.")
+    model = get_peft_model(model, LoraConfig(
         r=16, lora_alpha=32, lora_dropout=0.05, bias="none",
-        task_type="CAUSAL_LM",
-        target_modules=[x.strip() for x in args.target_modules.split(",") if x.strip()],
-    )
-    model = get_peft_model(model, lora)
+        task_type="CAUSAL_LM", target_modules=target_modules,
+    ))
     model.print_trainable_parameters()
 
     training_args = TrainingArguments(
@@ -108,6 +117,7 @@ def main():
         bf16=torch.cuda.is_bf16_supported(),
         gradient_checkpointing=True,
         optim="paged_adamw_8bit" if args.qlora else "adamw_torch",
+        seed=args.seed,
     )
     trainer = Trainer(
         model=model,
@@ -117,20 +127,24 @@ def main():
         data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
     )
     trainer.train()
+    metrics = trainer.evaluate()
     Path(args.output).mkdir(parents=True, exist_ok=True)
     trainer.save_model(args.output)
     tokenizer.save_pretrained(args.output)
     manifest = {
-        "base_model": args.model,\n        "dataset_sha256": hashlib.sha256(Path(args.dataset).read_bytes()).hexdigest(),\n        "seed": args.seed,
+        "base_model": args.model,
         "dataset": str(Path(args.dataset)),
+        "dataset_sha256": hashlib.sha256(Path(args.dataset).read_bytes()).hexdigest(),
         "train_examples": len(train_texts),
         "validation_examples": len(validation_texts),
         "epochs": args.epochs,
         "max_length": args.max_length,
         "learning_rate": args.learning_rate,
+        "seed": args.seed,
         "qlora": args.qlora,
-        "target_modules": args.target_modules,
-        "warning": "Experimental adapter only. Evaluate on a separate held-out test split and teacher review before any deployment.",
+        "target_modules": target_modules,
+        "evaluation_metrics": metrics,
+        "warning": "Experimental adapter only. Evaluate on the separate held-out test split and teacher review before deployment.",
     }
     Path(args.output, "training_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
