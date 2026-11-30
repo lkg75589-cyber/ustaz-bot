@@ -1375,6 +1375,11 @@ _SIXTH_SCIENTIFIC_CHAPTER_OUTLINES = {
     ("math", 2027, 1): {
         "title": "الأعداد المركبة",
         "topics": "مفهوم الأعداد المركبة والوحدة التخيلية والعمليات الأساسية عليها",
+        "first_lesson": "الحاجة إلى توسيع مجموعة الأعداد الحقيقية",
+        "first_lesson_explanation": (
+            "لا تكفي مجموعة الأعداد الحقيقية لحل معادلات مثل x² = -1؛ "
+            "لذلك نعرّف الوحدة التخيلية i بحيث i² = -1، ثم نوسّع مجموعة الأعداد إلى الأعداد المركبة."
+        ),
         "sources": (
             "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
         ),
@@ -1440,10 +1445,17 @@ def curriculum_catalogue_response(question, subject=""):
         )
 
     source_note = (
-        "ملاحظة: عنوان الفصل مستند إلى فهرس تعليمي منشور للطبعة 2026–2027؛ "
-        "أما هذا التوضيح فتمهيدي عام وليس تلخيصاً متحققاً من صفحات PDF. "
+        "ملاحظة: عنوان الفصل والدرس مستندان إلى فهرس تعليمي منشور للطبعة 2026–2027؛ "
+        "والشرح أدناه تبسيط تعليمي عام، وليس اقتباساً أو تلخيصاً متحققاً من صفحات PDF. "
         "نسخة الرياضيات ذات 140 صفحة لم تُفهرس بعد داخل البوت."
     )
+    if first_topic and chapter_no == 1 and outline.get("first_lesson"):
+        return (
+            "أول درس بالفصل الأول **الأعداد المركبة** هو: "
+            "**" + outline["first_lesson"] + "**.\n\n"
+            + outline["first_lesson_explanation"] + "\n\n"
+            + source_note
+        )
     return (
         "إذا تقصد السادس العلمي، فالفصل الأول بالرياضيات هو **" + outline["title"] + "**.\n\n"
         + outline["topics"] + ".\n\n"
@@ -1451,6 +1463,14 @@ def curriculum_catalogue_response(question, subject=""):
         + "\nإذا فرعك أدبي، نبّهني حتى ما أخلط بين المنهجين. "
         "ولشرح أمثلة الكتاب وخطواته بدقة نحتاج نسخة الكتاب نفسها."
     )
+
+
+def is_curriculum_catalogue_followup(question):
+    """يتعرف على متابعة تسأل عن أول موضوع/درس داخل فصل ذُكر قبل قليل."""
+    q = ar_norm(question or "")
+    asks_first_item = bool(re.search(r"(?:اول|الاول)\\s+(?:موضوع|درس)", q))
+    asks_topic_of_chapter = bool(re.search(r"(?:موضوع|درس)\\s+(?:الفصل|بالفصل)", q))
+    return asks_first_item or asks_topic_of_chapter
 
 
 def is_curriculum_subject_reply(question, recent):
@@ -2760,7 +2780,7 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v5"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v6"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - نطاق المناهج الموثق في هذا الإصدار هو السادس العلمي العراقي؛ لا تخلط منهج العلمي بالأدبي، وإذا لم يُذكر الفرع فصرّح عندما تفترض العلمي.
 - الأولوية لأحدث طبعة رسمية موثوقة ومتاحة من كتاب الطالب لكل مادة على حدة؛ قد تختلف سنة الطبعة بين المواد والأجزاء، ولا تُفرض سنة موحدة على المنهج كله.
@@ -2969,7 +2989,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     subject = resolve_study_subject(subject, squery)
     # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
-    if not from_image and (intent != "follow" or curriculum_subject_reply):
+    catalogue_followup = intent == "follow" and is_curriculum_catalogue_followup(question)
+    if not from_image and (intent != "follow" or curriculum_subject_reply or catalogue_followup):
         catalogue_answer = curriculum_catalogue_response(squery, subject)
         if catalogue_answer is not None:
             if save:
