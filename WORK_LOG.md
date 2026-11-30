@@ -1,3 +1,12 @@
+## 2026-11-30 — Cross-check current sixth-science catalogue records
+
+- **Independent catalogue check:** Revisited the current catalogue pages and opened the linked Google Drive records for all seven direct candidates. The Drive IDs in the code manifest match the files linked by the source pages for physics (284 pages), chemistry (288), biology (228), Islamic education (164), English student book (143), and Arabic parts 1 and 2 (164 and 112 pages).
+- **Edition evidence:** Current records identify the direct candidates as 2026–2027/2027 editions. Chemistry's current page was updated 25/10/2026; biology and physics pages report the same 2026–2027 edition; English student book and both Arabic parts have matching current catalogue entries. Manahijuna's 15–16 November 2026 records independently repeat the current page counts for chemistry, biology, Islamic education, English student book, and the two Arabic volumes.
+- **Provenance metadata:** Added a second catalogue page and `catalog_checked_on=2026-11-30` to each direct manifest record. Added a regression test requiring this provenance to remain recorded.
+- **Pending remains pending:** The current mathematics candidate (140 pages) and new French candidate (173 pages) still route through Telegram/TeraBox; TeraBox redirects could not be followed in the available retrieval environment. English activity remains pending because catalogue counts conflict (188/191/195). English literature (29 pages) and its activity book (24 pages) also remain pending until their actual PDFs can be checked.
+- **Verification boundary:** These checks confirm catalogue metadata and that Google Drive IDs match the links published on those pages; they do not establish that the PDF bytes have been downloaded, visually checked, or imported. The live Wispbyte server and SQLite database were not accessed, and no live sync was started.
+- **Validation:** GitHub Actions must pass the added provenance test before this batch is treated as validated.
+
 # Work Log — Ustaz Bot
 
 ## 2026-11-30 — Quarantine mismatched mathematics and legacy French editions
