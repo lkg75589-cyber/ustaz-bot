@@ -57,16 +57,15 @@ def load_helpers(search_results=None, registered_sources=None):
                 row.get("title"): row.get("id", index + 1)
                 for index, row in enumerate(source_rows)
             }
-            rows = [
-                {**row, "source_id": row.get("source_id", id_by_title.get(row.get("title")))}
-                for row in rows
-            ]
-            rows = [row for row in rows if row.get("source_id") in allowed]
-            rows = [
-                ({k: v for k, v in row.items() if k != "source_id"}
-                 if "source_id" not in (search_results or [])[index] else row)
-                for index, row in enumerate(rows)
-            ]
+            filtered = []
+            for row in rows:
+                source_id = row.get("source_id", id_by_title.get(row.get("title")))
+                if source_id in allowed:
+                    result = dict(row)
+                    if "source_id" in row:
+                        result["source_id"] = source_id
+                    filtered.append(result)
+            rows = filtered
         return rows
 
     namespace = {
