@@ -60,23 +60,23 @@ def load_validator():
 
 
 class OfficialSixthBookSyncTests(unittest.TestCase):
-    def test_manifest_contains_nine_direct_download_books_with_unique_ids(self):
+    def test_manifest_contains_eight_direct_download_books_with_unique_ids(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
-        self.assertEqual(len(books), 9)
+        self.assertEqual(len(books), 8)
         ids = [item["drive_id"] for item in books]
         self.assertEqual(len(ids), len(set(ids)))
         for item in books:
             self.assertRegex(item["drive_id"], r"^[A-Za-z0-9_-]{15,80}$")
             self.assertIn(item["subject"], {
                 "math", "physics", "chemistry", "biology", "islamic",
-                "english", "arabic", "french"
+                "english", "arabic"
             })
             self.assertGreaterEqual(int(item["year"]), 2000)
             self.assertLessEqual(int(item["year"]), 2035)
             self.assertGreater(item["pages"], 20)
             self.assertTrue(item["source_page"].startswith("https://eduiiq.com/book/"))
 
-    def test_manifest_covers_core_subjects_arabic_volumes_and_french(self):
+    def test_manifest_covers_direct_books_without_legacy_french(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         subjects = {item["subject"] for item in books}
         self.assertEqual(subjects, {
@@ -91,10 +91,24 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
     def test_books_without_verified_direct_pdf_links_are_explicitly_pending(self):
         pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
         titles = {item["title"] for item in pending}
-        self.assertEqual(len(pending), 3)
+        self.assertEqual(len(pending), 4)
         self.assertTrue(any("نشاط الانكليزي" in title for title in titles))
         self.assertTrue(any("ادب الانكليزي" in title for title in titles))
+        french = next(item for item in pending if item["subject"] == "french")
+        self.assertIn("المنهج الجديد", french["title"])
+        self.assertEqual(french["year"], 2025)
+        self.assertEqual(french["pages"], 173)
+        self.assertIn("teraboxlink.com", french["external_download_page"])
         self.assertTrue(all(item["reason"] for item in pending))
+
+    def test_legacy_french_edition_is_pending_not_a_direct_candidate(self):
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
+        self.assertFalse(any(item["subject"] == "french" for item in books))
+        pending = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS_PENDING")
+        french = [item for item in pending if item["subject"] == "french"]
+        self.assertEqual(len(french), 1)
+        self.assertEqual(french[0]["replaces_drive_id"], "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v")
+        self.assertEqual(french[0]["pages"], 173)
 
     def test_manifest_stores_an_edition_year_per_book(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
@@ -106,6 +120,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertIn("year=book_edition_year(item)", source)
         self.assertIn("UPDATE sources SET kind='book',year=?", source)
         self.assertNotIn("UPDATE sources SET kind='book',year=2027", source)
+        self.assertIn('"الفرنسي المنهج القديم"', source)
 
     def test_french_is_a_supported_sixth_scientific_subject(self):
         tree = module_tree()
