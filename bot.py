@@ -477,6 +477,10 @@ def db_init():
         for col, ddl in (("private_started", "INTEGER NOT NULL DEFAULT 0"), ("hide_lb", "INTEGER NOT NULL DEFAULT 0"), ("last_ctx", "TEXT")):
             _add_col(con, "users", col, ddl)
         _add_col(con, "sources", "year", "INTEGER")
+        _add_col(con, "sources", "edition_label", "TEXT DEFAULT ''")
+        _add_col(con, "sources", "edition_source_url", "TEXT DEFAULT ''")
+        _add_col(con, "sources", "edition_status", "TEXT NOT NULL DEFAULT 'unverified'")
+        _add_col(con, "sources", "edition_checked_at", "TEXT DEFAULT ''")
         _add_col(con, "users", "focus_goal", "INTEGER DEFAULT 60")
         for col in ("mkind", "teacher", "part", "batch", "mtype", "file_ids", "msg_ids", "src"):
             _add_col(con, "materials", col, "TEXT DEFAULT ''")
@@ -1161,6 +1165,8 @@ def source_add(title, subject, kind, pages, added_by=0, year=None, rnd=None, app
     res = _source_add_raw(title, subject, kind, pages, added_by, year, rnd, append_to)
     try: meta_fill(res["id"])
     except Exception: log.exception("meta_fill")
+    if kind == "book":
+        invalidate_book_edition_cache()
     return res
 
 def source_delete(sid):
@@ -1169,6 +1175,7 @@ def source_delete(sid):
         except sqlite3.OperationalError: pass
         con.execute("DELETE FROM chunks WHERE source_id=?", (int(sid),))
         r = con.execute("DELETE FROM sources WHERE id=?", (int(sid),)).rowcount
+    invalidate_book_edition_cache()
     return r
 
 HIDDEN_KINDS = ("wazari",)      # الوزاريات شُطبت من الميزات؛ بياناتها القديمة محفوظة ومخفية
@@ -1177,7 +1184,7 @@ def sources_list(kinds=("book", "qa"), subject=None):
     kinds = tuple(k for k in kinds if k not in HIDDEN_KINDS)
     if not kinds: return []
     q = ",".join("?" * len(kinds)); params = list(kinds)
-    sql = f"SELECT id,title,subject,kind,pages,chunks,year,round,created_at FROM sources WHERE kind IN ({q})"
+    sql = f"SELECT id,title,subject,kind,pages,chunks,year,round,created_at,edition_label,edition_source_url,edition_status,edition_checked_at FROM sources WHERE kind IN ({q})"
     if subject: sql += " AND subject=?"; params.append(subject)
     with db() as con:
         rows = con.execute(sql + " ORDER BY subject, id", params).fetchall()
@@ -1192,7 +1199,7 @@ def src_label(h):
 def src_tag(h):
     return ""
 
-_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round"
+_HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.pages pages, s.year year, s.round round, s.edition_label edition_label, s.edition_source_url edition_source_url, s.edition_status edition_status"
 
 def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
@@ -1224,7 +1231,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
-            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
+            sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.pages pages, s.year year, s.round round, s.edition_label edition_label, s.edition_source_url edition_source_url, s.edition_status edition_status, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
             with db() as con: return [dict(r) for r in con.execute(sql, params)]
         except sqlite3.OperationalError as e:
@@ -1265,16 +1272,85 @@ def is_student_book_title(hit):
     return bool(title) and not any(marker in title for marker in _NON_STUDENT_BOOK_TITLE_MARKERS)
 
 
+def is_legacy_french_book(hit):
+    """يستبعد نسخة الفرنسي فقط عندما يصرّح عنوان المصدر بأنها المنهج القديم."""
+    if not isinstance(hit, dict) or hit.get("subject") != "french":
+        return False
+    title = ar_norm(hit.get("title") or "")
+    return "المنهج القديم" in title
+
+
+def is_student_book_title(hit):
+    """يرفض أدلة المدرس والملازم وكتب المتميزين والمنهج الفرنسي القديم."""
+    if not isinstance(hit, dict) or hit.get("kind") != "book":
+        return False
+    title = ar_norm(hit.get("title") or "")
+    blocked = ("دليل المدرس", "دليل المعلم", "للمتميزين", "المتميزين", "متميزين", "ملزمه", "ملازم", "مؤشر", "المنهج القديم")
+    return bool(title) and not is_legacy_french_book(hit) and not any(x in title for x in blocked)
+
+
+_BOOK_EDITION_CACHE = {"at": 0.0, "years": {}}
+_BOOK_EDITION_CACHE_LOCK = threading.Lock()
+
+
+def _book_edition_year(hit):
+    """يستخرج سنة الطبعة مع إعطاء بيانات السنة المسجلة أولوية على العنوان."""
+    for key in ("edition_label", "year", "title"):
+        value = str(hit.get(key) or "")
+        years = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", value)]
+        if years:
+            return max(years)
+    return 0
+
+
+def _latest_student_book_years():
+    """يحسب أحدث سنة طبعة مسجلة لكل مادة، مع السماح باختلاف السنة بين المواد."""
+    now = time.time()
+    if now - _BOOK_EDITION_CACHE["at"] < 30:
+        return _BOOK_EDITION_CACHE["years"]
+    with _BOOK_EDITION_CACHE_LOCK:
+        if time.time() - _BOOK_EDITION_CACHE["at"] < 30:
+            return _BOOK_EDITION_CACHE["years"]
+        latest = {}
+        try:
+            with db() as con:
+                rows = [dict(r) for r in con.execute(
+                    "SELECT title,subject,kind,pages,year,edition_label FROM sources "
+                    "WHERE kind='book' AND chunks>0 AND subject IS NOT NULL"
+                ).fetchall()]
+        except Exception as e:
+            log.warning("latest textbook edition lookup failed: %s", str(e)[:120])
+            return {}
+        for row in rows:
+            sub = row.get("subject")
+            if sub not in SIXTH_SCIENTIFIC_SUBJECTS or not is_student_book_title(row):
+                continue
+            year = _book_edition_year(row)
+            if year:
+                latest[sub] = max(latest.get(sub, 0), year)
+        _BOOK_EDITION_CACHE["at"] = time.time()
+        _BOOK_EDITION_CACHE["years"] = latest
+        return latest
+
+
+def invalidate_book_edition_cache():
+    with _BOOK_EDITION_CACHE_LOCK:
+        _BOOK_EDITION_CACHE["at"] = 0.0
+        _BOOK_EDITION_CACHE["years"] = {}
+
+
 def is_student_textbook_source(hit):
-    """لا يسمح بالإجابة إلا من كتاب طالب محدد بوضوح على أنه طبعة 2027."""
+    """يقبل أعلى طبعة مسجلة فقط بعد ألا تكون حالتها مرشحاً غير معتمد."""
     if not is_student_book_title(hit):
         return False
-    year = str(hit.get("year") or "").strip()
-    title = ar_norm(hit.get("title") or "")
-    edition_text = ar_norm(year + " " + title).replace("–", "-").replace("—", "-")
-    if year and not re.search(r"(?<!\d)2027(?!\d)", year):
-        return False  # بيانات سنة قديمة تتقدم على أي رقم ورد في العنوان.
-    return bool(re.search(r"(?<!\d)2027(?!\d)", edition_text))
+    # A current edition is searchable only after explicit owner approval.
+    if str(hit.get("edition_status") or "").strip().lower() != "approved":
+        return False
+    sub = hit.get("subject")
+    year = _book_edition_year(hit)
+    if not sub or not year:
+        return False
+    return year == _latest_student_book_years().get(sub, 0)
 
 
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
@@ -2578,9 +2654,11 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v3"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
-- الأولوية لكتب السادس العلمي العراقي، العام الدراسي 2026–2027، متى توفرت مقاطع مناسبة من الكتاب.
+- الأولوية لأحدث طبعة رسمية متاحة لكل مادة من كتب السادس العلمي العراقي، حتى لو اختلفت سنة الطبعة بين المواد.
+- لا تشترط سنة 2027 لجميع الكتب؛ تُقارن سنة الطبعة لكل مادة على حدة، وتبقى الطبعات الأقدم احتياطية عند توفر أحدث منها.
+- لا تثبت رسمية الطبعة من عنوان موقع التحميل وحده؛ يجب مطابقة الغلاف وبيانات الكتاب وعدد الصفحات والملف الفعلي قبل وصفها بالمؤكدة.
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
@@ -2928,7 +3006,7 @@ def qb_good_chunk(h, subject=""):
     return not any(b.lower() in low for b in QB_BAD_CHUNK)
 
 def qb_counts():
-    """يعرض فقط الأسئلة المرتبطة بكتب الطالب المقبولة للعام 2027."""
+    """يعرض فقط الأسئلة المرتبطة بأعلى طبعة مسجلة لكل مادة من كتب الطالب."""
     with db() as con:
         rows = con.execute(
             "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
@@ -2944,7 +3022,7 @@ def qb_counts():
     return out
 
 def qb_pick_subject():
-    """يختار مادة لديها كتاب طالب 2027 مفهرس فقط، ويحسب أسئلتها من تلك الكتب حصراً."""
+    """يختار مادة لديها أحدث طبعة كتاب طالب مفهرسة، ويحسب الأسئلة من تلك الكتب حصراً."""
     with db() as con:
         sources = [dict(r) for r in con.execute(
             "SELECT id,subject,title,kind,year FROM sources "
@@ -4386,20 +4464,23 @@ def books_text():
     # تقرير المكتبة مخصص لفحص الكتب الفعلية، ولا يخلط إجابات QA معها.
     rows = sources_list(("book",))
     if not rows: return "📖 لا توجد كتب مدرجة حالياً. استخدم /addbook لإضافة كتاب الطالب."
-    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ «مرشح» لا تعني أن الطبعة دُقّقت؛ راجع غلاف الكتاب والسنة."]
+    lines = ["📖 <b>فهرس الكتب المسجّلة</b>", "⚠️ يختار الأستاذ أعلى سنة طبعة مسجّلة لكل مادة؛ وهذا لا يثبت رسمية الكتاب دون مطابقة الغلاف والمصدر والصفحات."]
     cur = None
     for r in rows:
         if r["subject"] != cur:
             cur = r["subject"]
             lines.append(f"\n{SUBJECTS.get(cur, {}).get('emoji', '📚')} <b>{esc(subj_name(cur))}</b>")
         eligible = is_student_textbook_source(r)
-        if eligible:
-            status = "✅ مرشح لإجابات كتاب 2027"
+        edition_status = str(r.get("edition_status") or "").strip().lower()
+        if edition_status == "candidate":
+            status = "⏳ مرشح غير معتمد؛ لا يُستخدم في إجابات الطلاب"
         elif not is_student_book_title(r):
             status = "⚠️ مستبعد تلقائياً (دليل/متميزين/ملزمة/مصدر غير طلابي)"
+        elif eligible:
+            status = "✅ مؤهل حسب أحدث سنة مسجلة؛ راجع المصدر والطبعة"
         else:
-            status = "⚠️ غير مفعّل: طبعة 2027 غير مثبتة"
-        year = f" · السنة المسجّلة: {r['year']}" if r.get("year") else " · السنة المسجّلة: غير محددة"
+            status = "⚠️ غير مفعّل: سنة الطبعة غير قابلة للتحقق أو ليست الأحدث"
+        year = f" · الطبعة: {r.get('edition_label') or r['year']}" if (r.get("edition_label") or r.get("year")) else " · سنة الطبعة غير محددة"
         lines.append(
             f"  <code>{r['id']}</code> · {esc(r['title'])} ({r['pages']} ص، {r['chunks']} مقطع){esc(year)}\n  {status}"
         )
@@ -4411,6 +4492,32 @@ def books_text():
 @safe
 def cmd_books(m):
     for part in split_long(books_text()): say(m.chat.id, part)
+
+@bot.message_handler(commands=["bookapprove"])
+@owner_only
+@safe
+def cmd_bookapprove(m):
+    arg = _arg(m).strip()
+    if not arg.isdigit():
+        return reply(m, "الاستخدام: /bookapprove ID — بعد مراجعة غلاف الكتاب وسنة الطبعة ومصدره.")
+    source_id = int(arg)
+    with db() as con:
+        row = con.execute(
+            "SELECT id,title,subject,year,edition_label,edition_source_url,edition_status "
+            "FROM sources WHERE id=? AND kind='book'",
+            (source_id,)
+        ).fetchone()
+        if not row:
+            return reply(m, "لم أجد كتاباً بهذا المعرّف.")
+        if not row["year"] or not row["edition_source_url"]:
+            return reply(m, "لا يمكن اعتماد الكتاب: سنة الطبعة أو رابط المصدر غير مسجل.")
+        con.execute(
+            "UPDATE sources SET edition_status='approved',edition_checked_at=? WHERE id=?",
+            (now_iso(), source_id)
+        )
+    invalidate_book_edition_cache()
+    reply(m, f"✅ تم اعتماد <b>{esc(row['title'])}</b> بعد مراجعة المالك. أصبح مؤهلاً للبحث وفق أحدث طبعة مسجلة للمادة.")
+
 
 @bot.message_handler(commands=["delbook"])
 @admin_only
@@ -4642,47 +4749,76 @@ def _books_notify(txt):
 # روابط ملفات الكتب المنشورة للطبعة 2026–2027. الروابط من مرآة تعليمية عامة
 # تصف الملفات بأنها كتب وزارة التربية؛ لذلك نتحقق من PDF وعدد الصفحات قبل الفهرسة.
 # لا تُستخدم روابط الملازم أو الأدلة أو كتب المتميزين.
-SIXTH_2027_BOOKS = (
-    {"drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy", "subject": "math",
-     "title": "كتاب الرياضيات السادس العلمي 2027", "pages": 240,
-     "source_page": "https://eduiiq.com/book/a65/"},
+SIXTH_SCIENTIFIC_BOOKS = (
+    # ملفات مرشحة من روابط Google Drive مباشرة؛ اعتمادها النهائي بعد فحص PDF والغلاف وعدد الصفحات.
     {"drive_id": "1I778TNPzBKkKQmvfN_0kHZNSlJRT6wYU", "subject": "physics",
-     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284,
+     "title": "كتاب الفيزياء السادس العلمي 2027", "pages": 284, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a588/"},
     {"drive_id": "1uHT6yM_3ZI3i2nFXUuSSEM194ujJyC1l", "subject": "chemistry",
-     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288,
+     "title": "كتاب الكيمياء السادس العلمي 2027", "pages": 288, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a67/"},
     {"drive_id": "1DWLdZIoJukoendimE29dyw_5dPe2hMq6", "subject": "biology",
-     "title": "كتاب الاحياء السادس العلمي 2027", "pages": 228,
+     "title": "كتاب الأحياء السادس العلمي 2027", "pages": 228, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a69/"},
-    {"drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY", "subject": "islamic",
-     "title": "كتاب الاسلامية السادس العلمي 2027", "pages": 164,
-     "source_page": "https://eduiiq.com/book/a61/"},
-    {"drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV", "subject": "english",
-     "title": "كتاب الانكليزي الطالب السادس العلمي 2027", "pages": 143,
-     "source_page": "https://eduiiq.com/book/a64/"},
     {"drive_id": "1JWEnPE_WCfPeI9gL7mm6f8u9WOxAZ97-", "subject": "arabic",
-     "title": "كتاب العربي الجزء الاول السادس العلمي 2027", "pages": 164,
+     "title": "كتاب العربي الجزء الأول السادس العلمي 2027", "pages": 164, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
-     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
+     "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a62/"},
     {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
-     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
+     "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80, "year": 2027, "edition_label": "2026-2027",
      "source_page": "https://eduiiq.com/book/a6a/"},
 )
 
-# هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
-# يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
-SIXTH_2027_BOOKS_PENDING = (
-    {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
-     "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
-    {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
-    {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
-     "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+# كتب لم يُحسم ملفها المباشر أو عدد صفحاتها؛ لا تبدأ المزامنة لها بالتخمين.
+SIXTH_SCIENTIFIC_BOOKS_PENDING = (
+    {"subject": "islamic", "title": "كتاب الإسلامية السادس العلمي 2026-2027", "pages": 164, "year": 2027,
+     "edition_label": "2026-2027",
+     "source_page": "https://manahijuna.net/كتاب-الاسلامية-للصف-السادس-العلمي/",
+     "external_download_url": "https://teraboxlink.com/s/1SJoMJGZ_Y2d7Yr4Qxc-nEQ",
+     "backup_drive_id": "19aMsXq2s1fgskmGidRvxkFl6XRIh9GnY",
+     "backup_pages": 164,
+     "backup_source_page": "https://eduiiq.com/book/a61/",
+     "reason": "المصدر الأحدث (مناهجنا، تحديث 16/11/2026) يذكر 164 صفحة وطبعة 2026-2027 لكن التنزيل عبر TeraBox/Telegram. نسخة EDUIIQ الاحتياطية فتحت بنجاح، لكن metadata داخل PDF يذكر 2022؛ لذلك لا تُستورد ولا تُعتمد."},
+    {"subject": "math", "title": "كتاب الرياضيات السادس العلمي 2026-2027", "pages": 140, "year": 2027,
+     "edition_label": "2026-2027",
+     "page_claims": "140 (العراق التعليمي، تحديث 04/10/2026) / 220 (يلا ندرس، تحديث 06/10/2026) / 240 (EDUIIQ)",
+     "page_claim_values": [140, 220, 240],
+     "source_page": "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
+     "alternate_source_page": "https://yallandrs.net/السادس-العلمي/",
+     "external_download_url": "https://teraboxlink.com/s/1pCXqo5FvVzrSr8I2PGO7jQ",
+     "backup_drive_id": "16Px8WWe99-eRQZ4ZKs2F7KePT7j4RxQy",
+     "backup_pages": 240,
+     "backup_source_page": "https://eduiiq.com/book/a65/",
+     "reason": "أحدث فهرس IraqEdu (04/10/2026) يسجل 140 صفحة، ويلا ندرس (06/10/2026) يسجل 220، بينما نسخة EDUIIQ (10/08/2026) لها Drive مباشر وعدد 240؛ تُفحص النسخة المباشرة للمقارنة ولا تُعتمد قبل حسم أحدث ملف."},
+    {"subject": "english", "title": "كتاب الإنكليزي الطالب السادس العلمي 2026-2027", "pages": 0,
+     "page_claims": "135 (يلا ندرس 2026-2027) / 143 (EDUIIQ 2026-2027)",
+     "page_claim_values": [135, 143],
+     "backup_drive_id": "1tkZ6vNzskd8QT9kQvjQ6ghEI-X0oulwV",
+     "backup_pages": 143,
+     "backup_source_page": "https://eduiiq.com/book/a64/",
+     "recent_source_page": "https://manahijuna.net/كتاب-الانكليزي-للصف-السادس-الاعدادي/",
+     "reason": "مناهجنا (تحديث 12/11/2026) يذكر 143 صفحة و2027، مقابل 135 في يلا ندرس (06/10/2026). رابط مناهجنا عبر Telegram فقط، وDrive البديل ذي 143 صفحة لم يرجع PDF صالحاً؛ يبقى معلقاً حتى الحصول على الملف."},
+    {"subject": "english", "title": "كتاب نشاط الإنكليزي السادس العلمي 2026-2027", "pages": 195,
+     "page_claims": "188 (يلا ندرس، تحديث 08/10/2026) / 191 (EDUTawjeeh) / 195 (مناهجنا، تحديث 15/11/2026؛ الحجم المنشور 713KB)",
+     "page_claim_values": [188, 191, 195],
+     "source_page": "https://manahijuna.net/نشاط-الانكليزي-للصف-السادس-الاعدادي/",
+     "alternate_source_page": "https://yallandrs.net/السادس-العلمي/",
+     "reason": "أحدث فهرس مناهجنا (15/11/2026) يذكر 195 صفحة، بينما يلا ندرس (08/10/2026) يذكر 188 وEDUTawjeeh يذكر 191. رابط التحميل Telegram فقط وحجم 713KB المنشور مشكوك فيه؛ لا تعتمد أي نسخة قبل فحص PDF."},
+    {"subject": "english", "title": "كتاب أدب الإنكليزي السادس الإعدادي 2026-2027", "pages": 29,
+     "source_page": "https://www.stadiraq.com/كتاب-ادب-الانكليزي-للسادس-الاعدادي/",
+     "external_download_url": "https://teraboxlink.com/s/1j1ZSMUomfxKEg_1T0xezJw",
+     "reason": "تحديث 25/10/2026؛ رابط المصدر يفتح Telegram/TeraBox وليس ملف PDF مباشراً قابلاً للفحص."},
+    {"subject": "english", "title": "كتاب نشاط أدب الإنكليزي السادس الإعدادي 2026-2027", "pages": 24,
+     "source_page": "https://www.stadiraq.com/كتاب-نشاط-ادب-الانكليزي/",
+     "external_download_url": "https://teraboxlink.com/s/1QdW9X3rxonhXjAMvFa4woQ",
+     "reason": "تحديث 25/10/2026؛ رابط المصدر يفتح Telegram/TeraBox وليس ملف PDF مباشراً قابلاً للفحص."},
+    {"subject": "french", "title": "كتاب الفرنسي المنهج الجديد السادس العلمي 2025 (نسخة احتياطية)", "pages": 173,
+     "year": 2025, "edition_label": "2025 - المنهج الجديد",
+     "source_page": "https://iraqedu.net/كتاب-الفرنسي-منهج-جديد-للصف-سادس-علمي/",
+     "reason": "نسخة 2025 ذات 173 صفحة تحفظ كمرجع احتياطي؛ لا تتقدم على كتاب الفرنسي المسجل بطبعة 2026-2027 حتى يطابق PDF المنهج."},
 )
-
 _OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
 _OFFICIAL_BOOK_MIN_BYTES = 100 * 1024
 
@@ -4798,7 +4934,7 @@ _BOOK_MARKERS = {
 
 
 def _validate_official_book_pdf(path, book):
-    """يرفض ملفاً بصفحات مختلفة أو غلاف نصي لا يطابق المادة قبل إدخاله."""
+    """يفحص سلامة PDF وعدد صفحاته وعينة أوسع دون رفض الغلاف المصوّر وحده."""
     if fitz is None:
         raise RuntimeError("التحقق من عدد صفحات PDF يحتاج PyMuPDF.")
     try:
@@ -4810,11 +4946,27 @@ def _validate_official_book_pdf(path, book):
         expected = int(book["pages"])
         if abs(actual - expected) > 2:
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
-        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
+        # Extend the sample beyond scanned covers, contents and front matter.
+        sample_pages = [
+            doc[i].get_text("text") or "" for i in range(min(50, actual))
+        ]
+        sample = " ".join(sample_pages)
         normal = ar_norm(sample)
         markers = _BOOK_MARKERS.get(book["subject"], ())
-        if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
-            raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
+        metadata = doc.metadata or {}
+        metadata_text = ar_norm(" ".join(
+            str(metadata.get(key) or "")
+            for key in ("title", "author", "subject", "keywords")
+        ))
+        has_marker = bool(markers and any(
+            ar_norm(marker) in normal or ar_norm(marker) in metadata_text
+            for marker in markers
+        ))
+        text_pages = sum(len(ar_norm(page).strip()) >= 20 for page in sample_pages)
+        text_coverage = text_pages / max(1, len(sample_pages))
+        # Sparse text often means scanned textbook pages; don't reject it as a wrong subject.
+        if len(normal.strip()) >= 100 and text_coverage >= 0.5 and markers and not has_marker:
+            raise RuntimeError("النص المستخرج من أول 50 صفحة لا يطابق مادة الكتاب المسجلة.")
         return actual, bool(normal.strip())
     finally:
         doc.close()
@@ -4861,14 +5013,30 @@ def _book_sync_prepare(item):
             "SELECT id,pages,chunks,year FROM sources WHERE title=? AND subject=? AND kind='book'",
             (title, item["subject"])
         ).fetchone()
+        job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
-            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
-                return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
-            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن تغطيته/بيانات فهرسته لا تطابق شروط طبعة 2027؛ لم أستبدله تلقائياً.")
+            target_year = int(item["year"]) if item.get("year") else None
+            ready_id = int(ready["id"])
+            same_job_source = bool(job and int(job["source_id"] or 0) == ready_id)
+            if ready["year"] == target_year and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.98)):
+                return {"done": True, "source_id": ready_id, "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
+            if ready["year"] == target_year and same_job_source:
+                # نسخة مزامنة سابقة قد تكون اكتملت وفق شرط 80% القديم؛ أخفِها وأعد فهرستها من الصفحة الأولى.
+                stale = con.execute("SELECT rowid FROM chunks WHERE source_id=?", (ready_id,)).fetchall()
+                if stale and _CM.get("ok"):
+                    con.executemany("DELETE FROM chunk_meta WHERE rid=?", [(int(x["rowid"]),) for x in stale])
+                con.execute("DELETE FROM chunks WHERE source_id=?", (ready_id,))
+                con.execute("UPDATE sources SET kind='book_sync',pages=0,chars=0,chunks=0,year=? WHERE id=?",
+                            (target_year, ready_id))
+                con.execute(
+                    "UPDATE book_sync_jobs SET title=?,subject=?,expected_pages=?,source_id=?,next_page=1,status='downloading',last_error='',updated_at=? WHERE drive_id=?",
+                    (title, item["subject"], expected_pages, ready_id, now_iso(), drive_id)
+                )
+                return {"done": False, "source_id": ready_id, "next_page": 1, "indexed_pages": 0}
+            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن سنة الطبعة أو تغطية الصفحات مختلفة؛ لم أستبدله تلقائياً حفاظاً على النسخة الموجودة.")
 
-        job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
         next_page = int(job["next_page"] or 1) if job else 1
         source = con.execute("SELECT id,kind FROM sources WHERE id=?", (source_id,)).fetchone() if source_id else None
@@ -4884,8 +5052,8 @@ def _book_sync_prepare(item):
                 con.execute("DELETE FROM chunks WHERE source_id=?", (int(orphan["id"]),))
                 con.execute("DELETE FROM sources WHERE id=?", (int(orphan["id"]),))
             cur = con.execute(
-                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,2027)",
-                (title, item["subject"], now_iso())
+                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,?)",
+                (title, item["subject"], now_iso(), int(item["year"]) if item.get("year") else None)
             )
             source_id = int(cur.lastrowid)
             next_page = 1
@@ -4987,7 +5155,7 @@ def _book_sync_index_one(item, path, chat_id):
             # Add raw chunks without re-classifying the entire growing book after every small batch.
             _source_add_raw(
                 clean_title(item["title"]), item["subject"], "book_sync",
-                batch_pages, 0, year=2027, append_to=source_id
+                batch_pages, 0, year=(int(item["year"]) if item.get("year") else None), append_to=source_id
             )
         next_page = end_page + 1
         with db() as con:
@@ -5010,7 +5178,7 @@ def _book_sync_index_one(item, path, chat_id):
             (source_id,)
         ).fetchone()
         indexed_pages, chunk_count = int(coverage["n"] or 0), int(coverage["chunks"] or 0)
-    if chunk_count <= 0 or indexed_pages < max(20, int(actual * 0.80)):
+    if chunk_count <= 0 or indexed_pages < max(20, int(actual * 0.98)):
         source_delete(source_id)
         with db() as con:
             con.execute(
@@ -5025,7 +5193,9 @@ def _book_sync_index_one(item, path, chat_id):
     except Exception as e:
         log.warning("book sync meta_fill %s: %s", item["title"], str(e)[:120])
     with db() as con:
-        con.execute("UPDATE sources SET kind='book',year=2027 WHERE id=?", (source_id,))
+        con.execute("UPDATE sources SET kind='book',year=?,edition_label=?,edition_source_url=?,edition_status='candidate',edition_checked_at=? WHERE id=?",
+                    (int(item["year"]) if item.get("year") else None, str(item.get("edition_label") or item.get("year") or ""), str(item.get("source_page") or ""), now_iso(), source_id))
+        invalidate_book_edition_cache()
         con.execute(
             "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
             (source_id, actual + 1, now_iso(), str(item["drive_id"]))
@@ -5063,14 +5233,124 @@ def official_book_sync_status():
     return "\n".join(out)
 
 
+def verify_official_sixth_books(chat_id):
+    """يفحص ملفات Drive المرشحة دون فهرسة أو تغيير قاعدة البيانات أو تشغيل OCR."""
+    if fitz is None:
+        return say(chat_id, "❌ فحص PDF يحتاج مكتبة PyMuPDF المثبتة على الاستضافة.")
+    if not _OFFICIAL_BOOK_SYNC_LOCK.acquire(blocking=False):
+        return say(chat_id, "⏳ توجد عملية كتب أخرى تعمل حالياً. أعد طلب الفحص بعد انتهائها.")
+
+    _BOOK_SYNC_STOP.clear()
+    items = list(SIXTH_SCIENTIFIC_BOOKS)
+    known_ids = {str(x.get("drive_id") or "") for x in items}
+    for pending in SIXTH_SCIENTIFIC_BOOKS_PENDING:
+        backup_id = str(pending.get("backup_drive_id") or "")
+        if backup_id and backup_id not in known_ids:
+            items.append({
+                "drive_id": backup_id,
+                "subject": pending["subject"],
+                "title": pending["title"],
+                "pages": pending.get("backup_pages"),
+                "page_claims": pending.get("page_claims", ""),
+                "page_claim_values": pending.get("page_claim_values", []),
+                "year": pending.get("year"),
+                "edition_label": pending.get("edition_label", ""),
+                "source_page": pending.get("backup_source_page") or pending.get("source_page", ""),
+            })
+            known_ids.add(backup_id)
+
+    report = [
+        "🔎 <b>فحص ملفات الكتب — بدون استيراد</b>",
+        "هذا الفحص لا يضيف كتباً إلى قاعدة البيانات ولا يشغّل OCR أو بنك الأسئلة.",
+    ]
+    try:
+        for index, item in enumerate(items, 1):
+            if _BOOK_SYNC_STOP.is_set():
+                report.append("⏸️ أوقف المالك الفحص عند الحد الآمن.")
+                break
+            path = None
+            try:
+                say(chat_id, f"🔎 ({index}/{len(items)}) أفحص ملف: {esc(item['title'])}")
+                path = _download_official_book_to_temp(item)
+                doc = fitz.open(str(path))
+                try:
+                    actual_pages = len(doc)
+                    sample = " ".join(
+                        doc[i].get_text("text") or ""
+                        for i in range(min(15, actual_pages))
+                    )
+                finally:
+                    doc.close()
+
+                normal = ar_norm(sample)
+                markers = _BOOK_MARKERS.get(item["subject"], ())
+                marker_match = None
+                if len(normal.strip()) >= 100 and markers:
+                    marker_match = any(ar_norm(marker) in normal for marker in markers)
+
+                expected = item.get("pages")
+                if expected:
+                    page_match = abs(actual_pages - int(expected)) <= 2
+                    page_text = f"{actual_pages}/{int(expected)} صفحة"
+                else:
+                    claims = [
+                        int(value) for value in item.get("page_claim_values", [])
+                        if str(value).isdigit() and 20 <= int(value) <= 1000
+                    ]
+                    if not claims:
+                        claims = [
+                            int(value) for value in re.findall(
+                                r"(?<!\d)\d{2,4}(?!\d)", str(item.get("page_claims") or "")
+                            ) if 20 <= int(value) <= 1000
+                        ]
+                    page_match = bool(claims and actual_pages in claims)
+                    page_text = f"{actual_pages} صفحة؛ المطالبات: " + (
+                        "/".join(str(x) for x in sorted(set(claims))) if claims else "غير محسومة"
+                    )
+
+                flags = []
+                if not page_match:
+                    flags.append("عدد الصفحات يحتاج حسم")
+                if marker_match is False:
+                    flags.append("النص المستخرج لا يطابق المادة")
+                if marker_match is None:
+                    flags.append("النص غير كافٍ؛ يلزم فحص الغلاف يدوياً")
+                size_mb = path.stat().st_size / (1024 * 1024)
+                if flags:
+                    report.append(
+                        f"⚠️ <b>{esc(item['title'])}</b>: {page_text} · {size_mb:.1f}MB — {esc('، '.join(flags))}"
+                    )
+                else:
+                    report.append(
+                        f"✅ <b>{esc(item['title'])}</b>: تطابق أولي {page_text} · {size_mb:.1f}MB"
+                    )
+                time.sleep(0.5)
+            except Exception as error:
+                report.append(f"❌ <b>{esc(item['title'])}</b>: {esc(str(error)[:180])}")
+            finally:
+                if path:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                gc.collect()
+
+        report.append("")
+        report.append("⚠️ نتيجة التطابق الأولي ليست اعتماداً نهائياً؛ يجب مراجعة الغلاف وسنة الطبعة قبل تفعيل الكتاب.")
+        report.append("لم يتم استيراد أي ملف. للاستيراد لاحقاً استخدم /syncbooks import بعد اعتماد نتيجة الفحص.")
+        say(chat_id, "\n".join(report), disable_web_page_preview=True)
+    finally:
+        _OFFICIAL_BOOK_SYNC_LOCK.release()
+
+
 def sync_official_sixth_books(chat_id, import_books=False):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
     if not import_books:
-        lines = ["📚 <b>كتب السادس العلمي 2026–2027 ذات روابط تنزيل مباشرة</b>"]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_2027_BOOKS]
+        lines = ["📚 <b>مصادر الكتب المرشحة لأحدث طبعة لكل مادة</b>", "⚠️ الكتب المرشحة لا تُعد معتمدة إلا بعد مطابقة PDF والغلاف وعدد الصفحات."]
+        lines += [f"📌 {esc(x['title'])} · {x['pages']} صفحة متوقعة · مرشح للفحص" for x in SIXTH_SCIENTIFIC_BOOKS]
         lines.append("")
-        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_2027_BOOKS_PENDING]
+        lines.append("⏸ <b>كتب مؤجلة حتى حسم الطبعة أو رابط التنزيل</b>")
+        lines += [f"• {esc(x['title'])} · {esc(x.get('page_claims') or str(x['pages']))} صفحة/مطالبة — {esc(x['reason'])}" for x in SIXTH_SCIENTIFIC_BOOKS_PENDING]
         lines.append("")
         lines.append("تُستورد الكتب بالتدريج، وتُحفظ نقطة التوقف بعد كل دفعة صفحات.")
         return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
@@ -5086,8 +5366,8 @@ def sync_official_sixth_books(chat_id, import_books=False):
     try:
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
-        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، 4 صفحات بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(SIXTH_2027_BOOKS, 1):
+        say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع ودفعات صفحات صغيرة. كل ملف يبقى مرشحاً حتى فحصه، والتقدم محفوظ للاستكمال.")
+        for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
@@ -5097,7 +5377,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 if state["done"]:
                     results.append("↩️ موجود ومفهرس: " + item["title"])
                     continue
-                say(chat_id, f"⬇️ ({index}/{len(SIXTH_2027_BOOKS)}) تنزيل {esc(item['title'])}…")
+                say(chat_id, f"⬇️ ({index}/{len(SIXTH_SCIENTIFIC_BOOKS)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
@@ -5137,7 +5417,11 @@ def sync_official_sixth_books(chat_id, import_books=False):
                     except Exception: pass
                 gc.collect()
         with db() as con:
-            ready = int(con.execute("SELECT COUNT(*) n FROM sources WHERE kind='book' AND year=2027 AND chunks>0").fetchone()["n"])
+            ready_rows = [dict(row) for row in con.execute(
+                "SELECT title,subject,kind,pages,year,edition_label FROM sources "
+                "WHERE kind='book' AND chunks>0 AND subject IS NOT NULL"
+            ).fetchall()]
+        ready = sum(1 for row in ready_rows if row.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS and is_student_textbook_source(row))
         out = ["📚 <b>تقرير مزامنة كتب السادس العلمي</b>"] + results
         out.append(f"\nالكتب المفهرسة والمعتمدة حالياً: {ready}")
         out.append("لم أشغّل توليد الاختبارات أو بنك الأسئلة تلقائياً؛ نتركها متوقفة حتى تستقر فهرسة الكتب.")
@@ -5159,6 +5443,10 @@ def cmd_syncbooks(m):
         return reply(m, "⏸ طلبت إيقاف المزامنة. ستنتهي الدفعة الحالية ثم تحفظ نقطة الاستكمال.")
     if mode == "status":
         return say(m.chat.id, official_book_sync_status())
+    if mode == "verify":
+        reply(m, "🔎 سأفحص ملفات PDF المتاحة فقط؛ لن أستوردها ولن أشغّل OCR أو بنك الأسئلة.")
+        threading.Thread(target=verify_official_sixth_books, args=(m.chat.id,), daemon=True).start()
+        return
     if mode in ("", "list"):
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
@@ -5167,7 +5455,7 @@ def cmd_syncbooks(m):
         reply(m, "⏳ سأبدأ/أستكمل المزامنة بالدفعات الصغيرة. لن أعيد الصفحات التي حُفظت سابقاً.")
         threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
         return
-    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
+    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks verify</code> لفحص PDF دون استيراد · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
 
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
@@ -5175,11 +5463,13 @@ def books_validate(d):
     if not isinstance(d, dict) or d.get("v") != 1: return None, "صيغة غير مدعومة (الحقل v لازم يكون 1)"
     title = re.sub(r"\s+", " ", str(d.get("title") or "")).strip()
     if not 2 <= len(title) <= 120: return None, "العنوان مفقود أو طوله غير مقبول"
-    year = str(d.get("year") or "").strip()
-    if year and year not in ("2027", "2026-2027", "2026–2027"):
-        return None, "سنة الكتاب غير مقبولة؛ المطلوب طبعة 2026–2027"
-    if not year and not re.search(r"(?<!\d)2027(?!\d)", title):
-        return None, "لا توجد علامة تثبت أن هذا كتاب طبعة 2027"
+    year = str(d.get("edition") or d.get("year") or "").strip()
+    if not year:
+        year = next((m.group(0) for m in re.finditer(r"(?<!\d)(?:19|20)\d{2}(?:\s*[-–/]\s*(?:19|20)\d{2})?", title)), "")
+    year_values = [int(x) for x in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", year)]
+    if not year_values:
+        return None, "سنة/طبعة الكتاب غير مثبتة؛ أرسل year أو edition مثل 2025-2026"
+    edition_year = max(year_values)
     subject = subject_key(str(d.get("subject") or ""))
     if subject == "general": return None, "المادة غير معروفة: " + str(d.get("subject") or "")[:40]
     bid = str(d.get("book_id") or "")
@@ -5199,7 +5489,15 @@ def books_validate(d):
         if not 1 <= p <= 5000 or len(t) < 20: skipped += 1; continue
         pages.append((p, t))
     if not pages: return None, "كل الصفحات فارغة أو غير صالحة"
-    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": 2027}, ""
+    source_url = str(d.get("source_url") or "").strip()[:500]
+    if source_url:
+        try:
+            parsed = urlparse(source_url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                source_url = ""
+        except Exception:
+            source_url = ""
+    return {"title": title, "subject": subject, "book_id": bid, "part": part, "parts": parts, "pages": pages, "skipped": skipped, "replace": bool(d.get("replace")), "year": edition_year, "edition_label": year, "source_url": source_url}, ""
 
 def books_process(m):
     """يستقبل ملف JSON موقّعاً من قناة الكتب: توقيع ← تحقق ← عدم تكرار ← فهرسة ← تقرير للمالك."""
@@ -5233,7 +5531,9 @@ def books_process(m):
                 if not first: return rej(f"الجزء {part} وصل قبل الجزء 1 (أرسل الأجزاء بالترتيب)")
                 res = source_add(title, subject, "book", c["pages"], 0, year=c["year"], append_to=first["source_id"])
             with db() as con:
+                con.execute("UPDATE sources SET edition_label=?,edition_source_url=?,edition_status='candidate',edition_checked_at=? WHERE id=?", (c["edition_label"], c["source_url"], now_iso(), res["id"]))
                 con.execute("INSERT INTO book_imports(book_id,part,source_id,pages,chunks,at) VALUES(?,?,?,?,?,?)", (bid, part, res["id"], res["pages"], res["chunks"], now_iso()))
+            invalidate_book_edition_cache()
             db_event(0, "book_imported", f"{res['id']}:{title}:{part}/{c['parts']}")
             gc.collect()
             _books_notify(f"✅ <b>{esc(title)}</b>\n📚 {esc(subj_name(subject))} · الجزء {part}/{c['parts']} · {res['pages']} صفحة · {res['chunks']} مقطع · رقم <code>{res['id']}</code>"
