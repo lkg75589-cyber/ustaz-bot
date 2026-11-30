@@ -1374,13 +1374,9 @@ def resolve_study_subject(subject, question):
 _SIXTH_SCIENTIFIC_CHAPTER_OUTLINES = {
     ("math", 2027, 1): {
         "title": "الأعداد المركبة",
-        "topics": (
-            "الوحدة التخيلية وقوى i، والعمليات الجبرية على الأعداد المركبة، "
-            "والعدد المرافق والجذور، والتمثيل الهندسي والصيغة القطبية ومبرهنة ديموافر"
-        ),
+        "topics": "مفهوم الأعداد المركبة والوحدة التخيلية والعمليات الأساسية عليها",
         "sources": (
             "https://iraqedu.net/كتاب-الرياضيات-للصف-السادس-العلمي/",
-            "https://elfahras.com/iq/books/6prep/math-6prep-scientific/",
         ),
     },
 }
@@ -1416,6 +1412,11 @@ def curriculum_catalogue_response(question, subject=""):
             "(رياضيات، عربي، فيزياء، كيمياء، أحياء...). "
             "ومهم تذكر العلمي أو الأدبي إذا كان السؤال يخص فرعاً معيناً."
         )
+    if "ادبي" in q and "علمي" not in q:
+        return (
+            "السجل المنهجي المتاح عندي حالياً يخص السادس العلمي، "
+            "وما عندي فهرس متحقق للفرع الأدبي. أرسل صورة فهرس كتاب الأدبي حتى ما أخلط بينهما."
+        )
 
     chapter_no = 1 if first_topic else None
     match = re.search(
@@ -1439,16 +1440,31 @@ def curriculum_catalogue_response(question, subject=""):
         )
 
     source_note = (
-        "ملاحظة: هذا عنوان ومحاور من فهارس تعليمية منشورة للطبعة 2026–2027، "
-        "وليس اقتباساً من PDF الكتاب؛ نسخة الرياضيات الحالية لم تُفهرس بعد داخل البوت."
+        "ملاحظة: عنوان الفصل مستند إلى فهرس تعليمي منشور للطبعة 2026–2027؛ "
+        "أما هذا التوضيح فتمهيدي عام وليس تلخيصاً متحققاً من صفحات PDF. "
+        "نسخة الرياضيات ذات 140 صفحة لم تُفهرس بعد داخل البوت."
     )
     return (
         "إذا تقصد السادس العلمي، فالفصل الأول بالرياضيات هو **" + outline["title"] + "**.\n\n"
-        "ومن محاوره: " + outline["topics"] + ".\n\n"
+        + outline["topics"] + ".\n\n"
         + source_note
         + "\nإذا فرعك أدبي، نبّهني حتى ما أخلط بين المنهجين. "
-        "ولشرح أمثلة الكتاب خطوة بخطوة نحتاج نسخة الكتاب نفسها."
+        "ولشرح أمثلة الكتاب وخطواته بدقة نحتاج نسخة الكتاب نفسها."
     )
+
+
+def is_curriculum_subject_reply(question, recent):
+    """يتعرف على إجابة قصيرة عن المادة بعد أن يطلب البوت تحديد مادة سؤال فهرس."""
+    if not guess_subject(question or ""):
+        return False
+    if len(re.findall(r"\w+", ar_norm(question or ""))) > 2:
+        return False
+    rows = list(recent or [])
+    last_assistant = next((row.get("content", "") for row in reversed(rows)
+                           if row.get("role") == "assistant"), "")
+    last_user = next((row.get("content", "") for row in reversed(rows)
+                      if row.get("role") == "user"), "")
+    return "اكتب اسم المادة" in last_assistant and curriculum_catalogue_response(last_user, "") is not None
 
 
 def random_chunks(subject="", kinds=None, n=6, source_id=None):
@@ -2911,17 +2927,13 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     kind = None if (intent == "follow" or from_image) else q_kind(question)
     src = "miniapp" if channel == "app" else "telegram"
 
-    # أسئلة الفهرس لا يجوز ملؤها بتخمين النموذج عند غياب المادة أو سجل موثوق.
-    if intent != "follow" and not from_image:
-        catalogue_answer = curriculum_catalogue_response(question, subject)
-        if catalogue_answer is not None:
-            if save:
-                db_save_message(uid, "user", shown or question, src, chat_id)
-                db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
-            _META.v = {"kind": "curriculum_index", "q": question, "prov": "curriculum-index",
-                       "ck": None, "fk": None, "subject": subject, "hits": []}
-            touch_activity(uid, 1)
-            return catalogue_answer, []
+    # إذا طلبنا من الطالب اسم المادة لسؤال فهرس، اربط إجابته القصيرة بالسؤال السابق فقط.
+    curriculum_subject_reply = False
+    if intent == "study" and not from_image:
+        recent = db_history(uid, chat_id, 4, source=src)
+        if is_curriculum_subject_reply(question, recent):
+            intent = "follow"
+            curriculum_subject_reply = True
 
     # ── كاش الأسئلة المكررة (أسئلة مستقلة فقط، وتتغيّر مفاتيحه تلقائياً إذا تغيّرت تعليمات المالك) ──
     ck = None; fk = None
@@ -2948,6 +2960,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         prev = [h for h in prior if h.get("role") == "user"]
         if prev: squery = (prev[-1].get("content") or "")[:300] + " " + question
     subject = resolve_study_subject(subject, squery)
+    # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
+    if not from_image and (intent != "follow" or curriculum_subject_reply):
+        catalogue_answer = curriculum_catalogue_response(squery, subject)
+        if catalogue_answer is not None:
+            if save:
+                db_save_message(uid, "user", shown or question, src, chat_id)
+                db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
+            _META.v = {"kind": "curriculum_index", "q": question, "prov": "curriculum-index",
+                       "ck": None, "fk": None, "subject": subject, "hits": []}
+            touch_activity(uid, 1)
+            return catalogue_answer, []
     qtype = question_type(question)
     search_failed = False
     try:
