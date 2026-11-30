@@ -572,3 +572,51 @@ This file records development work performed on the repository. Each entry disti
 - **Data safeguards:** The benchmark is intentionally not populated with guessed sixth-scientific facts. Only teacher-reviewed examples with permitted, page-verifiable sources should enter it. Student chats are not training data by default.
 - **Training boundary:** No model training, GPU job, external model download, production DB access, Wispbyte deployment, or student-data export occurred. The constrained bot host is not a training environment.
 - **Next:** Run CI for this branch, then expand the audit into the provider/prompt/retrieval interfaces and add reviewed benchmark cases once official textbook PDFs and human-verified answers are available.
+
+
+## 2026-11-30 — Add parallel reviewed-AI orchestration and monitoring foundation
+
+- **Owner decisions:** Both monitoring surfaces (web and Telegram); parallel model/provider execution; reviewed-only knowledge approval.
+- **Implementation:** Added an isolated bounded parallel pipeline for deterministic stages and explicitly configured model adapters. Added environment-only adapters for OpenAI-compatible APIs, Anthropic, and Gemini; importing the package makes no network calls and no credentials are stored in Git.
+- **Decision safety:** Provider agreement creates only a candidate for human review; provider disagreement is routed to conflict review. Neither agreement nor model output is an approval or training label.
+- **Knowledge governance:** Added a separate SQLite review queue requiring subject, question, proposed answer, evidence, source title, edition, page, and a named reviewer. Student identifiers and raw chat-history fields are rejected.
+- **Monitoring:** Added aggregate-only audit events (question digest and stage/provider statuses, never raw questions or answers), read-only HTML monitoring, and Telegram-friendly text summaries. Remote web binding requires a bearer token; localhost is the default.
+- **Tests/CI:** Added tests for parallel agreement/disagreement, bounded worker settings, audit privacy, provenance-required review, student-data rejection, and both monitoring summaries. Python compile CI now includes the educational_ai package.
+- **Important integration boundary:** This foundation is intentionally not wired into live ask-one handling, Telegram owner review commands, or the existing PWA yet. It does not send production student traffic to multiple providers, change production SQLite, deploy to Wispbyte, or train model weights. Those require a separate integration and acceptance pass.
+- **PR:** Draft PR #56 is stacked on the existing educational AI foundation PR #55; neither PR is merged. GitHub Actions validation is queued/running for PR #56.
+
+
+## 2026-11-30 — Add API-key-free local model connectivity
+
+- Added no-key inference adapters for Ollama (`/api/chat`) and llama.cpp (`/v1/chat/completions`) using local/self-hosted HTTP endpoints.
+- `OLLAMA_MODELS` and `LLAMA_CPP_MODELS` allow multiple local models to be discovered as separate providers for the existing bounded parallel pipeline. No Authorization header or API credential is used by these adapters.
+- Added endpoint validation (HTTP(S) only; reject embedded username/password), mocked adapter tests, multi-model discovery tests, and no-API-key discovery coverage.
+- Runtime constraint: the inference server must already be running and reachable from the bot host. `127.0.0.1` means the bot host itself. This code does not install Ollama, download model weights, or provision compute. Wispbyte's current resource limitations mean an Ollama daemon/model should not be assumed to fit there; a separate machine/server with a reachable private endpoint may be required.
+- Live bot integration remains disabled: `_ask_one` still uses the existing provider router. This PR only adds the no-key local adapters to the educational AI provider registry and pipeline foundation; no student questions are sent to them yet. Do not configure a public unauthenticated model endpoint.
+
+- Follow-up validation note: the first CI attempts caught escaped-newline formatting in the new tests; the test source was corrected to use real line breaks before the current validation run.
+
+
+## 2026-11-30 — Enforce the parallel AI pipeline response deadline
+
+- **Issue found during review:** The pipeline used a `ThreadPoolExecutor` context manager. Even after `as_completed(..., timeout=...)` raised a timeout, leaving the context manager called `shutdown(wait=True)`, so a slow provider could still hold the caller until its worker finished. The advertised pipeline deadline therefore did not bound response latency.
+- **Fix:** Explicitly shut down the executor with `wait=False, cancel_futures=True` after collecting completed work and marking unfinished tasks as timed out. Queued tasks are cancelled; already-running provider calls are not forcibly killed and remain bounded by their own request-level timeout.
+- **Regression test:** Added a slow-provider test asserting the pipeline returns close to its configured deadline and records a timeout.
+- **Safety:** This changes only the open PR #56 feature branch. It does not connect the pipeline to the live bot, alter production settings, merge any PR, or deploy anything.
+- **Validation:** GitHub Actions is expected to run the updated suite; the new test has not yet been confirmed by CI at the time of this log entry.
+
+
+## 2026-11-30 — Tighten private-network validation for no-key model endpoints
+
+- **CI regression found:** The Python runtime classified the documentation-only IPv4 range 203.0.113.0/24 as `is_private`, so the previous endpoint guard accepted a non-routable test address that should be rejected.
+- **Fix:** Restrict literal IPv4 endpoints to loopback and RFC1918 ranges; restrict literal IPv6 endpoints to loopback and unique-local fc00::/7. Keep the documented local hostnames supported.
+- **Validation status:** The failing assertion from CI run 46460215876 is addressed in code. A fresh CI result for the updated branch has not yet been returned.
+
+
+## 2026-11-30 — Filter textbook edition eligibility before retrieval limits
+
+- **Bug:** `search_textbook_chunks` previously called the general FTS search with its small candidate limit, then removed older or ineligible editions. A corpus dominated by older editions could consume all candidate slots and hide matching passages from the newest eligible student book.
+- **Fix:** Determine the latest eligible edition for the requested subject, collect only its eligible source IDs, and pass those IDs into `search_chunks`. Both FTS5 and LIKE fallback SQL now constrain source IDs before ranking/limits; the final eligibility check remains as defense in depth.
+- **Regression coverage:** Added a fixture with fourteen older-edition hits ahead of a matching current-edition hit and asserted that only the current edition is searched/returned. Existing subject, book-only, and content-type restrictions remain in place.
+- **Scope:** This is an isolated retrieval correction on the open PR #56 branch. No production database, live traffic, default routing, merge, or deployment was changed.
+- **Validation:** The updated commit has not yet produced a visible GitHub Actions run for its head SHA; do not treat CI as passed until a run is available.

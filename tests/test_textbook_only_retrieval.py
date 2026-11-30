@@ -43,13 +43,19 @@ def load_helpers(search_results=None, registered_sources=None):
         def execute(self, _sql, params=()):
             subject = params[0] if params else ""
             return FakeRows([
-                dict(row) for row in source_rows
+                {**dict(row), "id": row.get("id", index + 1)}
+                for index, row in enumerate(source_rows)
                 if row.get("kind") == "book" and row.get("subject") == subject
             ])
 
     def fake_search_chunks(*args, **kwargs):
         calls.append((args, kwargs))
-        return list(search_results or [])
+        rows = list(search_results or [])
+        allowed = kwargs.get("source_ids")
+        if allowed is not None:
+            default_sid = allowed[0] if len(allowed) == 1 else None
+            rows = [row for row in rows if row.get("sid", default_sid) in allowed]
+        return rows
 
     namespace = {
         "re": re,
@@ -76,6 +82,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         args, kwargs = calls[0]
         self.assertEqual(args, ("اشرح الوراثة", "biology", 5))
         self.assertEqual(kwargs["kinds"], ("book",))
+        self.assertEqual(kwargs["source_ids"], (1,))
         self.assertEqual(kwargs["exclude_ct"], ("front", "exercise"))
 
     def test_answer_search_never_uses_default_mixed_sources(self):
@@ -84,7 +91,30 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         )
         result = helpers["search_textbook_chunks"]("احسب المسألة", "math")
         self.assertEqual(result, [])
-        self.assertEqual(calls[0][1], {"kinds": ("book",)})
+        self.assertEqual(calls[0][1], {"kinds": ("book",), "source_ids": (1,)})
+
+    def test_old_editions_cannot_consume_fts_limit_before_latest_filter(self):
+        old_hits = [
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2024",
+             "year": 2024, "sid": 1, "page": page, "norm": "وراثة"}
+            for page in range(1, 15)
+        ]
+        latest_hit = {
+            "kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027",
+            "year": 2027, "sid": 2, "page": 9, "norm": "وراثة"
+        }
+        helpers, calls = load_helpers(
+            old_hits + [latest_hit],
+            registered_sources=[
+                {"id": 1, "kind": "book", "subject": "biology",
+                 "title": "كتاب الاحياء 2024", "year": 2024, "pages": 220},
+                {"id": 2, "kind": "book", "subject": "biology",
+                 "title": "كتاب الاحياء 2027", "year": 2027, "pages": 228},
+            ],
+        )
+        hits = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology")
+        self.assertEqual(hits, [latest_hit])
+        self.assertEqual(calls[0][1]["source_ids"], (2,))
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([

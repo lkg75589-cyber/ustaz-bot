@@ -27,7 +27,7 @@ jobs:
           node-version: "20"
 
       - name: Compile Python sources
-        run: python -m compileall -q "bot.py" tests tools
+        run: python -m compileall -q "bot.py" tests tools educational_ai
 
       - name: Run authentication tests
         run: python -m unittest discover -s tests -v
