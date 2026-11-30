@@ -1194,7 +1194,7 @@ def src_tag(h):
 
 _HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round"
 
-def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None):
+def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None, source_ids=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
     if not qt: return []
     fts = " OR ".join(f'"{t}"*' if len(t) >= 3 else f'"{t}"' for t in qt)
@@ -1208,6 +1208,9 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if sub: sql += " AND c.subject=?"; params.append(sub)
             if kinds: sql += f" AND s.kind IN ({','.join('?' * len(kinds))})"; params += list(kinds)
             if source_id: sql += " AND c.source_id=?"; params.append(int(source_id))
+            if source_ids is not None:
+                if not source_ids: return []
+                sql += f" AND c.source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: sql += f" AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: sql += f" AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
@@ -1221,6 +1224,9 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             if sub: inner += " AND subject=?"; params.append(sub)
             if kinds: inner += f" AND source_id IN (SELECT id FROM sources WHERE kind IN ({','.join('?' * len(kinds))}))"; params += list(kinds)
             if source_id: inner += " AND source_id=?"; params.append(int(source_id))
+            if source_ids is not None:
+                if not source_ids: return []
+                inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
             inner += " ORDER BY sc LIMIT 14"
@@ -1350,15 +1356,25 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     latest_year = latest_student_book_year(requested_subject)
     if not latest_year:
         return []
-    hits = search_chunks(
-        question, requested_subject, limit, kinds=("book",), **route_args(qtype)
+    # قيّد مجموعة المصادر قبل ترتيب FTS5 وLIMIT؛ لا تسمح للطبعات القديمة
+    # باستهلاك أول 14 نتيجة ثم تُحذف بعد البحث.
+    with db() as con:
+        source_rows = [dict(row) for row in con.execute(
+            "SELECT id,title,kind,year,subject,pages AS source_pages FROM sources "
+            "WHERE subject=? AND kind='book' AND chunks>0",
+            (requested_subject,)
+        ).fetchall()]
+    eligible_source_ids = [
+        int(row["id"]) for row in source_rows
+        if row.get("id") is not None
+        and is_latest_student_textbook_source(row, latest_year)
+    ]
+    if not eligible_source_ids:
+        return []
+    return search_chunks(
+        question, requested_subject, limit, kinds=("book",),
+        source_ids=eligible_source_ids, **route_args(qtype)
     )
-    # search_chunks قد يوسّع بحثاً قليل النتائج إلى بقية المواد؛ نعيد تقييده هنا.
-    return [
-        h for h in hits
-        if is_latest_student_textbook_source(h, latest_year)
-        and h.get("subject") == requested_subject
-    ][:limit]
 
 
 def resolve_study_subject(subject, question):
