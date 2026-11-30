@@ -121,6 +121,13 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         self.assertEqual(french[0]["replaces_drive_id"], "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v")
         self.assertEqual(french[0]["pages"], 173)
 
+    def test_direct_candidates_record_a_second_catalogue_check(self):
+        books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
+        for item in books:
+            self.assertTrue(item.get("catalog_secondary_page"), item["subject"])
+            self.assertEqual(item.get("catalog_checked_on"), "2026-11-30")
+
+
     def test_manifest_stores_an_edition_year_per_book(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         self.assertTrue(all(isinstance(item.get("year"), int) for item in books))
