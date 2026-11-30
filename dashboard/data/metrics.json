@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "status": "awaiting_bot_integration",
+  "generated_at": "",
+  "total_questions": 0,
+  "with_sources": 0,
+  "answered": 0,
+  "abstained": 0,
+  "stages": {
+    "received": 0,
+    "context": 0,
+    "retrieval": 0,
+    "evidence": 0,
+    "parallel_ai": 0,
+    "answer": 0,
+    "abstain": 0,
+    "error": 0
+  }
+}
