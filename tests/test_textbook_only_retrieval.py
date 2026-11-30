@@ -53,7 +53,8 @@ def load_helpers(search_results=None, registered_sources=None):
         rows = list(search_results or [])
         allowed = kwargs.get("source_ids")
         if allowed is not None:
-            rows = [row for row in rows if row.get("sid") in allowed]
+            default_sid = allowed[0] if len(allowed) == 1 else None
+            rows = [row for row in rows if row.get("sid", default_sid) in allowed]
         return rows
 
     namespace = {
