@@ -2,7 +2,8 @@ import json,tempfile,unittest
 from pathlib import Path
 from educational_ai.pipeline import run_parallel_pipeline,summarize_events
 from educational_ai.review_queue import ReviewQueue
-from educational_ai.monitor import render_html,telegram_summary\nfrom educational_ai import providers
+from educational_ai.monitor import render_html,telegram_summary
+from educational_ai import providers
 
 class EducationalAIPipelineTests(unittest.TestCase):
  def test_parallel_agreement_is_only_review_candidate(self):
@@ -49,7 +50,13 @@ class LocalModelProviderTests(unittest.TestCase):
   with patch.dict("os.environ",env,clear=True):
    found=providers.local_providers()
   self.assertEqual([name for name,_ in found],["ollama:qwen2.5:3b","ollama:llama3.2:3b","llama.cpp:math-model"])
- def test_configured_provider_discovery_includes_local_models_without_keys(self):\n  from unittest.mock import patch\n  env={"OLLAMA_MODELS":"qwen2.5:3b","LLAMA_CPP_MODELS":"","OPENAI_API_KEY":"","ANTHROPIC_API_KEY":"","GEMINI_API_KEY":""}\n  with patch.dict("os.environ",env,clear=True):\n   found=providers.configured_providers()\n  self.assertEqual([name for name,_ in found],["ollama:qwen2.5:3b"])\n def test_local_endpoint_rejects_embedded_credentials_and_invalid_scheme(self):
+ def test_configured_provider_discovery_includes_local_models_without_keys(self):
+  from unittest.mock import patch
+  env={"OLLAMA_MODELS":"qwen2.5:3b","LLAMA_CPP_MODELS":"","OPENAI_API_KEY":"","ANTHROPIC_API_KEY":"","GEMINI_API_KEY":""}
+  with patch.dict("os.environ",env,clear=True):
+   found=providers.configured_providers()
+  self.assertEqual([name for name,_ in found],["ollama:qwen2.5:3b"])
+ def test_local_endpoint_rejects_embedded_credentials_and_invalid_scheme(self):
   with self.assertRaises(ValueError): providers.ollama_provider("model","file:///etc/passwd")
   with self.assertRaises(ValueError): providers.llama_cpp_provider("model","http://user:pass@localhost:8080")
 
