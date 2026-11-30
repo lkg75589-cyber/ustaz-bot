@@ -1254,6 +1254,10 @@ _NON_STUDENT_BOOK_TITLE_MARKERS = (
     "دليل المدرس", "دليل مدرس", "دليل المعلم", "دليل معلم",
     "للمتميزين", "المتميزين", "متميزين", "ملزمه", "ملازم",
     "مؤشر",
+    # This is the 80-page legacy French book previously mislabeled as the 2027 edition.
+    "الفرنسي السادس العلمي 2027",
+    "الفرنسي للصف السادس الاعدادي العلمي 2027",
+    "الفرنسي المنهج القديم",
 )
 
 
@@ -4739,20 +4743,42 @@ SIXTH_SCIENTIFIC_BOOKS = (
     {"drive_id": "1i5o4pMiNtT3DC3H0AjMXKpsEcgB5jBET", "subject": "arabic",
      "year": 2027, "title": "كتاب العربي الجزء الثاني السادس العلمي 2027", "pages": 112,
      "source_page": "https://eduiiq.com/book/a62/"},
-    {"drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v", "subject": "french",
-     "year": 2027, "title": "كتاب الفرنسي السادس العلمي 2027", "pages": 80,
-     "source_page": "https://eduiiq.com/book/a6a/"},
 )
 
-# هذه كتب طالب/نشاط منشورة للعام 2026–2027، لكن لم نجد لها رابط PDF مباشر
-# يمكن للبوت تنزيله بأمان (المتاح حالياً يحوّل إلى بوت تيليجرام أو لا يعرض الملف).
+# كتب طالب ظهرت لها صفحات مصدر، لكن ملف PDF لم يُتحقق من تنزيله بعد.
+# لا تُدرج هذه المرشحات في قاعدة إجابات الطلاب قبل جلب PDF وفحص الغلاف وعدد الصفحات.
 SIXTH_SCIENTIFIC_BOOKS_PENDING = (
-    {"subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
-     "year": 2027, "pages": 195, "reason": "رابط التحميل المتاح يفتح بوت تيليجرام ولا يعرض PDF مباشراً."},
-    {"subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
-     "year": 2027, "pages": 29, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
-    {"subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
-     "year": 2027, "pages": 24, "reason": "بيانات الكتاب متاحة، لكن رابط PDF مباشر قابل للتحقق غير متوفر."},
+    {
+        "subject": "english", "title": "كتاب نشاط الانكليزي السادس العلمي 2027",
+        "year": 2027, "pages": 195, "candidate_page_counts": [188, 191, 195],
+        "source_page": "https://manahijuna.net/كتاب-نشاط-الانكليزي-للسادس-علمي/",
+        "alternate_source_page": "https://edutawjeeh.com/?id=106",
+        "reason": "عدد الصفحات متضارب بين المصادر (188 و191 و195)، والروابط المتاحة لا تعطي PDF مباشراً يمكن التحقق منه."
+    },
+    {
+        "subject": "english", "title": "كتاب ادب الانكليزي السادس الاعدادي 2027",
+        "year": 2027, "pages": 29,
+        "source_page": "https://www.stadiraq.com/كتاب-ادب-الانكليزي-السادس-الاعدادي/",
+        "alternate_source_page": "https://manahijuna.net/كتاب-ادب-الانكليزي-السادس-الاعدادي/",
+        "external_download_page": "https://teraboxlink.com/s/1j1ZSMUomfxKEg_1T0xezJw",
+        "reason": "بيانات الكتاب متطابقة على 29 صفحة، لكن التنزيل المتاح عبر TeraBox/Telegram وليس رابط PDF مباشر موثوق للمزامن الحالي."
+    },
+    {
+        "subject": "english", "title": "كتاب نشاط ادب الانكليزي السادس الاعدادي 2027",
+        "year": 2027, "pages": 24,
+        "source_page": "https://www.stadiraq.com/كتاب-نشاط-ادب-الانكليزي/",
+        "external_download_page": "https://teraboxlink.com/s/1QdW9X3rxonhXjAMvFa4woQ",
+        "reason": "مصدران يعرضان 24 صفحة، لكن التنزيل المتاح عبر TeraBox/Telegram ولم يمكن التحقق من ملف PDF."
+    },
+    {
+        "subject": "french", "title": "كتاب الفرنسي المنهج الجديد السادس العلمي 2025",
+        "year": 2025, "pages": 173,
+        "replaces_drive_id": "1VTF5zrF_vhqnLmlVO0ThtIirGSjy1k9v",
+        "source_page": "https://www.stadiraq.com/كتاب-الفرنسي-منهج-جديد-للصف-سادس-علمي/",
+        "alternate_source_page": "https://manahijuna.net/كتاب-الفرنسي-منهج-جديد-للصف-سادس-علمي/",
+        "external_download_page": "https://teraboxlink.com/s/1POxNyzMsoZ2VD6OUvlzMiQ",
+        "reason": "ملف 80 صفحة المسجل سابقاً موصوف صراحة بأنه المنهج القديم؛ المنهج الجديد موصوف بـ173 صفحة لكن تنزيله الحالي عبر TeraBox/Telegram فقط."
+    },
 )
 
 _OFFICIAL_BOOK_MAX_BYTES = 160 * 1024 * 1024
@@ -5145,8 +5171,14 @@ def sync_official_sixth_books(chat_id, import_books=False):
         lines = ["📚 <b>أحدث كتب السادس العلمي المتاحة بروابط تنزيل مباشرة</b>", "سنة الطبعة تُحدد لكل مادة على حدة بعد التحقق من الملف وعدد صفحاته."]
         lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_SCIENTIFIC_BOOKS]
         lines.append("")
-        lines.append("⏸ <b>كتب إضافية بانتظار رابط مباشر</b>")
-        lines += [f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}" for x in SIXTH_SCIENTIFIC_BOOKS_PENDING]
+        lines.append("⏸ <b>كتب إضافية بانتظار ملف PDF قابل للتحقق</b>")
+        lines += [
+            f"• {esc(x['title'])} · {x['pages']} صفحة — {esc(x['reason'])}"
+            + (f' · <a href="{esc(x["source_page"])}">صفحة المصدر</a>' if x.get("source_page") else "")
+            + (f' · <a href="{esc(x["alternate_source_page"])}">مصدر إضافي</a>' if x.get("alternate_source_page") else "")
+            + (f' · <a href="{esc(x["external_download_page"])}">تنزيل خارجي (TeraBox)</a>' if x.get("external_download_page") else "")
+            for x in SIXTH_SCIENTIFIC_BOOKS_PENDING
+        ]
         lines.append("")
         lines.append("تُستورد الكتب بالتدريج، وتُحفظ نقطة التوقف بعد كل دفعة صفحات.")
         return say(chat_id, "\n".join(lines), disable_web_page_preview=True)
