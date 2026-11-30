@@ -593,3 +593,5 @@ This file records development work performed on the repository. Each entry disti
 - Added endpoint validation (HTTP(S) only; reject embedded username/password), mocked adapter tests, multi-model discovery tests, and no-API-key discovery coverage.
 - Runtime constraint: the inference server must already be running and reachable from the bot host. `127.0.0.1` means the bot host itself. This code does not install Ollama, download model weights, or provision compute. Wispbyte's current resource limitations mean an Ollama daemon/model should not be assumed to fit there; a separate machine/server with a reachable private endpoint may be required.
 - Live bot integration remains disabled: `_ask_one` still uses the existing provider router. This PR only adds the no-key local adapters to the educational AI provider registry and pipeline foundation; no student questions are sent to them yet. Do not configure a public unauthenticated model endpoint.
+
+- Follow-up validation note: the first CI attempts caught escaped-newline formatting in the new tests; the test source was corrected to use real line breaks before the current validation run.
