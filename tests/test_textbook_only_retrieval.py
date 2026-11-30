@@ -7,9 +7,14 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 
-def load_helpers(search_results=None):
+def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    wanted = {"search_textbook_chunks", "textbook_fallback_instruction", "textbook_cache_is_safe", "is_student_book_title", "is_student_textbook_source"}
+    wanted = {
+        "search_textbook_chunks", "textbook_fallback_instruction", "textbook_cache_is_safe",
+        "is_student_book_title", "book_edition_year", "is_student_textbook_source",
+        "_latest_student_book_year", "latest_student_book_year",
+        "is_latest_student_textbook_source",
+    }
     nodes = [
         node for node in tree.body
         if (
@@ -24,6 +29,23 @@ def load_helpers(search_results=None):
         )
     ]
     calls = []
+    source_rows = list(registered_sources if registered_sources is not None else (search_results or []))
+
+    class FakeRows(list):
+        def fetchall(self):
+            return list(self)
+
+    class FakeDB:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def execute(self, _sql, params=()):
+            subject = params[0] if params else ""
+            return FakeRows([
+                dict(row) for row in source_rows
+                if row.get("kind") == "book" and row.get("subject") == subject
+            ])
 
     def fake_search_chunks(*args, **kwargs):
         calls.append((args, kwargs))
@@ -31,10 +53,11 @@ def load_helpers(search_results=None):
 
     namespace = {
         "re": re,
+        "db": lambda: FakeDB(),
         "search_chunks": fake_search_chunks,
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات"}.get(subject, "عام"),
-        "CURRICULUM_PROFILE": "iq-sixth-scientific-2026-2027-textbook-first-v2",
+        "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v3",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
@@ -45,7 +68,9 @@ def load_helpers(search_results=None):
 
 class TextbookOnlyRetrievalTests(unittest.TestCase):
     def test_answer_search_requests_book_kind_only(self):
-        helpers, calls = load_helpers()
+        helpers, calls = load_helpers(
+            registered_sources=[{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}]
+        )
         result = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology", 5, "definition")
         self.assertEqual(result, [])
         args, kwargs = calls[0]
@@ -54,7 +79,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertEqual(kwargs["exclude_ct"], ("front", "exercise"))
 
     def test_answer_search_never_uses_default_mixed_sources(self):
-        helpers, calls = load_helpers()
+        helpers, calls = load_helpers(
+            registered_sources=[{"kind": "book", "subject": "math", "title": "كتاب الرياضيات 2027"}]
+        )
         result = helpers["search_textbook_chunks"]("احسب المسألة", "math")
         self.assertEqual(result, [])
         self.assertEqual(calls[0][1], {"kinds": ("book",)})
@@ -78,17 +105,33 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             "kind": "book", "title": "كتاب الرياضيات السادس العلمي", "year": 2027
         }))
 
-    def test_student_textbook_classifier_rejects_unknown_or_old_editions(self):
+    def test_student_textbook_classifier_accepts_explicit_non_2027_editions(self):
         helpers, _calls = load_helpers()
         self.assertFalse(helpers["is_student_textbook_source"]({
             "kind": "book", "title": "كتاب الفيزياء السادس العلمي"
         }))
-        self.assertFalse(helpers["is_student_textbook_source"]({
+        self.assertTrue(helpers["is_student_textbook_source"]({
             "kind": "book", "title": "كتاب الفيزياء السادس العلمي 2026"
         }))
-        self.assertFalse(helpers["is_student_textbook_source"]({
+        self.assertTrue(helpers["is_student_textbook_source"]({
             "kind": "book", "title": "كتاب الفيزياء السادس العلمي 2027", "year": 2025
         }))
+        self.assertEqual(helpers["book_edition_year"]({
+            "kind": "book", "title": "كتاب الفيزياء السادس العلمي 2027", "year": 2025
+        }), 2025)
+        self.assertEqual(helpers["book_edition_year"]({"year": "2026–٢٠٢٧"}), 2027)
+
+    def test_latest_book_edition_is_selected_independently_per_subject(self):
+        helpers, _calls = load_helpers()
+        books = [
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2024", "year": 2024},
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2026", "year": 2026},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2025", "year": 2025},
+            {"kind": "mulzama", "subject": "biology", "title": "ملزمة 2029", "year": 2029},
+        ]
+        latest = helpers["_latest_student_book_year"]
+        self.assertEqual(latest(books, "biology"), 2026)
+        self.assertEqual(latest(books, "physics"), 2025)
 
     def test_student_textbook_classifier_rejects_teacher_guides_enrichment_and_notes(self):
         helpers, _calls = load_helpers()
@@ -158,9 +201,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
-        current_book = {"kind": "book", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
+        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v3"}
         legacy_book = {"kind": "book"}
-        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-2026-2027-textbook-first-v2"}
+        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v3"}
         self.assertTrue(helpers["textbook_cache_is_safe"]([current_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([legacy_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([worksheet]))
@@ -168,7 +211,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_curriculum_profile_invalidates_legacy_answer_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-2026-2027-textbook-first-v2"', source)
+        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v3"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
         self.assertIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_miss_answer", source)
