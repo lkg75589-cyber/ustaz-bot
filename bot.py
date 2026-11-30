@@ -1454,10 +1454,18 @@ def curriculum_catalogue_response(question, subject=""):
 
 
 def is_curriculum_subject_reply(question, recent):
-    """يتعرف على إجابة قصيرة عن المادة بعد أن يطلب البوت تحديد مادة سؤال فهرس."""
-    if not guess_subject(question or ""):
+    """يتعرف على إجابة قصيرة وواضحة لمادة واحدة بعد سؤال توضيح الفهرس."""
+    normalized = ar_norm(question or "")
+    if not guess_subject(normalized):
         return False
-    if len(re.findall(r"\w+", ar_norm(question or ""))) > 2:
+    if len(re.findall(r"\w+", normalized)) > 2:
+        return False
+    # لا نقبل جملة قصيرة تذكر مادتين؛ guess_subject وحدها قد تعيد أول تطابق فقط.
+    matched_subjects = {
+        key for key, keywords in _SUBJ_KW
+        if any(ar_norm(keyword) in normalized for keyword in keywords)
+    }
+    if len(matched_subjects) != 1:
         return False
     rows = list(recent or [])
     last_assistant = next((row.get("content", "") for row in reversed(rows)
