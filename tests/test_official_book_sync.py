@@ -81,7 +81,7 @@ class OfficialSixthBookSyncTests(unittest.TestCase):
         subjects = {item["subject"] for item in books}
         self.assertEqual(subjects, {
             "math", "physics", "chemistry", "biology", "islamic",
-            "english", "arabic", "french"
+            "english", "arabic"
         })
         arabic = [item for item in books if item["subject"] == "arabic"]
         self.assertEqual({item["pages"] for item in arabic}, {164, 112})
