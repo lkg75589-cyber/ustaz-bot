@@ -4948,6 +4948,19 @@ def _validate_official_book_pdf(path, book):
         markers = _BOOK_MARKERS.get(book["subject"], ())
         if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
             raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
+        # When the cover explicitly prints an academic-year pair, reject a stale
+        # edition even if its subject and physical page count happen to match.
+        expected_year = int(book.get("year") or 0)
+        printed_pairs = re.findall(
+            r"(?<!\\d)(20\\d{2})\\s*[-–—/]\\s*(20\\d{2})(?!\\d)", sample
+        )
+        if expected_year and printed_pairs and not any(
+            int(end) == expected_year for _start, end in printed_pairs
+        ):
+            years = ", ".join(start + "-" + end for start, end in printed_pairs)
+            raise RuntimeError(
+                f"سنة الطبعة على الغلاف ({years}) لا تطابق الطبعة المسجلة ({expected_year})."
+            )
         return actual, bool(normal.strip())
     finally:
         doc.close()
