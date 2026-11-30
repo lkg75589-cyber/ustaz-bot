@@ -113,12 +113,21 @@ class CurriculumCatalogueRoutingTests(unittest.TestCase):
         self.assertIn("x² = -1", answer)
         self.assertNotIn("المفهوم الأساسي للموضوع", answer)
 
-    def test_curriculum_catalogue_followup_is_detected_without_catching_generic_followups(self):
+    def test_curriculum_catalogue_followup_is_detected_only_after_a_chapter_question(self):
         check = self.helpers["is_curriculum_catalogue_followup"]
-        self.assertTrue(check("وشنو اول موضوع بالفصل"))
-        self.assertTrue(check("وشنو اول درس بالفصل"))
-        self.assertFalse(check("وضح اكثر"))
-        self.assertFalse(check("حل المثال"))
+        recent = [
+            {"role": "user", "content": "عن شنو يحچي الفصل الاول بالرياضيات للسادس اعدادي"},
+            {"role": "assistant", "content": "الفصل الأول بالرياضيات هو الأعداد المركبة"},
+        ]
+        self.assertTrue(check("وشنو اول موضوع بالفصل", recent))
+        self.assertTrue(check("وشنو اول درس بالفصل", recent))
+        self.assertFalse(check("وضح اكثر", recent))
+        self.assertFalse(check("حل المثال", recent))
+        unrelated = [
+            {"role": "user", "content": "حل المعادلة 2x + 5 = 9"},
+            {"role": "assistant", "content": "الحل هو x=2"},
+        ]
+        self.assertFalse(check("وشنو اول موضوع بالفصل", unrelated))
 
     def test_student_reply_with_subject_continues_the_pending_catalogue_question(self):
         recent = [
