@@ -1,5 +1,7 @@
 import ast
+import logging
 import re
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -271,6 +273,83 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_miss_answer", source)
         self.assertNotIn("def textbook_search_error_answer", source)
+
+
+class SourceIdSqlFilterTests(unittest.TestCase):
+    def _run_search(self, use_fts):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+        nodes = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "search_chunks":
+                nodes.append(node)
+            elif isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "_HIT_COLS"
+                for target in node.targets
+            ):
+                nodes.append(node)
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            "CREATE TABLE sources(id INTEGER PRIMARY KEY, title TEXT, kind TEXT, "
+            "year INTEGER, pages INTEGER, round TEXT)"
+        )
+        conn.executemany(
+            "INSERT INTO sources(id,title,kind,year,pages,round) VALUES(?,?,?,?,?,?)",
+            [(1, "Biology 2024", "book", 2024, 100, ""),
+             (2, "Biology 2026", "book", 2026, 100, "")]
+        )
+        if use_fts:
+            conn.execute(
+                "CREATE VIRTUAL TABLE chunks USING fts5(raw, norm, page UNINDEXED, "
+                "subject UNINDEXED, source_id UNINDEXED)"
+            )
+        else:
+            conn.execute(
+                "CREATE TABLE chunks(raw TEXT, norm TEXT, page INTEGER, "
+                "subject TEXT, source_id INTEGER)"
+            )
+        rows = [
+            (f"old edition passage {i}", "alpha beta", i, "biology", 1)
+            for i in range(14)
+        ] + [("current edition passage", "alpha beta", 1, "biology", 2)]
+        conn.executemany(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            rows
+        )
+        namespace = {
+            "sqlite3": sqlite3,
+            "logging": logging,
+            "log": logging.getLogger("test-search"),
+            "db": lambda: conn,
+            "tokens": lambda value: value.split(),
+            "HAS_FTS": use_fts,
+            "HIDDEN_KINDS": frozenset(),
+            "_CM": {"ok": False},
+            "_HIT_COLS": (
+                "c.raw raw, c.norm norm, c.page page, c.subject subject, "
+                "c.source_id sid, s.title title, s.kind kind, s.year year, "
+                "s.pages source_pages, s.round round"
+            ),
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
+        try:
+            return namespace["search_chunks"](
+                "alpha beta", "biology", 5, kinds=("book",), source_ids=[2]
+            )
+        finally:
+            conn.close()
+
+    def test_fts5_filters_allowed_source_ids_before_top_14_limit(self):
+        hits = self._run_search(use_fts=True)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["title"], "Biology 2026")
+        self.assertEqual(hits[0]["raw"], "current edition passage")
+
+    def test_like_fallback_filters_allowed_source_ids_in_sql(self):
+        hits = self._run_search(use_fts=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["title"], "Biology 2026")
+        self.assertEqual(hits[0]["raw"], "current edition passage")
 
 
 if __name__ == "__main__":
