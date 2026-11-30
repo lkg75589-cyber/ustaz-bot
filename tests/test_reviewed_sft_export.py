@@ -52,6 +52,15 @@ class ReviewedSFTExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 export_approved_queue(db, out)
 
+    def test_three_independent_questions_produce_all_splits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, out = Path(tmp)/"review.sqlite", Path(tmp)/"data.jsonl"
+            rows = [self._row("a", "سؤال رياضيات"), self._row("b", "سؤال فيزياء"), self._row("c", "سؤال كيمياء")]
+            self._db(db, rows)
+            export_approved_queue(db, out)
+            splits = {json.loads(x)["split"] for x in out.read_text(encoding="utf-8").splitlines()}
+            self.assertEqual(splits, {"train", "validation", "test"})
+
     def test_unreviewed_or_missing_provenance_never_enters_dataset(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, out = Path(tmp)/"review.sqlite", Path(tmp)/"data.jsonl"
