@@ -4871,7 +4871,7 @@ _BOOK_MARKERS = {
 
 
 def _validate_official_book_pdf(path, book):
-    """يرفض ملفاً بصفحات مختلفة أو غلاف نصي لا يطابق المادة قبل إدخاله."""
+    """يفحص سلامة PDF وعدد صفحاته وعينة أوسع دون رفض الغلاف المصوّر وحده."""
     if fitz is None:
         raise RuntimeError("التحقق من عدد صفحات PDF يحتاج PyMuPDF.")
     try:
@@ -4883,12 +4883,11 @@ def _validate_official_book_pdf(path, book):
         expected = int(book["pages"])
         if abs(actual - expected) > 2:
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
-        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
+        sample = " ".join(doc[i].get_text("text") or "" for i in range(min(15, actual)))
         normal = ar_norm(sample)
         markers = _BOOK_MARKERS.get(book["subject"], ())
-        if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
-            raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
-        return actual, bool(normal.strip())
+        has_marker = bool(normal.strip() and markers and any(ar_norm(x) in normal for x in markers))
+        return actual, bool(normal.strip()), has_marker
     finally:
         doc.close()
 
@@ -4937,9 +4936,10 @@ def _book_sync_prepare(item):
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
-            if str(ready["year"] or "") == "2027" and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
+            target_year = int(item["year"]) if item.get("year") else None
+            if ready["year"] == target_year and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.98)):
                 return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
-            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن تغطيته/بيانات فهرسته لا تطابق شروط طبعة 2027؛ لم أستبدله تلقائياً.")
+            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن سنة الطبعة أو تغطية الصفحات مختلفة؛ لم أستبدله تلقائياً حفاظاً على النسخة الموجودة.")
 
         job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
@@ -4957,8 +4957,8 @@ def _book_sync_prepare(item):
                 con.execute("DELETE FROM chunks WHERE source_id=?", (int(orphan["id"]),))
                 con.execute("DELETE FROM sources WHERE id=?", (int(orphan["id"]),))
             cur = con.execute(
-                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,2027)",
-                (title, item["subject"], now_iso())
+                "INSERT INTO sources(title,subject,kind,pages,chars,chunks,added_by,created_at,year) VALUES(?,?, 'book_sync',0,0,0,0,?,?)",
+                (title, item["subject"], now_iso(), int(item["year"]) if item.get("year") else None)
             )
             source_id = int(cur.lastrowid)
             next_page = 1
@@ -5035,7 +5035,7 @@ def _read_official_book_batch(path, start_page, end_page):
 
 
 def _book_sync_index_one(item, path, chat_id):
-    actual, _has_text = _validate_official_book_pdf(path, item)
+    actual, _has_text, _has_subject_marker = _validate_official_book_pdf(path, item)
     state = _book_sync_prepare(item)
     if state["done"]:
         return {"done": True, "pages": actual, "chunks": 0, "source_id": state["source_id"]}
@@ -5060,7 +5060,7 @@ def _book_sync_index_one(item, path, chat_id):
             # Add raw chunks without re-classifying the entire growing book after every small batch.
             _source_add_raw(
                 clean_title(item["title"]), item["subject"], "book_sync",
-                batch_pages, 0, year=2027, append_to=source_id
+                batch_pages, 0, year=(int(item["year"]) if item.get("year") else None), append_to=source_id
             )
         next_page = end_page + 1
         with db() as con:
@@ -5083,7 +5083,7 @@ def _book_sync_index_one(item, path, chat_id):
             (source_id,)
         ).fetchone()
         indexed_pages, chunk_count = int(coverage["n"] or 0), int(coverage["chunks"] or 0)
-    if chunk_count <= 0 or indexed_pages < max(20, int(actual * 0.80)):
+    if chunk_count <= 0 or indexed_pages < max(20, int(actual * 0.98)):
         source_delete(source_id)
         with db() as con:
             con.execute(
@@ -5098,7 +5098,9 @@ def _book_sync_index_one(item, path, chat_id):
     except Exception as e:
         log.warning("book sync meta_fill %s: %s", item["title"], str(e)[:120])
     with db() as con:
-        con.execute("UPDATE sources SET kind='book',year=2027 WHERE id=?", (source_id,))
+        con.execute("UPDATE sources SET kind='book',year=?,edition_label=?,edition_source_url=?,edition_status='candidate',edition_checked_at=? WHERE id=?",
+                    (int(item["year"]) if item.get("year") else None, str(item.get("edition_label") or item.get("year") or ""), str(item.get("source_page") or ""), now_iso(), source_id))
+        invalidate_book_edition_cache()
         con.execute(
             "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
             (source_id, actual + 1, now_iso(), str(item["drive_id"]))
