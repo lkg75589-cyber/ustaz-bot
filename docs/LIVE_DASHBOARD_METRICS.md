@@ -36,12 +36,25 @@ minute; it does not receive individual events directly.
 
 ## Publish safely
 
-The bot host needs an explicitly configured publishing path to update the
-repository's `dashboard/data/metrics.json` and trigger the Pages workflow.
-Use a narrowly scoped GitHub token stored as a deployment secret, or a separate
-authenticated aggregate endpoint. Never put a token in source code, the public
-dashboard, or the event stream. No token or production-host access is configured
-by this change, so publishing remains a deliberate deployment step.
+A publisher script is included. Create a fine-grained GitHub token restricted to
+this repository with **Contents: read and write** permission, then save it on
+the bot host as the secret environment variable `DASHBOARD_GITHUB_TOKEN`.
+Do not put it in a file committed to Git or paste it into chat.
+
+Run this command on a schedule (for example, every five minutes) on the bot host:
+
+```bash
+DASHBOARD_GITHUB_TOKEN="$DASHBOARD_GITHUB_TOKEN" \
+  python tools/publish_dashboard_metrics.py \
+  --events /path/to/private-data/dashboard_events.jsonl
+```
+
+The script regenerates the aggregate JSON and updates only
+`dashboard/data/metrics.json` through the GitHub Contents API. A push to
+`main` triggers the existing Pages deployment workflow. It refuses to publish
+when no events exist and never sends the private JSONL file. The token and
+production-host configuration still have to be added by the repository owner
+to the deployment environment; they are not present in this code change.
 
 ## What the counters mean
 
