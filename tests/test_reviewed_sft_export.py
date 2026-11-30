@@ -32,6 +32,7 @@ class ReviewedSFTExportTests(unittest.TestCase):
             self.assertIn("الصفحة: 12", rows[0]["text"])
             self.assertNotIn("نص الدليل من الصفحة", rows[0]["text"])
             self.assertEqual(rows[0]["provenance"]["reviewer"], "teacher")
+            self.assertEqual(len(rows[0]["provenance"]["evidence_sha256"]), 64)
 
     def test_question_variants_share_a_split(self):
         with tempfile.TemporaryDirectory() as tmp:
