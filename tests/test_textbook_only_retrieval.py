@@ -23,7 +23,7 @@ def load_helpers(search_results=None, registered_sources=None):
             isinstance(node, ast.Assign)
             and any(
                 isinstance(target, ast.Name)
-                and target.id == "_NON_STUDENT_BOOK_TITLE_MARKERS"
+                and target.id in {"_NON_STUDENT_BOOK_TITLE_MARKERS", "_KNOWN_STUDENT_BOOK_PAGE_COUNTS"}
                 for target in node.targets
             )
         )
@@ -132,6 +132,21 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         latest = helpers["_latest_student_book_year"]
         self.assertEqual(latest(books, "biology"), 2026)
         self.assertEqual(latest(books, "physics"), 2025)
+
+    def test_rejects_legacy_240_page_math_file_against_current_140_page_edition(self):
+        helpers, _calls = load_helpers()
+        self.assertFalse(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي 2027",
+            "year": 2027, "source_pages": 240
+        }))
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي 2027",
+            "year": 2027, "source_pages": 140
+        }))
+        self.assertTrue(helpers["is_student_textbook_source"]({
+            "kind": "book", "subject": "math", "title": "كتاب الرياضيات السادس العلمي 2027",
+            "year": 2027, "source_pages": 112
+        }))
 
     def test_student_textbook_classifier_rejects_teacher_guides_enrichment_and_notes(self):
         helpers, _calls = load_helpers()
