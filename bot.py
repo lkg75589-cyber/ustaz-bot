@@ -3004,7 +3004,7 @@ def qb_good_chunk(h, subject=""):
     return not any(b.lower() in low for b in QB_BAD_CHUNK)
 
 def qb_counts():
-    """يعرض فقط الأسئلة المرتبطة بكتب الطالب المقبولة للعام 2027."""
+    """يعرض فقط الأسئلة المرتبطة بأعلى طبعة مسجلة لكل مادة من كتب الطالب."""
     with db() as con:
         rows = con.execute(
             "SELECT q.subject,q.status,s.title,s.kind,s.year FROM qbank q "
@@ -3020,7 +3020,7 @@ def qb_counts():
     return out
 
 def qb_pick_subject():
-    """يختار مادة لديها كتاب طالب 2027 مفهرس فقط، ويحسب أسئلتها من تلك الكتب حصراً."""
+    """يختار مادة لديها أحدث طبعة كتاب طالب مفهرسة، ويحسب الأسئلة من تلك الكتب حصراً."""
     with db() as con:
         sources = [dict(r) for r in con.execute(
             "SELECT id,subject,title,kind,year FROM sources "
