@@ -33,7 +33,7 @@ def load_subject_guess():
 class BiologyTermSubjectInferenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.guess_subject = load_subject_guess()
+        cls.guess_subject = staticmethod(load_subject_guess())
 
     def test_golgi_definition_is_inferred_as_biology(self):
         self.assertEqual(self.guess_subject("عرف جهاز كولجي"), "biology")
