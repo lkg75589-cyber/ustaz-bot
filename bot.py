@@ -2913,15 +2913,30 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - أجب عن الأسئلة المفهومة في جميع المواد والموضوعات الأكاديمية والعامة ضمن قدراتك، مع الحفاظ على أولوية المنهج العراقي عندما يكون السؤال منهجياً.
 - تبقى الملازم والوزاريات لمسار تدريب مستقل لاحقاً، ولا تدخل في شرح الكتاب العادي."""
 
-def textbook_fallback_instruction(search_failed=False):
+def textbook_miss_answer(subject="", search_failed=False, indexed_year=0):
+    """جواب آمن للطالب عند غياب الدليل: لا يستدعِ النموذج ولا يخترع محتوى من خارج الكتاب."""
+    if not subject:
+        return (
+            "حتى أجاوبك من كتاب السادس العلمي الصحيح، ما قدرت أحدد المادة من صياغة السؤال. "
+            "اكتب اسم المادة (فيزياء، كيمياء، أحياء، رياضيات...) أو اخترها من التطبيق."
+        )
+    subject_name = subj_name(subject)
     if search_failed:
-        reason = "تعذّر الوصول إلى فهرس الكتب في هذه المحاولة."
-    else:
-        reason = "لم يعثر البحث على مقطع مناسب من الكتاب في المصادر المفهرسة."
+        return (
+            f"تعذّر الوصول إلى فهرس كتاب {subject_name} في هذه المحاولة. "
+            "ما راح أخمّن جواباً من خارج الكتاب. جرّب مرة ثانية بعد استقرار الخدمة."
+        )
+    if not indexed_year:
+        return (
+            f"ماكو حالياً نسخة من كتاب {subject_name} مفهرسة على السيرفر، لذلك ما أگدر أجيبك "
+            "وأدّعي أن الجواب من الكتاب. على المالك تشغيل الأمر التالي في محادثة البوت: "
+            "<code>/syncbooks import</code>، ثم متابعة الفهرسة بالأمر "
+            "<code>/syncbooks status</code>. بعد اكتمال كتاب المادة أعد إرسال السؤال."
+        )
     return (
-        "[تنبيه للمجيب: " + reason + " لا تتوقف ولا ترفض السؤال لهذا السبب. "
-        "حلّه من معرفتك العلمية الموثوقة وبالطريقة المدرسية الأبسط المناسبة لمستوى الطالب. "
-        "لا تنسب الحل إلى الكتاب ولا تخترع مرجعاً أو صفحة. وضّح باختصار أن الجواب ليس نقلاً موثقاً من الكتاب.]"
+        f"بحثت في كتاب {subject_name} للطبعة {indexed_year}، لكن ما لقيت مقطعاً مطابقاً "
+        "يكفي لبناء جواب موثّق. اكتب عنوان الدرس أو أرسل صورة الصفحة المطلوبة، "
+        "وراح ألتزم بنص الكتاب بدل ما أجيب معلومة عامة بعيدة عن المنهج."
     )
 
 
@@ -3226,10 +3241,27 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         hits = []
         search_failed = True
     search_ms = int((time.time() - search_started) * 1000)
+    indexed_year = 0
+    if subject and not search_failed:
+        try:
+            indexed_year = latest_student_book_year(subject)
+        except Exception:
+            log.warning("could not inspect textbook index for %s", subject, exc_info=True)
     source_titles = [str(h.get("title") or h.get("book") or h.get("source") or "مصدر")[:100] for h in hits[:8]]
+    if hits:
+        search_detail = "تم العثور على " + str(len(hits)) + " مقطعاً: " + ", ".join(source_titles)
+    elif search_failed:
+        search_detail = "تعذّر الوصول إلى فهرس الكتب؛ تم منع توليد جواب غير موثّق."
+    elif not subject:
+        search_detail = "لم تتحدد المادة؛ لم يُجرَ بحث عشوائي في كتب مواد أخرى."
+    elif not indexed_year:
+        search_detail = "لا توجد طبعة كتاب طالب مكتملة ومفهرسة لهذه المادة على السيرفر."
+    else:
+        search_detail = f"كتاب المادة مفهرس للطبعة {indexed_year}، لكن لا يوجد مقطع مطابق كافٍ."
     _trace_event("textbook_search", "نتيجة البحث في الكتب", "error" if search_failed else ("success" if hits else "empty"),
-                 ("تعذّر البحث: " if search_failed else ("تم العثور على " + str(len(hits)) + " مقطعاً: " if hits else "لم يعثر على مقاطع مناسبة؛ سنحوّل المسار إلى المعرفة العامة. ")) + (", ".join(source_titles) if hits else ""),
-                 search_ms, {"source_count": len(hits), "source_titles": source_titles})
+                 search_detail, search_ms,
+                 {"source_count": len(hits), "source_titles": source_titles,
+                  "subject": subject, "indexed_year": indexed_year})
     if hits:
         evidence = []
         for i, hit in enumerate(hits[:5], 1):
@@ -3239,9 +3271,26 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             evidence.append(f"[{i}] {title}" + (f" · صفحة {page}" if page else "") + ("\n" + excerpt if excerpt else ""))
         _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
                      meta={"source_count": len(hits), "source_titles": source_titles})
-    if search_failed:
-        log.warning("textbook index unavailable; continue with model fallback")
-    # غياب مقطع الكتاب لا يمنع الإجابة؛ يتحول الطلب إلى مسار المعرفة العامة مع توضيح المصدر.
+    # بوابة صارمة: لا نسمح للنموذج بتوليد إجابة منهجية بلا دليل من كتاب الطالب.
+    # الاستثناء الوحيد أسئلة الصور؛ فقد تكون الصفحة/المسألة نفسها مرفقة من الطالب.
+    if not hits and not from_image:
+        answer = textbook_miss_answer(subject, search_failed, indexed_year)
+        _trace_event(
+            "textbook_guard", "منع جواب بلا مصدر كتابي", "empty",
+            answer, meta={"subject": subject, "indexed_year": indexed_year,
+                          "search_failed": bool(search_failed)}
+        )
+        _trace_event(
+            "answer_generation", "تجاوز توليد الجواب", "skipped",
+            "لم يُستدعَ أي نموذج لأن البحث لم يرجع دليلاً من كتاب الطالب."
+        )
+        _META.v = {"kind": kind, "q": question, "prov": "textbook-miss",
+                   "ck": None, "fk": None, "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", answer, src, chat_id)
+        touch_activity(uid, 1)
+        return answer, []
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
     context_started = time.time()
     _trace_event("context_build", "تجهيز سياق الإجابة", "running", "يجمع تعليمات المنهج والمادة والمقاطع المسترجعة.")
