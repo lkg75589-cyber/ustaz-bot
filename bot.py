@@ -3066,6 +3066,11 @@ def stream_on(): return (_xcache("stream_on", lambda: qcfg("stream_on", "1"), 15
 
 # ── كاش الأسئلة المكررة ──
 def cache_on(): return (_xcache("cache_on", lambda: qcfg("cache_on", "1"), 15) or "1") != "0"
+
+def _answer_cache_allowed(subject, nocache=False, multi=None, from_image=False, group=False, intent="study"):
+    """لا نستخدم أجوبة قديمة للمواد العلمية؛ يجب إعادة فحص دليل الكتاب لكل سؤال."""
+    return not (nocache or multi or from_image or group or intent == "follow") and subject not in SIXTH_SCIENTIFIC_SUBJECTS
+
 def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
 def cache_get(ck):
     try:
@@ -3295,7 +3300,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
 
     # ── كاش الأسئلة المكررة ──
     ck = None; fk = None
-    cache_allowed = not (nocache or multi or from_image or group or intent == "follow") and cache_on()
+    cache_allowed = _answer_cache_allowed(subject, nocache, multi, from_image, group, intent) and cache_on()
     if cache_allowed:
         _trace_event("cache_lookup", "البحث عن جواب محفوظ", "running", "يفحص أولاً تصحيح المالك ثم الكاش.")
         toks = sorted(set(tokens(question)))
@@ -3440,7 +3445,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     except Exception as e:
         _trace_event("similar_cache_fallback", "محاولة جواب بديل من سؤال مشابه", "running",
                      "فشل مسار المزوّدين: " + str(e)[:220])
-        sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
+        # لا نعيد جواباً علمياً قديماً عند تعثر المزوّد؛ قد يكون مبنياً على مقطع غير ذي صلة.
+        sim = None if (not _answer_cache_allowed(subject, nocache, multi, from_image, group, intent)) else cache_similar(question, subject)
         if sim and not textbook_cache_is_safe(sim[1]):
             sim = None
         if not sim:
