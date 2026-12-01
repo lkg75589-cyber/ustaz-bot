@@ -3093,7 +3093,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
     trace_writer = globals().get("_append_question_trace")
     begin_trace = globals().get("_begin_question_trace")
     finish_trace = globals().get("_finish_question_trace")
-    tracing_enabled = bool(trace_writer and begin_trace and finish_trace) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    tracing_enabled = bool(trace_writer and begin_trace and finish_trace) and _env("QUESTION_TRACE_ENABLED", "1").lower() in ("1", "true", "yes", "on")
     if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
         _META.v = {"q": question, "subject": subject}
     result = None
@@ -3230,6 +3230,15 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     _trace_event("textbook_search", "نتيجة البحث في الكتب", "error" if search_failed else ("success" if hits else "empty"),
                  ("تعذّر البحث: " if search_failed else ("تم العثور على " + str(len(hits)) + " مقطعاً: " if hits else "لم يعثر على مقاطع مناسبة؛ سنحوّل المسار إلى المعرفة العامة. ")) + (", ".join(source_titles) if hits else ""),
                  search_ms, {"source_count": len(hits), "source_titles": source_titles})
+    if hits:
+        evidence = []
+        for i, hit in enumerate(hits[:5], 1):
+            title = str(hit.get("title") or hit.get("book") or hit.get("source") or "مصدر")[:100]
+            page = str(hit.get("page") or "")
+            excerpt = str(hit.get("raw") or hit.get("text") or "")[:420]
+            evidence.append(f"[{i}] {title}" + (f" · صفحة {page}" if page else "") + ("\n" + excerpt if excerpt else ""))
+        _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
+                     meta={"source_count": len(hits), "source_titles": source_titles})
     if search_failed:
         log.warning("textbook index unavailable; continue with model fallback")
     # غياب مقطع الكتاب لا يمنع الإجابة؛ يتحول الطلب إلى مسار المعرفة العامة مع توضيح المصدر.
