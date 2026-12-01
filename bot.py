@@ -8651,6 +8651,9 @@ def session_make(uid, ua=""):
     with db() as con:
         con.execute("INSERT INTO sessions(token_hash,user_id,created_at,last_seen,ua) VALUES(?,?,?,?,?)", (h, int(uid), now_iso(), now_iso(), (ua or "")[:200]))
         con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash NOT IN (SELECT token_hash FROM sessions WHERE user_id=? ORDER BY created_at DESC LIMIT 5)", (int(uid), int(uid)))
+    # A new login may evict older sessions from the five-session limit.
+    # Drop cached identities so an evicted token cannot remain usable for the cache TTL.
+    _SESS_CACHE.clear()
     return raw
 
 def login_poll(tok, ua):
@@ -11177,6 +11180,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, fn, user, body):
         uid = int(user["id"])
+        # Apply the Telegram bot ban consistently to every authenticated Mini App API.
+        if db_is_banned(uid): return self._json(403, {"error": "🚫 تم تقييد وصولك إلى البوت."})
         if maint_on() and not is_admin(uid): return self._json(503, {"error": re.sub(r"<[^>]+>", "", maint_msg()), "maint": True})
         _fm = fsub_missing(uid)
         if _fm: return self._json(403, {"error": "اشترك بالقناة أولاً للمتابعة.", "fsub": [{"name": c.get("name") or "القناة", "url": c.get("url") or ""} for c in _fm]})
