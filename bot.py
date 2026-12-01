@@ -1415,9 +1415,24 @@ def _capacitor_charge_relevance(hit):
         ("discharge", ("تفريغ", "يفرغ", "تفرغ", "تعادل")),
         ("antenna_or_resonance", ("هوائي", "تردد", "رنين", "ذبذب")),
         ("variable_capacitance", ("متغيره السعه",)),
+        # أسئلة الفصل عن متسعة مشحونة أو العازل ليست شرحاً لعملية الشحن.
+        ("exam_or_dielectric", (
+            "اسئله الفصل", "اختر العباره", "ثابت العزل", "ماده عازله",
+            "المجال الكهربائي", "مفصوله عن البطاريه", "مفصوله عن البطاريه",
+        )),
     )
     positive = sum(1 for _name, terms in positive_groups if any(term in text for term in terms))
     negative = sum(1 for _name, terms in negative_groups if any(term in text for term in terms))
+    # لا يكفي أن يكون المقطع عن متسعة «مشحونة»؛ يجب أن يشرح فعل الشحن
+    # أو ربط الصفائح بمصدر الجهد، لا سؤالاً عن عازل أو حالة شحنة قائمة.
+    has_charging_action = any(term in text for term in (
+        "شحن المتسعه", "شحن المتسعات", "تشحن المتسعه", "يشحن المتسعه",
+        "شحنها بربط", "ربط صفيحتي المتسعه ببطاريه",
+        "ربط صفيحتيها ببطاريه", "ربطها بمصدر جهد",
+        "ربطها بمصدر فولطيه", "تتم عمليه شحن",
+    ))
+    if not has_charging_action:
+        negative += 2
     return positive, negative, (positive * 2) - (negative * 4)
 
 

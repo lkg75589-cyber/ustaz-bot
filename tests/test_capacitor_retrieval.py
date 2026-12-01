@@ -83,9 +83,19 @@ class CapacitorTextbookRetrievalTests(unittest.TestCase):
                 "cov": 2,
                 "qn": 3,
             },
+            {
+                "page": 37,
+                "raw": (
+                    "أسئلة الفصل الأول: متسعة ذات الصفيحتين المتوازيتين، مشحونة "
+                    "ومفصولة عن البطارية، أدخلت مادة عازلة ثابت عزلها."
+                ),
+                "cov": 6,
+                "qn": 8,
+            },
         ]
         ranked = rank(hits)
         self.assertEqual([hit["page"] for hit in ranked], [31])
+        self.assertNotIn(37, [hit["page"] for hit in ranked])
         self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
         self.assertGreaterEqual(ranked[0]["topic_score"], 4)
 
