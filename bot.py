@@ -3308,8 +3308,11 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         user_msg += "\n" + MATH_IMAGE_ANSWER_POLICY
     if hits:
         user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
-    else:
-        user_msg += "\n" + textbook_fallback_instruction(search_failed)
+    elif from_image:
+        user_msg += (
+            "\n[السؤال مستخرج من صورة الطالب ولم تُسترجع مقاطع كتابية. اعتمد فقط على نص المسألة الظاهر "
+            "في الصورة/تفريغها؛ لا تنسب أي معلومة إلى الكتاب إذا لم تكن ظاهرة، وإذا كانت المعطيات غير مقروءة فاطلب صورة أوضح.]"
+        )
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
                  f"تم تجهيز السؤال مع {len(hits)} مقطعاً مرجعياً.", int((time.time() - context_started) * 1000),
