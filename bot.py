@@ -263,7 +263,7 @@ def ar_norm(s):
     s = re.sub("[\\u0625\\u0623\\u0622\\u0671]", "ا", s)
     return (
         s.replace("ى", "ي").replace("ة", "ه")
-        .replace("\\u06a9", "ك").replace("\\u06cc", "ي")
+        .replace("\u06a9", "ك").replace("\u06cc", "ي")
     )
 
 _STOP_N = {ar_norm(w) for w in _STOP}
