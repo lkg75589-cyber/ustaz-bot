@@ -9162,13 +9162,12 @@ def quiz_attempt_create(uid, subject, chapter_id, kind, questions):
         cutoff = (datetime.utcnow() - QUIZ_ATTEMPT_TTL).isoformat(timespec="seconds")
         con.execute("DELETE FROM quiz_attempts WHERE created_at < ?", (cutoff,))
         if kind == "challenge":
-            existing = con.execute(
-                "SELECT id FROM quiz_attempts WHERE user_id=? AND kind='challenge' "
-                "AND consumed=0 AND created_at>=? ORDER BY created_at DESC LIMIT 1",
-                (int(uid), cutoff),
-            ).fetchone()
-            if existing:
-                return existing["id"]
+            # Reopening the challenge starts a fresh attempt; otherwise the browser could
+            # lose its in-memory progress while the server still has locked answers.
+            con.execute(
+                "DELETE FROM quiz_attempts WHERE user_id=? AND kind='challenge' AND consumed=0",
+                (int(uid),),
+            )
         con.execute(
             "INSERT INTO quiz_attempts(id,user_id,subject,chapter_id,kind,questions,selections,created_at,consumed) "
             "VALUES(?,?,?,?,?,?,?, ?,0)",
