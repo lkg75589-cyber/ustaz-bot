@@ -257,9 +257,14 @@ _STOP = set("""من في على الى إلى عن هو هي هم ما ماذا 
 
 def ar_norm(s):
     s = unicodedata.normalize("NFKC", s or "")
+    # Ignore invisible bidi/format marks before matching Arabic subject keywords.
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Cf")
     s = _TASHKEEL.sub("", s).translate(_AR_DIGITS).lower()
-    s = re.sub("[\u0625\u0623\u0622\u0671]", "ا", s)
-    return s.replace("ى", "ي").replace("ة", "ه")
+    s = re.sub("[\\u0625\\u0623\\u0622\\u0671]", "ا", s)
+    return (
+        s.replace("ى", "ي").replace("ة", "ه")
+        .replace("\u06a9", "ك").replace("\u06cc", "ي")
+    )
 
 _STOP_N = {ar_norm(w) for w in _STOP}
 
@@ -3314,10 +3319,13 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         _META.v = {"kind": "chat", "q": question, "prov": getattr(_LAST, "v", "")}
         _trace_event("chat_route", "اكتمال مسار المحادثة", "ok", "تم إنتاج الرد.", meta={"provider": getattr(_LAST, "v", "")})
         return a, []
+    supplied_subject = subject in SUBJECTS and subject != "general"
     subject = resolve_study_subject(subject, question)
+    subject_method = "explicit" if supplied_subject else ("keyword" if subject else "unmatched")
     _trace_event("subject", "تحديد المادة", "ok" if subject else "partial",
                  "المادة: " + (subj_name(subject) if subject else "لم تُحدد بعد."),
-                 meta={"subject": subject})
+                 meta={"subject": subject, "resolution_method": subject_method,
+                       "normalized_question_length": len(ar_norm(question or ""))})
     kind = None if (intent == "follow" or from_image) else q_kind(question)
     src = "miniapp" if channel == "app" else "telegram"
 
