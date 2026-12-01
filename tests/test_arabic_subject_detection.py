@@ -58,9 +58,9 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
     def test_invisible_format_marks_are_ignored_inside_subject_keyword(self):
         detect = self.helpers["guess_subject"]
         for question in (
-            "عرف جهاز كول\\u200cجي",
-            "عرف جهاز كول\\u200dجي",
-            "عرف جهاز كول\\u200fجي",
+            "عرف جهاز كول\u200cجي",
+            "عرف جهاز كول\u200dجي",
+            "عرف جهاز كول\u200fجي",
         ):
             with self.subTest(question=question):
                 self.assertEqual(detect(question), "biology")
