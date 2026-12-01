@@ -37,9 +37,9 @@ class EducationalAIPipelineTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp:
    path=Path(tmp)/"events.jsonl"
    path.write_text(
-    "[]\\nnull\\nnot-json\\n"
-    + json.dumps({"decision":"candidate_for_review","stage_status":{"retrieval":"ok"},"provider_status":{"model":"ok"}})+"\\n"
-    + json.dumps({"stage_status":["bad"],"provider_status":{"broken":{"nested":True}}})+"\\n",
+    "[]\nnull\nnot-json\n"
+    + json.dumps({"decision":"candidate_for_review","stage_status":{"retrieval":"ok"},"provider_status":{"model":"ok"}})+"\n"
+    + json.dumps({"stage_status":["bad"],"provider_status":{"broken":{"nested":True}}})+"\n",
     encoding="utf-8",
    )
    summary=summarize_events(path)
