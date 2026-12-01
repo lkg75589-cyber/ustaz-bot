@@ -97,12 +97,23 @@ class ServerVerifiedQuizAttemptTests(unittest.TestCase):
         self.assertEqual([item["q"] for item in result["wrong"]], ["سؤال ثان"])
         self.assertEqual(result["fixed"], [56])
 
+    def test_reopening_daily_challenge_replaces_unfinished_attempt(self):
+        create = self.ns["quiz_attempt_create"]
+        first = create(100, "biology", 0, "challenge", sample_questions())
+        second = create(100, "biology", 0, "challenge", sample_questions())
+        self.assertNotEqual(first, second)
+        remaining = self.connection.execute(
+            "SELECT id FROM quiz_attempts WHERE user_id=100 AND kind='challenge' AND consumed=0"
+        ).fetchall()
+        self.assertEqual([row["id"] for row in remaining], [second])
+
     def test_answer_keys_and_question_bank_ids_are_not_sent_to_browser(self):
         public = self.ns["quiz_public_questions"](sample_questions())
         self.assertEqual(len(public), 4)
         for question in public:
             self.assertNotIn("answer", question)
             self.assertNotIn("qid", question)
+            self.assertNotIn("mid", question)
         self.assertEqual(public[0]["q"], "سؤال أول")
         self.assertEqual(public[0]["options"], ["أ", "ب", "ج", "د"])
 
