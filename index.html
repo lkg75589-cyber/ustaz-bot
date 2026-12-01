@@ -957,7 +957,7 @@ function fileToJpeg(file, max = 1600) {
 /* الاختبارات */
 function runQuiz(data, meta) {
   if (!data.questions || !data.questions.length) return toast('ما كدرت أجهّز أسئلة، جرّب مرة ثانية.');
-  S.Q = { qs: data.questions, i: 0, score: 0, wrong: [], fixed: [], meta: Object.assign({ subject: '', chapter_id: data.chapter_id || 0, kind: 'normal', title: data.title || '' }, meta), picked: null, done: false, saved: false };
+  S.Q = { qs: data.questions, i: 0, score: 0, wrong: [], fixed: [], selected: [], meta: Object.assign({ subject: '', chapter_id: data.chapter_id || 0, kind: 'normal', title: data.title || '', attempt_id: data.attempt_id || '' }, meta || {}), picked: null, done: false, saved: false };
   go('quiz');
 }
 const vQuiz = () => '<div id="qbox"></div>';
@@ -979,8 +979,10 @@ function drawQuiz() {
 async function finishQuiz() {
   const Q = S.Q; Q.done = true; drawQuiz(); hapN(Q.score / Q.qs.length >= .5 ? 'success' : 'warning'); if (Q.saved) return; Q.saved = true;
   try {
-    if (Q.meta.kind === 'challenge') { await api('/api/challenge_result', { score: Q.score, total: Q.qs.length, subject: Q.meta.subject }); S.challenge = null; S.board = null; }
-    else { const qr = await api('/api/quiz_result', { subject: Q.meta.subject, chapter_id: Q.meta.chapter_id, score: Q.score, total: Q.qs.length, kind: Q.meta.kind, wrong: Q.wrong.filter(w => !w.mid).map(({ q, options, answer, explain }) => ({ q, options, answer, explain })), fixed: Q.fixed }); if (qr.game) S.game = qr.game; if (qr.stars_gain) toast('+' + qr.stars_gain + ' كوينز من هذا الاختبار'); }
+    if (!Q.meta.attempt_id || Q.selected.length !== Q.qs.length) throw new Error('جلسة الاختبار غير مكتملة؛ ابدأ اختباراً جديداً.');
+    const resultPayload = { attempt_id: Q.meta.attempt_id, selections: Q.selected };
+    if (Q.meta.kind === 'challenge') { await api('/api/challenge_result', resultPayload); S.challenge = null; S.board = null; }
+    else { const qr = await api('/api/quiz_result', resultPayload); if (qr.game) S.game = qr.game; if (qr.stars_gain) toast('+' + qr.stars_gain + ' كوينز من هذا الاختبار'); }
     const s = await api('/api/init'); S.stats = s.stats; S.perf = s.perf; S.resume = s.resume;
   } catch (e) { toast('ما قدرت أحفظ نتيجتك: ' + e.message); }
 }
@@ -1331,9 +1333,9 @@ const ACT = {
   startQuiz: () => { const q = S.cq, topic = (fv('cq_topic') || '').trim(), ids = [...q.ids]; closeSheet(); busy('الأستاذ يجهّز أسئلتك…', async () => { const d = await api('/api/quiz', { subject: q.subject, chapter_ids: ids, topic, count: q.count, type: q.type, mode: 'normal' }); S.f.cq_topic = ''; runQuiz(d, { subject: q.subject, chapter_id: ids.length === 1 && !topic ? ids[0] : 0, kind: ids.length ? 'chapter' : 'normal' }); }); },
   reviewSub: () => busy('أجمع أخطاءك…', async () => runQuiz(await api('/api/review', { subject: S.sub.subject }), { subject: S.sub.subject, kind: 'review' })),
   quickReview: () => busy('أجهّز مراجعة سريعة…', async () => { const d = await api('/api/review', { quick: true }); runQuiz(d, { subject: (S.resume && S.resume.subject) || '', kind: d.kind === 'review' ? 'review' : 'normal' }); }),
-  pick: d => { const Q = S.Q, q = Q.qs[Q.i]; if (Q.picked != null) return; Q.picked = +d.i; const ok = Q.picked === q.answer; if (ok) { Q.score++; if (q.mid) Q.fixed.push(q.mid); } else Q.wrong.push(q); hap(ok ? 'light' : 'heavy'); drawQuiz(); },
+  pick: d => { const Q = S.Q, q = Q.qs[Q.i]; if (Q.picked != null) return; Q.picked = +d.i; Q.selected[Q.i] = Q.picked; const ok = Q.picked === q.answer; if (ok) { Q.score++; if (q.mid) Q.fixed.push(q.mid); } else Q.wrong.push(q); hap(ok ? 'light' : 'heavy'); drawQuiz(); },
   nextQ: () => { const Q = S.Q; Q.picked = null; if (Q.i + 1 >= Q.qs.length) finishQuiz(); else { Q.i++; drawQuiz(); } window.scrollTo(0, 0); },
-  startChallenge: () => { const c = S.challenge; runQuiz({ questions: c.questions, title: 'أسئلة اليوم' }, { subject: c.subject, kind: 'challenge' }); },
+  startChallenge: () => { const c = S.challenge; runQuiz({ questions: c.questions, title: 'أسئلة اليوم', attempt_id: c.attempt_id }, { subject: c.subject, kind: 'challenge' }); },
   reloadChallenge: () => { S.challenge = null; render(); },
   opinion: d => showOpinion(d),
   saveProfile: () => busy('جاري الحفظ…', async () => { const p = { grade: $('#pf-grade').value, preferred_subject: $('#pf-subj').value, hide_lb: $('#pf-hide').checked }; await api('/api/profile', p); Object.assign(S.user, p); toast('تم الحفظ'); }),
