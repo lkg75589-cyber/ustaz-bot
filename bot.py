@@ -3000,8 +3000,11 @@ def _record_dashboard_event(result=None, failed=False):
         log.warning("dashboard metrics append failed", exc_info=True)
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    if globals().get("_DASHBOARD_METRICS_ENABLED", False):
-        _META.v = {}
+    tracing_enabled = bool(_append_question_trace) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
+        _META.v = {"q": question, "subject": subject}
+    if tracing_enabled:
+        _LAST.trace_attempts = []
     result = None
     failed = False
     trace_started = time.time()
@@ -3019,9 +3022,13 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
             _record_dashboard_event(result, failed)
-        if _append_question_trace and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on"):
+        if tracing_enabled:
             try:
-                _append_question_trace(question, result, failed, channel, trace_started, getattr(_META, "v", {}) or {})
+                trace_meta = dict(getattr(_META, "v", {}) or {})
+                attempts = trace_meta.get("provider_attempts") or list(getattr(_LAST, "trace_attempts", []) or [])
+                if attempts:
+                    trace_meta["provider_attempts"] = attempts
+                _append_question_trace(question, result, failed, channel, trace_started, trace_meta)
             except Exception:
                 log.warning("private question trace append failed", exc_info=True)
 
@@ -7137,7 +7144,8 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
         src = "miniapp" if channel == "app" else "telegram"
         db_save_message(uid, "user", kw.get("shown") or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     touch_activity(uid, 1)
-    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject, "provider_attempts": all_attempts}
+    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject,
+               "provider_attempts": all_attempts, "hits": [_hit_ref(h) for h in allhits[:6]]}
     return ans, allhits[:6]
 
 def show_mat_choices(m, rows, head):
