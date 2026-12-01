@@ -1369,7 +1369,7 @@ const ACT = {
       Q.picking = false; drawQuiz(); toast(e.message);
     }
   },
-  nextQ: () => { const Q = S.Q; Q.picked = null; if (Q.i + 1 >= Q.qs.length) finishQuiz(); else { Q.i++; drawQuiz(); } window.scrollTo(0, 0); },
+  nextQ: () => { const Q = S.Q; if (!Q) return; if (Q.i + 1 >= Q.qs.length) finishQuiz(); else { Q.picked = null; Q.i++; drawQuiz(); } window.scrollTo(0, 0); },
   startChallenge: () => { const c = S.challenge; if (!c || c.done || !c.attempt_id) return toast('تحدّي اليوم منجز أو انتهت جلسته.'); runQuiz({ questions: c.questions, title: 'أسئلة اليوم', attempt_id: c.attempt_id }, { subject: c.subject, kind: 'challenge' }); },
   reloadChallenge: () => { S.challenge = null; render(); },
   opinion: d => showOpinion(d),
