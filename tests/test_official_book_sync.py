@@ -50,10 +50,12 @@ def load_validator():
             return FakeDocument([FakePage(x) for x in self.pages])
 
     markers = literal_assignment(tree, "_BOOK_MARKERS")
+    reject_markers = literal_assignment(tree, "_BOOK_REJECT_MARKERS")
     namespace = {
         "fitz": FakeFitz(["كتاب الرياضيات السادس العلمي"] * 240),
         "ar_norm": lambda value: (value or "").replace("ة", "ه").lower(),
         "_BOOK_MARKERS": markers,
+        "_BOOK_REJECT_MARKERS": reject_markers,
         "re": __import__("re"),
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
@@ -353,6 +355,15 @@ class MemoryLimitDetectionTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(value.args[2]), 1)
         self.assertEqual(ast.literal_eval(value.args[3]), 8)
 
+
+    def test_validator_rejects_enrichment_book_even_with_matching_subject_and_page_count(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الفيزياء للسادس العلمي للمتميزين"] * 284)
+        with self.assertRaisesRegex(RuntimeError, "نسخة المتميزين"):
+            namespace["_validate_official_book_pdf"](
+                "/unused.pdf",
+                {"subject": "physics", "pages": 284, "year": 2027}
+            )
 
 if __name__ == "__main__":
     unittest.main()
