@@ -44,9 +44,35 @@ _load_env_files()
 
 import requests
 try:
-    from tools.question_trace import append_trace as _append_question_trace, list_traces as _list_question_traces, get_trace as _get_question_trace
+    from tools.question_trace import (
+        append_trace as _append_question_trace,
+        list_traces as _list_question_traces,
+        get_trace as _get_question_trace,
+        begin_trace as _begin_question_trace,
+        record_event as _record_question_trace_event,
+        finish_trace as _finish_question_trace,
+        set_trace_part as _set_question_trace_part,
+    )
 except Exception:
     _append_question_trace = _list_question_traces = _get_question_trace = None
+    _begin_question_trace = _record_question_trace_event = _finish_question_trace = _set_question_trace_part = None
+
+def _trace_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None):
+    """Best-effort diagnostic event; tracing must never affect student answers."""
+    writer = globals().get("_record_question_trace_event")
+    if not writer:
+        return
+    try:
+        writer(key, label, status, detail, elapsed_ms, meta)
+    except Exception:
+        log.debug("question trace event failed", exc_info=True)
+
+def _trace_part(part=None, total=None):
+    setter = globals().get("_set_question_trace_part")
+    if setter:
+        try: setter(part, total)
+        except Exception: pass
+
 import telebot
 from telebot import types, apihelper
 
@@ -2049,16 +2075,27 @@ def provider_health_loop():
 
 def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline, errors, state, headers=None, on_delta=None):
     """مزوّد متوافق مع OpenAI: يجرّب (موديل × مفتاح) بالتناوب مع قاطع لكل زوج. يرجع نصاً أو None."""
-    if not keys: return None
+    if not keys:
+        _trace_event("provider_model_attempt", name, "skipped", "لا توجد مفاتيح API مضبوطة لهذا المزوّد.", meta={"provider": name})
+        return None
     n = len(keys); start = next(_RR) % n
     for model in models:
-        if (name, model) in DEAD_MODELS: continue
-        oss = "gpt-oss" in model          # موديلات تفكّر داخلياً: نعطيها هامشاً حتى لا يُقطع الجواب
+        if (name, model) in DEAD_MODELS:
+            _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", "الموديل معلّم مسبقاً على أنه غير متاح.", meta={"provider": name, "model": model})
+            continue
+        oss = "gpt-oss" in model
         for j in range(n):
             ki = (start + j) % n; bk = f"{name}:{ki}:{model}"
-            if _brk_open(bk): state["skipped"] += 1; continue
+            if _brk_open(bk):
+                state["skipped"] += 1
+                _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", f"قاطع الحماية مفتوح للمفتاح رقم {ki + 1}.", meta={"provider": name, "model": model, "key_index": ki + 1})
+                continue
             left = deadline - time.time()
-            if left < 5: return None
+            if left < 5:
+                _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", "انتهت الميزانية الزمنية قبل بدء المحاولة.", meta={"provider": name, "model": model})
+                return None
+            attempt_started = time.time()
+            _trace_event("provider_model_attempt", f"{name} · {model}", "running", f"إرسال الطلب عبر المفتاح رقم {ki + 1}.", meta={"provider": name, "model": model, "key_index": ki + 1})
             try:
                 for _try in (0, 1):
                     body = {"model": model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens + (1500 if oss else 0)}
@@ -2069,23 +2106,29 @@ def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline
                         NO_RP.add((name, model)); continue
                     if on_delta and r.status_code == 200: r = _consume_oai_stream(r, on_delta, deadline)
                     break
+                elapsed_ms = int((time.time() - attempt_started) * 1000)
                 if r.status_code == 200:
                     ch = r.json()["choices"][0]
                     ans = _clean_ans((ch.get("message") or {}).get("content") or "")
                     if ans and not (ch.get("finish_reason") == "length" and len(ans) < 150):
+                        _trace_event("provider_model_attempt", f"{name} · {model}", "success", f"نجح الموديل بالمفتاح رقم {ki + 1}.", elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1})
                         log.info("OK %s/%s (key %d)", name, model, ki + 1); _note_prov(f"{name}/{model}"); return ans
-                    errors.append(f"{name} {model}: رد فارغ/مقطوع"); _brk_trip(bk, 20); continue
+                    errors.append(f"{name} {model}: رد فارغ/مقطوع"); _brk_trip(bk, 20)
+                    _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1})
+                    continue
                 errors.append(f"{name} {model}: HTTP {r.status_code} {_err_msg(r)}")
+                _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1, "http_status": r.status_code})
                 body_l = r.text.lower()
                 if r.status_code == 429: _brk_trip(bk, _retry_after(r))
                 elif r.status_code >= 500:
                     _brk_trip(bk, 15)
-                    if r.status_code == 503: break          # مزدحم عند المزوّد: لا فائدة من بقية المفاتيح لنفس الموديل
+                    if r.status_code == 503: break
                 elif r.status_code in (401, 402, 403): _brk_trip(bk, 900)
                 elif r.status_code in (400, 404) and any(x in body_l for x in ("decommission", "does not exist", "model_not_found", "not found", "no endpoints")):
                     DEAD_MODELS.add((name, model)); break
             except Exception as e:
                 _brk_trip(bk, 15); errors.append(f"{name} {model}: {str(e)[:60]}")
+                _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], int((time.time() - attempt_started) * 1000), {"provider": name, "model": model, "key_index": ki + 1})
     return None
 
 class _SR:
@@ -2144,37 +2187,62 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         return _oai_chain("groq", GROQ_BASE, GROQ_KEYS, GROQ_MODELS, msgs, max_tokens, temperature, deadline, errors, state, on_delta=on_delta)
 
     def p_gemini():
-        if _brk_open("gem_overload"): state["skipped"] += 1; return None
+        if not GEMINI_KEYS:
+            _trace_event("provider_model_attempt", "Gemini", "skipped", "لا توجد مفاتيح Gemini مضبوطة.", meta={"provider": "gemini"})
+            return None
+        if _brk_open("gem_overload"):
+            state["skipped"] += 1
+            _trace_event("provider_model_attempt", "Gemini", "skipped", "قاطع حماية Gemini العام مفتوح بسبب الازدحام.", meta={"provider": "gemini"})
+            return None
         contents = [{"role": "model" if h["role"] == "assistant" else "user", "parts": [{"text": h["content"]}]} for h in hist]
         contents.append({"role": "user", "parts": [{"text": user}]})
         nk = len(GEMINI_KEYS); rot = next(_RR) % nk if nk else 0
         for i in range(nk):
             idx = (rot + i) % nk + 1; key = GEMINI_KEYS[idx - 1]
-            if _brk_open(f"gem{idx}"): state["skipped"] += 1; continue
+            if _brk_open(f"gem{idx}"):
+                state["skipped"] += 1
+                _trace_event("provider_model_attempt", "Gemini", "skipped", f"قاطع الحماية مفتوح للمفتاح رقم {idx}.", meta={"provider": "gemini", "key_index": idx})
+                continue
             left = deadline - time.time()
-            if left < 5: break
+            if left < 5:
+                _trace_event("provider_model_attempt", "Gemini", "skipped", "انتهت الميزانية الزمنية قبل بدء المحاولة.", meta={"provider": "gemini"})
+                break
+            attempt_started = time.time()
+            _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "running",
+                         f"إرسال الطلب بالمفتاح رقم {idx}.", meta={"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
             try:
                 gc = {"temperature": temperature, "maxOutputTokens": max_tokens + 1200}
                 if think and not _GEM_NO_THINK[0]: gc["thinkingConfig"] = {"thinkingBudget": 0 if think == "none" else 1024}
                 payload = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gc}
                 r = gemini_call(key, payload, min(55, left), on_delta, deadline)
                 if r.status_code == 400 and "thinkingConfig" in gc and "thinking" in r.text.lower():
-                    _GEM_NO_THINK[0] = True; del gc["thinkingConfig"]          # الموديل لا يدعم ضبط التفكير: نكمل بدونه
+                    _GEM_NO_THINK[0] = True; del gc["thinkingConfig"]
                     r = gemini_call(key, payload, min(55, left), on_delta, deadline)
+                elapsed_ms = int((time.time() - attempt_started) * 1000)
                 if r.status_code == 200:
                     ans = _clean_ans(_gem_text(r))
                     if ans:
+                        _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "success",
+                                     f"نجح Gemini بالمفتاح رقم {idx}.", elapsed_ms,
+                                     {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
                         log.info("OK Gemini key %d", idx); _note_prov("gemini"); return ans
                     errors.append(f"Gemini {idx}: رد فارغ")
+                    _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1], elapsed_ms,
+                                 {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
                 else:
                     errors.append(f"Gemini {idx}: HTTP {r.status_code} {_err_msg(r)}")
+                    _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1], elapsed_ms,
+                                 {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx, "http_status": r.status_code})
                     if r.status_code == 429: _brk_trip(f"gem{idx}", _retry_after(r))
                     elif r.status_code >= 500:
                         _brk_trip(f"gem{idx}", 15)
-                        if r.status_code == 503: _brk_trip("gem_overload", 20); break     # الموديل مزدحم لكل المفاتيح: انتقل للمزوّد التالي فوراً
+                        if r.status_code == 503: _brk_trip("gem_overload", 20); break
                     elif r.status_code in (400, 401, 403): _brk_trip(f"gem{idx}", 600)
             except Exception as e:
                 _brk_trip(f"gem{idx}", 15); errors.append(f"Gemini {idx}: {str(e)[:60]}")
+                _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1],
+                             int((time.time() - attempt_started) * 1000),
+                             {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
         return None
 
     def p_mistral():
@@ -2193,17 +2261,39 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
     prov = {"groq": p_groq, "gemini": p_gemini, "mistral": p_mistral, "openrouter": p_openrouter, "qwen": p_qwen, "cerebras": p_cerebras}
     attempts = []
     _LAST.trace_attempts = attempts
-    for nm in (order or answer_order()):
+    provider_order = list(order or answer_order())
+    _trace_event("provider_plan", "خطة مزوّدي الذكاء الاصطناعي", "ok",
+                 "ترتيب التجربة الفعلي: " + " ← ".join(provider_order),
+                 meta={"providers": provider_order})
+    for provider_pos, nm in enumerate(provider_order):
         errors_before = len(errors)
+        skipped_before = state["skipped"]
         started = time.time()
+        _trace_event("provider_start", "بدء مسار " + nm, "running", "بدأت تجربة هذا المزوّد.", meta={"provider": nm})
         ans = prov[nm]()
         elapsed = time.time() - started
+        elapsed_ms = int(elapsed * 1000)
         if ans:
             _provider_health_record(nm, True, elapsed)
-            attempts.append({"provider": nm, "status": "success", "elapsed_ms": int(elapsed * 1000)})
+            attempts.append({"provider": nm, "status": "success", "elapsed_ms": elapsed_ms})
+            _trace_event("provider_attempt", "نتيجة مسار " + nm, "success",
+                         "هذا المزوّد أنتج جواباً؛ توقفت محاولات التراجع.", elapsed_ms, {"provider": nm})
+            for pending in provider_order[provider_pos + 1:]:
+                _trace_event("provider_not_needed", "تجاوز " + pending, "skipped",
+                             "لم نحتج هذا المزوّد لأن جواباً وصل من " + nm + ".", meta={"provider": pending})
             return ans
         failed_provider = len(errors) > errors_before
-        attempts.append({"provider": nm, "status": "failed" if failed_provider else "skipped", "elapsed_ms": int(elapsed * 1000)})
+        status = "failed" if failed_provider else "skipped"
+        reason = " | ".join(errors[errors_before:])[:650]
+        if not reason:
+            if not _provider_keys_present().get(nm, 0):
+                reason = "لا توجد مفاتيح مضبوطة لهذا المزوّد."
+            elif state["skipped"] > skipped_before:
+                reason = "تم تجاوز المحاولة بسبب قاطع الحماية أو انتهاء الميزانية."
+            else:
+                reason = "لم يرجع المزوّد جواباً."
+        attempts.append({"provider": nm, "status": status, "elapsed_ms": elapsed_ms, "reason": reason})
+        _trace_event("provider_attempt", "نتيجة مسار " + nm, status, reason, elapsed_ms, {"provider": nm})
         if failed_provider:
             _provider_health_record(nm, False, elapsed)
     if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
@@ -3001,15 +3091,23 @@ def _record_dashboard_event(result=None, failed=False):
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
     trace_writer = globals().get("_append_question_trace")
-    tracing_enabled = bool(trace_writer) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    begin_trace = globals().get("_begin_question_trace")
+    finish_trace = globals().get("_finish_question_trace")
+    tracing_enabled = bool(trace_writer and begin_trace and finish_trace) and _env("QUESTION_TRACE_ENABLED", "1").lower() in ("1", "true", "yes", "on")
     if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
         _META.v = {"q": question, "subject": subject}
-    if tracing_enabled:
-        _LAST.trace_attempts = []
     result = None
     failed = False
-    trace_clock = globals().get("time")
-    trace_started = trace_clock.time() if tracing_enabled and trace_clock else None
+    trace_started = time.time() if tracing_enabled else None
+    if tracing_enabled:
+        try:
+            _LAST.trace_attempts = []
+            begin_trace(question, channel, subject)
+            _trace_event("received", "استلام السؤال", "ok", "وصل السؤال إلى محرك الأستاذ.", meta={"route": channel})
+            _trace_event("intent", "تحديد نوع السؤال", "ok", "يجري تحديد مسار السؤال الدراسي أو الحواري.")
+        except Exception:
+            tracing_enabled = False
+            log.warning("could not start private question trace", exc_info=True)
     try:
         if not group and not from_image and classify_intent(question) != "chat":
             result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
@@ -3020,6 +3118,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
         return result
     except Exception:
         failed = True
+        _trace_event("request_error", "فشل مسار السؤال", "error", "انتهى الطلب باستثناء قبل إنتاج الجواب.")
         raise
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
@@ -3028,11 +3127,11 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
             try:
                 trace_meta = dict(getattr(_META, "v", {}) or {})
                 attempts = trace_meta.get("provider_attempts") or list(getattr(_LAST, "trace_attempts", []) or [])
-                if attempts:
+                if attempts and not trace_meta.get("provider_attempts"):
                     trace_meta["provider_attempts"] = attempts
-                trace_writer(question, result, failed, channel, trace_started, trace_meta)
+                finish_trace(result, failed, channel, trace_meta, trace_started)
             except Exception:
-                log.warning("private question trace append failed", exc_info=True)
+                log.warning("private question trace finalize failed", exc_info=True)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
@@ -3040,11 +3139,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     """المسار الرئيسي: كاش ← بحث في الكتب (بفلتر صلة) ← ذاكرة هذا الطالب فقط ← النموذج. يرجع (answer, hits)."""
     hits = []
     intent = "study" if from_image else classify_intent(question)
+    _trace_event("intent", "تصنيف السؤال", "ok", "نوع الطلب: " + intent, meta={"intent": intent})
     if intent == "chat":
+        _trace_event("chat_route", "مسار المحادثة المباشرة", "running", "السؤال مصنّف كمحادثة وليس سؤال منهجي.")
         a = chat_reply(uid, question, channel, name, chat_id, save, history_before_id=history_before_id)
         _META.v = {"kind": "chat", "q": question, "prov": getattr(_LAST, "v", "")}
+        _trace_event("chat_route", "اكتمال مسار المحادثة", "ok", "تم إنتاج الرد.", meta={"provider": getattr(_LAST, "v", "")})
         return a, []
     subject = resolve_study_subject(subject, question)
+    _trace_event("subject", "تحديد المادة", "ok" if subject else "partial",
+                 "المادة: " + (subj_name(subject) if subject else "لم تُحدد بعد."),
+                 meta={"subject": subject})
     kind = None if (intent == "follow" or from_image) else q_kind(question)
     src = "miniapp" if channel == "app" else "telegram"
 
@@ -3062,22 +3167,31 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             intent = "follow"
             curriculum_catalogue_followup = True
 
-    # ── كاش الأسئلة المكررة (أسئلة مستقلة فقط، وتتغيّر مفاتيحه تلقائياً إذا تغيّرت تعليمات المالك) ──
+    # ── كاش الأسئلة المكررة ──
     ck = None; fk = None
-    if not (nocache or multi or from_image or group or intent == "follow") and cache_on():
+    cache_allowed = not (nocache or multi or from_image or group or intent == "follow") and cache_on()
+    if cache_allowed:
+        _trace_event("cache_lookup", "البحث عن جواب محفوظ", "running", "يفحص أولاً تصحيح المالك ثم الكاش.")
         toks = sorted(set(tokens(question)))
         if len(toks) >= 3 and len(question) <= 300:
             ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
             fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
-            fx = fixed_get(fk)                       # جواب صحّحه المالك: يتقدّم على الكاش والموديل
+            fx = fixed_get(fk)
             got = (fx, []) if fx else cache_get(ck)
             if got:
                 ans, hits = got
+                source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
+                _trace_event("cache_lookup", "العثور على جواب محفوظ", "success", "تم اختيار الجواب من " + source_name + "؛ لذلك لن نرسل السؤال إلى المزوّدين.", meta={"cache": source_name})
                 _META.v = {"kind": kind, "q": question, "prov": "fixed" if fx else "cache", "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in hits]}
                 if save:
                     db_save_message(uid, "user", shown or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
                 touch_activity(uid, 1)
                 return ans, hits
+            _trace_event("cache_lookup", "نتيجة البحث في الذاكرة", "empty", "لم يوجد جواب محفوظ مطابق؛ ننتقل إلى فهرس الكتب.")
+        else:
+            _trace_event("cache_lookup", "تجاوز فحص الذاكرة", "skipped", "السؤال أقصر من شروط البحث عن جواب مكرر.")
+    else:
+        _trace_event("cache_lookup", "تجاوز فحص الذاكرة", "skipped", "الكاش غير مسموح لهذا النوع من الطلب أو معطّل.")
 
     chat_source = "miniapp" if channel == "app" else "telegram"
     squery = question
@@ -3089,8 +3203,10 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     subject = resolve_study_subject(subject, squery)
     # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
     if not from_image and (intent != "follow" or curriculum_subject_reply or curriculum_catalogue_followup):
+        _trace_event("curriculum_index", "فحص فهرس المنهج", "running", "يفحص هل السؤال من نوع بيانات الفهرس المباشر.")
         catalogue_answer = curriculum_catalogue_response(squery, subject)
         if catalogue_answer is not None:
+            _trace_event("curriculum_index", "الإجابة من فهرس المنهج", "success", "تمت الإجابة من بيانات الفهرس دون استدعاء نموذج.")
             if save:
                 db_save_message(uid, "user", shown or question, src, chat_id)
                 db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
@@ -3098,18 +3214,37 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                        "ck": None, "fk": None, "subject": subject, "hits": []}
             touch_activity(uid, 1)
             return catalogue_answer, []
+        _trace_event("curriculum_index", "فهرس المنهج لا يحسم السؤال", "empty", "لا توجد إجابة فهرسية مباشرة؛ نتابع إلى البحث في الكتاب.")
     qtype = question_type(question)
     search_failed = False
+    search_started = time.time()
+    _trace_event("textbook_search", "البحث في الكتب المدرسية", "running", "يبحث عن مقاطع مرتبطة بالسؤال داخل كتب المادة.")
     try:
         hits = _relevant_hits(search_textbook_chunks(squery[:400], subject, 5, qtype))
     except Exception as e:
         log.warning("textbook search failed: %s", e)
         hits = []
         search_failed = True
+    search_ms = int((time.time() - search_started) * 1000)
+    source_titles = [str(h.get("title") or h.get("book") or h.get("source") or "مصدر")[:100] for h in hits[:8]]
+    _trace_event("textbook_search", "نتيجة البحث في الكتب", "error" if search_failed else ("success" if hits else "empty"),
+                 ("تعذّر البحث: " if search_failed else ("تم العثور على " + str(len(hits)) + " مقطعاً: " if hits else "لم يعثر على مقاطع مناسبة؛ سنحوّل المسار إلى المعرفة العامة. ")) + (", ".join(source_titles) if hits else ""),
+                 search_ms, {"source_count": len(hits), "source_titles": source_titles})
+    if hits:
+        evidence = []
+        for i, hit in enumerate(hits[:5], 1):
+            title = str(hit.get("title") or hit.get("book") or hit.get("source") or "مصدر")[:100]
+            page = str(hit.get("page") or "")
+            excerpt = str(hit.get("raw") or hit.get("text") or "")[:420]
+            evidence.append(f"[{i}] {title}" + (f" · صفحة {page}" if page else "") + ("\n" + excerpt if excerpt else ""))
+        _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
+                     meta={"source_count": len(hits), "source_titles": source_titles})
     if search_failed:
         log.warning("textbook index unavailable; continue with model fallback")
     # غياب مقطع الكتاب لا يمنع الإجابة؛ يتحول الطلب إلى مسار المعرفة العامة مع توضيح المصدر.
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
+    context_started = time.time()
+    _trace_event("context_build", "تجهيز سياق الإجابة", "running", "يجمع تعليمات المنهج والمادة والمقاطع المسترجعة.")
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
     history = []
@@ -3127,19 +3262,28 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     else:
         user_msg += "\n" + textbook_fallback_instruction(search_failed)
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
+    _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
+                 f"تم تجهيز السؤال مع {len(hits)} مقطعاً مرجعياً.", int((time.time() - context_started) * 1000),
+                 {"source_count": len(hits), "subject": subject})
     t0 = time.time()
+    _trace_event("answer_generation", "إرسال السؤال إلى الذكاء الاصطناعي", "running",
+                 "تبدأ تجربة المزوّدين بالتتابع، ويتوقف المسار عند أول جواب صالح.")
     try:
         ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
+        _trace_event("similar_cache_fallback", "محاولة جواب بديل من سؤال مشابه", "running",
+                     "فشل مسار المزوّدين: " + str(e)[:220])
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
-        # لا نسمح بإجابة مشابهة إلا إذا كانت محفوظة بعد تفعيل سياسة الكتاب ومراجعها كتب فقط.
         if sim and not textbook_cache_is_safe(sim[1]):
             sim = None
-        if not sim: raise
+        if not sim:
+            _trace_event("similar_cache_fallback", "لا يوجد جواب بديل آمن", "failed", "تعذّر إيجاد جواب مشابه موثّق من كتب المنهج.")
+            raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
         _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
+        _trace_event("similar_cache_fallback", "استخدام جواب مشابه محفوظ", "success", "تم اختيار جواب مشابه بعد فشل المزوّدين.")
         return ans, hits
     if not hits and subject in SIXTH_SCIENTIFIC_SUBJECTS:
         ans = ("ملاحظة مصدر: لم أعثر على مقطع مطابق في كتب المادة المفهرسة؛ "
@@ -3154,7 +3298,12 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         else:
             h0 = hits[0]; hits = hits[:1] if h0.get("cov", 0) >= 0.8 * h0.get("qn", 1) else []
     if channel == "app": ans = normalize_math(ans)
+    _trace_event("answer_validation", "مراجعة ربط الجواب بالمصادر", "ok" if hits else "partial",
+                 ("تم الاحتفاظ بالمصادر التي استشهد بها النموذج." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
+                 meta={"source_count": len(hits)})
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
+    if generic and ck and hits and len(ans) >= 80:
+        _trace_event("cache_store", "حفظ جواب موثّق لإعادة الاستخدام", "ok", "تم حفظ الجواب بعد اجتياز شرط المصادر.")
     _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
@@ -7129,18 +7278,26 @@ def split_questions(text):
 def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
     """كل سؤال يُفكَّر به ويُجاب وحده من المنهج، ثم تُجمع الأجوبة."""
     qs = split_questions(question)
-    if not qs: return None
+    if not qs:
+        _trace_event("question_split", "فحص تعدد الأسئلة", "skipped", "السؤال لا يحتاج إلى تقسيم.")
+        return None
+    _trace_event("question_split", "تقسيم الرسالة إلى أسئلة مستقلة", "ok", f"تم اكتشاف {len(qs)} أسئلة؛ سيُعالج كل واحد بمساره.")
     answers, allhits, seen, all_attempts = [], [], set(), []
     per = 900 if len(qs) <= 3 else 700
     for i, q in enumerate(qs, 1):
+        _trace_part(i, len(qs))
+        _trace_event("subquestion_start", f"بدء السؤال {i} من {len(qs)}", "running", q[:260], meta={"part": i, "total": len(qs)})
         a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None,
                         kw.get("from_image", False), (i, len(qs)), nocache=kw.get("nocache", False),
                         history_before_id=kw.get("history_before_id"))
+        _trace_event("subquestion_done", f"اكتمل السؤال {i} من {len(qs)}", "ok", "تم إنتاج جواب لهذا الجزء.", meta={"part": i, "total": len(qs)})
         for attempt in (getattr(_META, "v", {}) or {}).get("provider_attempts", []) or []:
             if isinstance(attempt, dict): all_attempts.append({**attempt, "part": i})
         answers.append(f"**❓ السؤال {i}:** {q[:140]}\n\n{a}")
         for x in h:
             if x["raw"] not in seen: seen.add(x["raw"]); allhits.append(x)
+    _trace_part(None, None)
+    _trace_event("multi_combine", "دمج إجابات الأسئلة", "ok", f"تم جمع إجابات {len(qs)} أجزاء في رد واحد.")
     ans = "\n\n━━━━━━━━━━\n\n".join(answers)
     if kw.get("save", True):
         src = "miniapp" if channel == "app" else "telegram"

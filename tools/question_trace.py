@@ -1,21 +1,32 @@
-"""Private owner-only question tracing with seven-day local retention."""
-import json
-import os
-import threading
-import time
-import secrets
+"""Owner-only, live question execution traces with seven-day local retention."""
+import json, os, secrets, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 _BASE = Path(__file__).resolve().parent.parent
 _PATH = Path(os.environ.get("QUESTION_TRACE_PATH", str(_BASE / "data" / "question_traces.jsonl")))
 _RETENTION = 7 * 24 * 60 * 60
-_LOCK = threading.Lock()
+_MAX_EVENTS = 160
+_LOCK = threading.RLock()
+_CTX = threading.local()
+
+
+def _now_iso(ts=None):
+    return datetime.fromtimestamp(time.time() if ts is None else ts, timezone.utc).isoformat(timespec="seconds")
 
 
 def _trim_rows(rows, now=None):
     now = time.time() if now is None else now
-    return [r for r in rows if isinstance(r, dict) and now - float(r.get("ts", 0) or 0) < _RETENTION]
+    kept = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            if now - float(row.get("ts", 0) or 0) < _RETENTION:
+                kept.append(row)
+        except (TypeError, ValueError):
+            continue
+    return kept
 
 
 def _read_rows():
@@ -23,13 +34,13 @@ def _read_rows():
         return []
     rows = []
     try:
-        with _PATH.open("r", encoding="utf-8") as f:
-            for line in f:
+        with _PATH.open("r", encoding="utf-8") as stream:
+            for line in stream:
                 try:
                     row = json.loads(line)
                     if isinstance(row, dict):
                         rows.append(row)
-                except Exception:
+                except (ValueError, TypeError):
                     continue
     except OSError:
         return []
@@ -39,9 +50,9 @@ def _read_rows():
 def _write_rows(rows):
     _PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = _PATH.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
+    with tmp.open("w", encoding="utf-8") as stream:
         for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
     os.replace(tmp, _PATH)
 
 
@@ -51,7 +62,7 @@ def _clean_sources(hits):
         if not isinstance(hit, dict):
             continue
         item = {}
-        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref"):
+        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref", "sid", "kind"):
             value = hit.get(key)
             if isinstance(value, (str, int, float)) and value != "":
                 item[key] = str(value)[:300] if isinstance(value, str) else value
@@ -63,8 +74,114 @@ def _clean_sources(hits):
     return out
 
 
-def append_trace(question, result=None, failed=False, channel="telegram", started_at=None, meta=None):
-    """Persist only the requested trace fields; deliberately excludes user/chat IDs."""
+def _safe_meta(meta):
+    if not isinstance(meta, dict):
+        return {}
+    allowed = {"provider", "model", "key_index", "http_status", "source_count", "count",
+               "total", "part", "route", "intent", "subject", "kind", "cache",
+               "providers", "source_titles", "reason"}
+    clean = {}
+    for key, value in meta.items():
+        if key not in allowed:
+            continue
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            clean[key] = str(value)[:300] if isinstance(value, str) else value
+        elif isinstance(value, (list, tuple)):
+            clean[key] = [str(x)[:160] for x in value[:12]]
+    return clean
+
+
+def _mutate_trace(trace_id, callback):
+    if not trace_id:
+        return False
+    with _LOCK:
+        rows = _trim_rows(_read_rows())
+        for row in rows:
+            if row.get("id") == trace_id:
+                callback(row)
+                _write_rows(rows)
+                return True
+        _write_rows(rows)
+    return False
+
+
+def begin_trace(question, channel="telegram", subject=""):
+    now = time.time()
+    trace_id = "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    row = {
+        "id": trace_id, "ts": now, "created_at": _now_iso(now), "updated_at": _now_iso(now),
+        "question": str(question or "")[:6000], "answer": "", "channel": str(channel or "")[:30],
+        "subject": str(subject or "")[:100], "kind": "", "provider": "", "decision": "running",
+        "status": "running", "current_stage": "استلام السؤال", "current_stage_key": "received",
+        "elapsed_ms": 0, "events": [], "stages": [], "provider_attempts": [],
+        "sources": [], "source_count": 0,
+    }
+    with _LOCK:
+        rows = _trim_rows(_read_rows(), now)
+        rows.append(row)
+        _write_rows(rows)
+    _CTX.trace_id = trace_id
+    _CTX.started_at = now
+    _CTX.part = None
+    _CTX.total = None
+    return trace_id
+
+
+def set_trace_part(part=None, total=None):
+    _CTX.part = int(part) if part else None
+    _CTX.total = int(total) if total else None
+
+
+def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None):
+    trace_id = getattr(_CTX, "trace_id", None)
+    if not trace_id:
+        return False
+    now = time.time()
+    event = {"seq": 0, "key": str(key or "step")[:60], "label": str(label or key or "خطوة")[:120],
+             "status": str(status or "unknown")[:20], "detail": str(detail or "")[:700],
+             "at": _now_iso(now), "elapsed_ms": max(0, int(elapsed_ms)) if elapsed_ms is not None else None}
+    part, total = getattr(_CTX, "part", None), getattr(_CTX, "total", None)
+    if part:
+        event["part"] = part
+        if total:
+            event["total"] = total
+    safe = _safe_meta(meta)
+    if safe:
+        event["meta"] = safe
+
+    def apply(row):
+        events = row.setdefault("events", [])
+        row["event_seq"] = max(int(row.get("event_seq", 0) or 0), len(events)) + 1
+        event["seq"] = row["event_seq"]
+        events.append(event)
+        if len(events) > _MAX_EVENTS:
+            del events[:-_MAX_EVENTS]
+        row["status"] = "running"
+        row["current_stage"] = event["label"]
+        row["current_stage_key"] = event["key"]
+        row["updated_at"] = _now_iso(now)
+        row["elapsed_ms"] = max(0, int((now - float(row.get("ts", now) or now)) * 1000))
+        stages = row.setdefault("stages", [])
+        stages.append({"key": event["key"], "label": event["label"], "status": event["status"],
+                       "elapsed_ms": event["elapsed_ms"], "provider": safe.get("provider", "")})
+        if len(stages) > _MAX_EVENTS:
+            del stages[:-_MAX_EVENTS]
+        if event["key"] in ("provider_attempt", "provider_model_attempt"):
+            attempts = row.setdefault("provider_attempts", [])
+            attempts.append({
+                "provider": safe.get("provider", ""), "model": safe.get("model", ""),
+                "key_index": safe.get("key_index"), "status": event["status"],
+                "elapsed_ms": event["elapsed_ms"] or 0, "part": event.get("part") or 1,
+                "reason": event["detail"][:300]})
+            if len(attempts) > 100:
+                del attempts[:-100]
+    return _mutate_trace(trace_id, apply)
+
+
+def finish_trace(result=None, failed=False, channel="telegram", meta=None, started_at=None):
+    trace_id = getattr(_CTX, "trace_id", None)
+    if not trace_id:
+        return False
     now = time.time()
     meta = meta if isinstance(meta, dict) else {}
     answer = ""
@@ -73,49 +190,38 @@ def append_trace(question, result=None, failed=False, channel="telegram", starte
     elif isinstance(result, str):
         answer = result
     hits = meta.get("hits") if isinstance(meta.get("hits"), list) else []
+    sources = _clean_sources(hits)
     provider = str(meta.get("prov") or "").strip()[:160]
     subject = str(meta.get("subject") or "").strip()[:100]
     kind = str(meta.get("kind") or "").strip()[:80]
-    elapsed = max(0, int((now - (started_at or now)) * 1000))
-    stages = [
-        {"key": "received", "label": "استلام السؤال", "status": "ok", "elapsed_ms": 0},
-        {"key": "context", "label": "تحديد السياق", "status": "ok" if subject else "partial", "elapsed_ms": 0},
-        {"key": "retrieval", "label": "البحث في المصادر", "status": "ok" if hits else "empty", "elapsed_ms": None},
-        {"key": "evidence", "label": "الأدلة المسترجعة", "status": "ok" if hits else "missing", "elapsed_ms": None},
-        {"key": "model", "label": "النموذج / المزوّد", "status": "error" if failed else ("ok" if provider else "unknown"), "provider": provider or "غير محدد", "elapsed_ms": None},
-        {"key": "answer", "label": "إنتاج الجواب", "status": "error" if failed else ("ok" if answer.strip() else "empty"), "elapsed_ms": elapsed},
-    ]
-    attempts = []
-    for attempt in (meta.get("provider_attempts") or [])[:12]:
-        if isinstance(attempt, dict):
-            attempts.append({
-                "provider": str(attempt.get("provider") or "")[:80],
-                "status": str(attempt.get("status") or "unknown")[:20],
-                "elapsed_ms": max(0, int(attempt.get("elapsed_ms") or 0)),
-                "part": max(1, int(attempt.get("part") or 1)),
-            })
-    row = {
-        "id": "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3),
-        "ts": now,
-        "created_at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
-        "question": str(question or "")[:6000],
-        "answer": answer[:20000],
-        "channel": str(channel or "")[:30],
-        "subject": subject,
-        "kind": kind,
-        "provider": provider,
-        "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
-        "elapsed_ms": elapsed,
-        "stages": stages,
-        "provider_attempts": attempts,
-        "sources": _clean_sources(hits),
-        "source_count": len(hits),
-    }
-    with _LOCK:
-        rows = _trim_rows(_read_rows(), now)
-        rows.append(row)
-        _write_rows(rows)
-    return row["id"]
+    status = "error" if failed else ("ok" if answer.strip() else "empty")
+    record_event("final_answer", "النتيجة النهائية", status,
+                 "اكتمل مسار الإجابة" if answer.strip() else "لم ينتج جواب نصّي",
+                 max(0, int((now - (started_at or now)) * 1000)),
+                 {"provider": provider, "source_count": len(sources), "subject": subject, "kind": kind})
+
+    def apply(row):
+        row.update({
+            "answer": answer[:20000], "channel": str(channel or row.get("channel") or "")[:30],
+            "subject": subject or row.get("subject", ""), "kind": kind, "provider": provider,
+            "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
+            "status": "error" if failed else "complete",
+            "current_stage": "اكتمل المسار" if not failed else "انتهى بخطأ",
+            "current_stage_key": "complete" if not failed else "error", "updated_at": _now_iso(now),
+            "elapsed_ms": max(0, int((now - float(row.get("ts", now) or now)) * 1000)),
+            "sources": sources, "source_count": len(sources)})
+        if not row.get("provider_attempts") and isinstance(meta.get("provider_attempts"), list):
+            row["provider_attempts"] = meta["provider_attempts"][:40]
+    ok = _mutate_trace(trace_id, apply)
+    _CTX.trace_id = None
+    _CTX.part = None
+    _CTX.total = None
+    return ok
+
+
+def append_trace(question, result=None, failed=False, channel="telegram", started_at=None, meta=None):
+    begin_trace(question, channel, (meta or {}).get("subject", ""))
+    return finish_trace(result, failed, channel, meta, started_at)
 
 
 def list_traces(limit=100):
@@ -123,13 +229,15 @@ def list_traces(limit=100):
     with _LOCK:
         rows = _trim_rows(_read_rows())
         _write_rows(rows)
-    rows.sort(key=lambda r: float(r.get("ts", 0) or 0), reverse=True)
+    rows.sort(key=lambda row: float(row.get("ts", 0) or 0), reverse=True)
     return [{
-        "id": r.get("id"), "created_at": r.get("created_at"),
-        "question": (r.get("question") or "")[:300], "subject": r.get("subject"),
-        "provider": r.get("provider"), "decision": r.get("decision"),
-        "elapsed_ms": r.get("elapsed_ms"), "source_count": r.get("source_count", 0),
-    } for r in rows[:limit]]
+        "id": row.get("id"), "created_at": row.get("created_at"),
+        "question": (row.get("question") or "")[:300], "subject": row.get("subject"),
+        "provider": row.get("provider"), "decision": row.get("decision"),
+        "elapsed_ms": row.get("elapsed_ms"), "source_count": row.get("source_count", 0),
+        "status": row.get("status", "complete"), "current_stage": row.get("current_stage", ""),
+        "event_count": len(row.get("events") or []), "channel": row.get("channel", "")}
+        for row in rows[:limit]]
 
 
 def get_trace(trace_id):
