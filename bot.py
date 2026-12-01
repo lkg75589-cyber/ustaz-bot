@@ -1493,10 +1493,17 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
         # والصفيحتين ومصدر الجهد، ثم نرفض مقاطع التفريغ والهوائي.
         candidates = {}
         search_limit = max(12, int(limit or 5) * 3)
-        for query in _capacitor_charge_query_variants(question):
+        variants = _capacitor_charge_query_variants(question)
+        for index, query in enumerate(variants, 1):
             rows = search_chunks(
                 query, requested_subject, search_limit, kinds=("book",),
                 source_ids=eligible_source_ids, **route_args(qtype)
+            )
+            _trace_event(
+                "textbook_query_variant", f"صيغة بحث المتسعة {index}/{len(variants)}",
+                "success" if rows else "empty",
+                f"{query} | المقاطع قبل فلتر الصلة: {len(rows)}",
+                meta={"subject": requested_subject, "source_count": len(rows)}
             )
             for hit in rows:
                 key = hit.get("rid")
@@ -1510,7 +1517,14 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
                 )
                 if previous is None or ratio > previous_ratio:
                     candidates[key] = dict(hit)
-        return _rank_capacitor_charging_hits(list(candidates.values()))[:limit]
+        ranked = _rank_capacitor_charging_hits(list(candidates.values()))
+        _trace_event(
+            "capacitor_relevance_filter", "فلتر صلة شحن المتسعة",
+            "success" if ranked else "empty",
+            f"بعد إزالة التكرار: {len(candidates)}؛ بعد فلتر الصلة: {len(ranked)}.",
+            meta={"subject": requested_subject, "source_count": len(ranked)}
+        )
+        return ranked[:limit]
 
     return search_chunks(
         question, requested_subject, limit, kinds=("book",),

@@ -72,8 +72,15 @@ def load_helpers(search_results=None, registered_sources=None):
             rows = filtered
         return rows
 
+    trace_events = []
+
+    def record_trace(*args, **kwargs):
+        trace_events.append(args + (kwargs.get("meta"),))
+
     namespace = {
         "re": re,
+        "_trace_event": record_trace,
+        "trace_events": trace_events,
         "db": lambda: FakeDB(),
         "search_chunks": fake_search_chunks,
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
@@ -361,6 +368,14 @@ class CapacitorChargingRetrievalTests(unittest.TestCase):
             self.assertEqual(kwargs["source_ids"], [1])
         self.assertEqual(len(hits), 1)
         self.assertEqual(hits[0]["topic_key"], "capacitor_charging")
+
+        variant_events = [event for event in helpers["trace_events"] if event[0] == "textbook_query_variant"]
+        self.assertEqual([event[3].split(" | ", 1)[0] for event in variant_events], expected_queries)
+        self.assertTrue(all(event[2] == "success" for event in variant_events))
+        relevance_events = [event for event in helpers["trace_events"] if event[0] == "capacitor_relevance_filter"]
+        self.assertEqual(len(relevance_events), 1)
+        self.assertIn("بعد إزالة التكرار: 1", relevance_events[0][3])
+        self.assertIn("بعد فلتر الصلة: 1", relevance_events[0][3])
 
     def test_accepts_direct_battery_connection_explanation(self):
         helpers, _calls = load_helpers()
