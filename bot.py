@@ -428,8 +428,14 @@ def db():
 def now_iso():
     return datetime.utcnow().isoformat(timespec="seconds")
 
+# User-facing daily activity is keyed to Iraq time, not the hosting VM's timezone.
+BAGHDAD = timedelta(hours=3)
+
+def baghdad_now():
+    return datetime.utcnow() + BAGHDAD
+
 def today_key():
-    return datetime.now().strftime("%Y-%m-%d")
+    return baghdad_now().strftime("%Y-%m-%d")
 
 def _cols(con, table):
     return {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
@@ -655,14 +661,14 @@ def touch_activity(uid, pts=1, focus=0):
 def streak_of(uid):
     with db() as con:
         days = {r["day"] for r in con.execute("SELECT day FROM activity WHERE user_id=? AND (points>0 OR focus_min>0) ORDER BY day DESC LIMIT 400", (int(uid),))}
-    d = datetime.now().date()
+    d = baghdad_now().date()
     if d.isoformat() not in days: d -= timedelta(days=1)
     n = 0
     while d.isoformat() in days: n += 1; d -= timedelta(days=1)
     return n
 
 def activity_totals(uid):
-    wk = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+    wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     with db() as con:
         w = con.execute("SELECT COALESCE(SUM(points),0) p, COALESCE(SUM(focus_min),0) f FROM activity WHERE user_id=? AND day>=?", (int(uid), wk)).fetchone()
         t = con.execute("SELECT COALESCE(SUM(points),0) p, COALESCE(SUM(focus_min),0) f FROM activity WHERE user_id=?", (int(uid),)).fetchone()
@@ -691,7 +697,7 @@ def player_ref(uid):
     return hmac.new((BOT_TOKEN or "x").encode(), f"lb:{uid}".encode(), hashlib.sha256).hexdigest()[:12]
 
 def leaderboard(me, limit=10):
-    wk = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+    wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     with db() as con:
         rows = con.execute("SELECT a.user_id uid, SUM(a.points) p, u.first_name n FROM activity a JOIN users u ON u.user_id=a.user_id "
                            "WHERE a.day>=? AND u.hide_lb=0 AND u.banned=0 GROUP BY a.user_id HAVING p>0 ORDER BY p DESC LIMIT ?", (wk, limit)).fetchall()
@@ -711,7 +717,7 @@ def _ref_map():
 def player_by_ref(ref):
     uid = _ref_map().get(ref)
     if uid is None: return None, 0
-    wk = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+    wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     with db() as con:
         rows = con.execute("SELECT a.user_id uid FROM activity a JOIN users u ON u.user_id=a.user_id WHERE a.day>=? AND u.hide_lb=0 AND u.banned=0 "
                            "GROUP BY a.user_id HAVING SUM(a.points)>0 ORDER BY SUM(a.points) DESC LIMIT 100", (wk,)).fetchall()
@@ -750,7 +756,7 @@ def focus_log(uid, minutes, subject="", note=""):
         con.execute("DELETE FROM focus_sessions WHERE user_id=? AND id NOT IN (SELECT id FROM focus_sessions WHERE user_id=? ORDER BY id DESC LIMIT 200)", (int(uid), int(uid)))
 
 def focus_stats(uid):
-    days = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+    days = [(baghdad_now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
     with db() as con:
         rows = {r["day"]: r["focus_min"] for r in con.execute("SELECT day, focus_min FROM activity WHERE user_id=? AND day>=?", (int(uid), days[0]))}
         best = con.execute("SELECT COALESCE(MAX(focus_min),0) m FROM activity WHERE user_id=?", (int(uid),)).fetchone()["m"]
@@ -6988,8 +6994,7 @@ def _x_init():
         CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, subject TEXT DEFAULT '', q TEXT, a TEXT, created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_cards_u ON cards(user_id,id);""")
 
-BAGHDAD = timedelta(hours=3)
-def bg_now(): return datetime.utcnow() + BAGHDAD
+def bg_now(): return baghdad_now()
 _XC = {}
 def _xcache(k, fn, ttl=5):
     v = _XC.get(k)
@@ -7245,7 +7250,7 @@ def kb_answer(aid=None, kind=None, rated=0):
     return types.InlineKeyboardMarkup(rows)
 
 def week_stats(uid):
-    d0 = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+    d0 = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     with db() as con:
         a = con.execute("SELECT COALESCE(SUM(points),0) p, COALESCE(SUM(focus_min),0) f, COUNT(*) d FROM activity WHERE user_id=? AND day>=? AND (points>0 OR focus_min>0)", (int(uid), d0)).fetchone()
         msgs = [r["content"] for r in con.execute("SELECT content FROM messages WHERE user_id=? AND role='user' AND created_at>=? ORDER BY id DESC LIMIT 300", (int(uid), (datetime.utcnow() - timedelta(days=7)).isoformat(timespec="seconds")))]
@@ -9384,7 +9389,7 @@ def api_challenge_result(uid, user, body):
 # ── المتصدّرون: دراسة يومي/أسبوعي، نقاط، كوينز ──
 LB_KINDS = {"study_day": ("دراسة اليوم", "د"), "study_week": ("دراسة الأسبوع", "د"), "points": ("النقاط", "نقطة"), "coins": ("الكوينز", "كوينز")}
 def lb_rows(kind, limit=30):
-    wk = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+    wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     ok = "u.hide_lb=0 AND u.banned=0"
     with db() as con:
         if kind == "study_day":
@@ -10126,7 +10131,7 @@ def _stats_init():
         try: con.execute("ALTER TABLE users ADD COLUMN sub_chan INTEGER")
         except Exception: pass
 
-def _day_ago(n): return (datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d")
+def _day_ago(n): return (baghdad_now() - timedelta(days=n)).strftime("%Y-%m-%d")
 
 def api_admin_stats(uid, user, body):
     g = _need_admin(uid)
@@ -10297,7 +10302,7 @@ def api_farm_view(uid, user, body):
     with db() as con:
         if fid != int(uid) and not (_are_friends(con, uid, fid) or _share_room(con, uid, fid)): return err("لازم يكون صديقك أو بنفس غرفتك", 403)
         b = _brief(con, fid)
-        wk = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d") if "datetime" in globals() else ""
+        wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d") if "datetime" in globals() else ""
         tot = con.execute("SELECT COALESCE(SUM(focus_min),0) f FROM activity WHERE user_id=?", (fid,)).fetchone()["f"]
         wkm = con.execute("SELECT COALESCE(SUM(focus_min),0) f FROM activity WHERE user_id=? AND day>=?", (fid, wk)).fetchone()["f"] if wk else 0
     st = game_state(fid)
@@ -11825,8 +11830,8 @@ def maintenance_loop():
             for k in [k for k, j in list(_UP_JOBS.items()) if now - j['t'] > 3600]: _UP_JOBS.pop(k, None)
             with db() as con:
                 con.execute("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 20000)")
-                con.execute("DELETE FROM daily_usage WHERE day < ?", ((datetime.now() - timedelta(days=40)).strftime("%Y-%m-%d"),))
-                con.execute("DELETE FROM daily_challenge WHERE day < ?", ((datetime.now() - timedelta(days=14)).strftime("%Y-%m-%d"),))
+                con.execute("DELETE FROM daily_usage WHERE day < ?", ((baghdad_now() - timedelta(days=40)).strftime("%Y-%m-%d"),))
+                con.execute("DELETE FROM daily_challenge WHERE day < ?", ((baghdad_now() - timedelta(days=14)).strftime("%Y-%m-%d"),))
                 con.execute("DELETE FROM opinions WHERE created_at < ?", ((datetime.utcnow() - timedelta(days=30)).isoformat(timespec="seconds"),))
                 if n % 6 == 0:
                     try: con.execute("PRAGMA wal_checkpoint(PASSIVE)")
