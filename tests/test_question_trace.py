@@ -1,6 +1,7 @@
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from tools import question_trace
@@ -9,7 +10,7 @@ from tools import question_trace
 class QuestionTraceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.path_patch = unittest.mock.patch.object(
+        self.path_patch = mock.patch.object(
             question_trace, "_PATH", Path(self.temp.name) / "question_traces.jsonl"
         )
         self.path_patch.start()
