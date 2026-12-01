@@ -44,9 +44,35 @@ _load_env_files()
 
 import requests
 try:
-    from tools.question_trace import append_trace as _append_question_trace, list_traces as _list_question_traces, get_trace as _get_question_trace
+    from tools.question_trace import (
+        append_trace as _append_question_trace,
+        list_traces as _list_question_traces,
+        get_trace as _get_question_trace,
+        begin_trace as _begin_question_trace,
+        record_event as _record_question_trace_event,
+        finish_trace as _finish_question_trace,
+        set_trace_part as _set_question_trace_part,
+    )
 except Exception:
     _append_question_trace = _list_question_traces = _get_question_trace = None
+    _begin_question_trace = _record_question_trace_event = _finish_question_trace = _set_question_trace_part = None
+
+def _trace_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None):
+    """Best-effort diagnostic event; tracing must never affect student answers."""
+    writer = globals().get("_record_question_trace_event")
+    if not writer:
+        return
+    try:
+        writer(key, label, status, detail, elapsed_ms, meta)
+    except Exception:
+        log.debug("question trace event failed", exc_info=True)
+
+def _trace_part(part=None, total=None):
+    setter = globals().get("_set_question_trace_part")
+    if setter:
+        try: setter(part, total)
+        except Exception: pass
+
 import telebot
 from telebot import types, apihelper
 
