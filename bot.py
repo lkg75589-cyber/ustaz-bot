@@ -3301,8 +3301,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     _trace_event("answer_validation", "مراجعة ربط الجواب بالمصادر", "ok" if hits else "partial",
                  ("تم الاحتفاظ بالمصادر التي استشهد بها النموذج." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
                  meta={"source_count": len(hits)})
+    if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
     if generic and ck and hits and len(ans) >= 80:
-        cache_put(ck, subject, question, ans, hits)
         _trace_event("cache_store", "حفظ جواب موثّق لإعادة الاستخدام", "ok", "تم حفظ الجواب بعد اجتياز شرط المصادر.")
     _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
