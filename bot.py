@@ -2075,16 +2075,27 @@ def provider_health_loop():
 
 def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline, errors, state, headers=None, on_delta=None):
     """مزوّد متوافق مع OpenAI: يجرّب (موديل × مفتاح) بالتناوب مع قاطع لكل زوج. يرجع نصاً أو None."""
-    if not keys: return None
+    if not keys:
+        _trace_event("provider_model_attempt", name, "skipped", "لا توجد مفاتيح API مضبوطة لهذا المزوّد.", meta={"provider": name})
+        return None
     n = len(keys); start = next(_RR) % n
     for model in models:
-        if (name, model) in DEAD_MODELS: continue
-        oss = "gpt-oss" in model          # موديلات تفكّر داخلياً: نعطيها هامشاً حتى لا يُقطع الجواب
+        if (name, model) in DEAD_MODELS:
+            _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", "الموديل معلّم مسبقاً على أنه غير متاح.", meta={"provider": name, "model": model})
+            continue
+        oss = "gpt-oss" in model
         for j in range(n):
             ki = (start + j) % n; bk = f"{name}:{ki}:{model}"
-            if _brk_open(bk): state["skipped"] += 1; continue
+            if _brk_open(bk):
+                state["skipped"] += 1
+                _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", f"قاطع الحماية مفتوح للمفتاح رقم {ki + 1}.", meta={"provider": name, "model": model, "key_index": ki + 1})
+                continue
             left = deadline - time.time()
-            if left < 5: return None
+            if left < 5:
+                _trace_event("provider_model_attempt", f"{name} · {model}", "skipped", "انتهت الميزانية الزمنية قبل بدء المحاولة.", meta={"provider": name, "model": model})
+                return None
+            attempt_started = time.time()
+            _trace_event("provider_model_attempt", f"{name} · {model}", "running", f"إرسال الطلب عبر المفتاح رقم {ki + 1}.", meta={"provider": name, "model": model, "key_index": ki + 1})
             try:
                 for _try in (0, 1):
                     body = {"model": model, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens + (1500 if oss else 0)}
@@ -2095,23 +2106,29 @@ def _oai_chain(name, base, keys, models, msgs, max_tokens, temperature, deadline
                         NO_RP.add((name, model)); continue
                     if on_delta and r.status_code == 200: r = _consume_oai_stream(r, on_delta, deadline)
                     break
+                elapsed_ms = int((time.time() - attempt_started) * 1000)
                 if r.status_code == 200:
                     ch = r.json()["choices"][0]
                     ans = _clean_ans((ch.get("message") or {}).get("content") or "")
                     if ans and not (ch.get("finish_reason") == "length" and len(ans) < 150):
+                        _trace_event("provider_model_attempt", f"{name} · {model}", "success", f"نجح الموديل بالمفتاح رقم {ki + 1}.", elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1})
                         log.info("OK %s/%s (key %d)", name, model, ki + 1); _note_prov(f"{name}/{model}"); return ans
-                    errors.append(f"{name} {model}: رد فارغ/مقطوع"); _brk_trip(bk, 20); continue
+                    errors.append(f"{name} {model}: رد فارغ/مقطوع"); _brk_trip(bk, 20)
+                    _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1})
+                    continue
                 errors.append(f"{name} {model}: HTTP {r.status_code} {_err_msg(r)}")
+                _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], elapsed_ms, {"provider": name, "model": model, "key_index": ki + 1, "http_status": r.status_code})
                 body_l = r.text.lower()
                 if r.status_code == 429: _brk_trip(bk, _retry_after(r))
                 elif r.status_code >= 500:
                     _brk_trip(bk, 15)
-                    if r.status_code == 503: break          # مزدحم عند المزوّد: لا فائدة من بقية المفاتيح لنفس الموديل
+                    if r.status_code == 503: break
                 elif r.status_code in (401, 402, 403): _brk_trip(bk, 900)
                 elif r.status_code in (400, 404) and any(x in body_l for x in ("decommission", "does not exist", "model_not_found", "not found", "no endpoints")):
                     DEAD_MODELS.add((name, model)); break
             except Exception as e:
                 _brk_trip(bk, 15); errors.append(f"{name} {model}: {str(e)[:60]}")
+                _trace_event("provider_model_attempt", f"{name} · {model}", "failed", errors[-1], int((time.time() - attempt_started) * 1000), {"provider": name, "model": model, "key_index": ki + 1})
     return None
 
 class _SR:
