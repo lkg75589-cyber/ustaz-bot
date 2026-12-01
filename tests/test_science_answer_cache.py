@@ -21,7 +21,11 @@ def load_policy():
             for target in item.targets
         )
     )
-    subjects = ast.literal_eval(subjects_node.value)
+    value = subjects_node.value
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "frozenset":
+        subjects = frozenset(ast.literal_eval(value.args[0]))
+    else:
+        subjects = ast.literal_eval(value)
     namespace = {"SIXTH_SCIENTIFIC_SUBJECTS": subjects}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["_answer_cache_allowed"], subjects
