@@ -100,6 +100,18 @@ class CapacitorTextbookRetrievalTests(unittest.TestCase):
         self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
         self.assertGreaterEqual(ranked[0]["topic_score"], 4)
 
+    def test_accepts_plate_connection_to_battery_without_charging_verb(self):
+        passage = {
+            "title": "المتسعة ذات الصفيحتين",
+            "raw": (
+                "عند ربط صفيحتي المكثف بقطبي البطارية تنتقل الإلكترونات، "
+                "وتتجمع الشحنات على الصفيحتين وينشأ فرق جهد بينهما."
+            ),
+        }
+        ranked = self.helpers["_rank_capacitor_charging_hits"]([passage])
+        self.assertEqual(len(ranked), 1)
+        self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
+
     def test_semantically_validated_hit_survives_expanded_query_coverage_threshold(self):
         relevant = self.helpers["_relevant_hits"]
         good = {
