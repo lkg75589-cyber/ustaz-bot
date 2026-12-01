@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def load_records(path, split):
-    if split not in {"train", "validation", "test"}:
+    if not isinstance(split, str) or split not in {"train", "validation", "test"}:
         raise ValueError("split must be train, validation, or test")
     records = []
     with Path(path).open(encoding="utf-8") as stream:
@@ -22,7 +22,7 @@ def load_records(path, split):
             if not isinstance(row, dict):
                 raise ValueError(f"dataset line {line_no} must be a JSON object")
             row_split = row.get("split")
-            if row_split not in {"train", "validation", "test"}:
+            if not isinstance(row_split, str) or row_split not in {"train", "validation", "test"}:
                 raise ValueError(f"invalid split at line {line_no}")
             if row_split == split:
                 text = row.get("text")
