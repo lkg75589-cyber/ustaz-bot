@@ -16,6 +16,8 @@ def load_helpers(search_results=None, registered_sources=None):
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
+        "_is_capacitor_charging_question", "_capacitor_charge_query_variants",
+        "_capacitor_charge_relevance", "_rank_capacitor_charging_hits",
     }
     nodes = [
         node for node in tree.body

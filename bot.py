@@ -1378,6 +1378,70 @@ def is_latest_student_textbook_source(hit, latest_year=None):
     return bool(latest_year and book_edition_year(hit) == int(latest_year))
 
 
+def _is_capacitor_charging_question(question, subject=""):
+    """يتعرف على سؤال شحن المتسعة تحديداً لئلا تختلط نتائجه بالتفريغ أو الهوائي."""
+    if subject != "physics":
+        return False
+    q = ar_norm(question or "")
+    has_capacitor = any(word in q for word in ("متسعه", "متسعات", "مكثف", "مكثفه", "مكثفات"))
+    asks_charging = any(word in q for word in ("شحن", "شحنت", "اشحن", "يشحن", "تشحن"))
+    asks_discharging = any(word in q for word in ("تفريغ", "يفرغ", "تفرغ"))
+    return has_capacitor and asks_charging and not asks_discharging
+
+
+def _capacitor_charge_query_variants(question):
+    """يوسّع سؤال شحن المتسعة بمفردات صياغة الكتاب المدرسي."""
+    return list(dict.fromkeys((
+        str(question or ""),
+        "شحن المتسعة ربط صفيحتيها ببطارية مصدر فولتية فرق الجهد",
+        "تراكم الشحنة على صفيحتي المتسعة عند ربطها بمصدر جهد ثابت",
+    )))
+
+
+def _capacitor_charge_relevance(hit):
+    """يميز فقرة الشحن عن التفريغ والهوائي بالدلائل الموجودة في نص المقطع نفسه."""
+    text = ar_norm(" ".join((
+        str((hit or {}).get("title") or ""),
+        str((hit or {}).get("raw") or (hit or {}).get("text") or ""),
+    )))
+    positive_groups = (
+        ("charge", ("شحن", "شحنت")),
+        ("plates", ("صفيح", "صفائح", "لوح")),
+        ("source", ("بطار", "مصدر", "فولت", "فولط")),
+        ("voltage", ("جهد",)),
+        ("build_up", ("تراكم", "تتراكم", "يتراكم", "تجمع", "تتجمع")),
+    )
+    negative_groups = (
+        ("discharge", ("تفريغ", "يفرغ", "تفرغ", "تعادل")),
+        ("antenna_or_resonance", ("هوائي", "تردد", "رنين", "ذبذب")),
+        ("variable_capacitance", ("متغيره السعه",)),
+    )
+    positive = sum(1 for _name, terms in positive_groups if any(term in text for term in terms))
+    negative = sum(1 for _name, terms in negative_groups if any(term in text for term in terms))
+    return positive, negative, (positive * 2) - (negative * 4)
+
+
+def _rank_capacitor_charging_hits(hits):
+    """لا يمرر إلا المقاطع التي تحمل دلائل فعلية على عملية شحن المتسعة."""
+    ranked = []
+    for hit in hits or []:
+        positive, negative, score = _capacitor_charge_relevance(hit)
+        if positive < 3 or score < 4:
+            continue
+        row = dict(hit)
+        row["topic_key"] = "capacitor_charging"
+        row["topic_positive"] = positive
+        row["topic_negative"] = negative
+        row["topic_score"] = score
+        ranked.append(row)
+    ranked.sort(key=lambda row: (
+        -int(row.get("topic_score", 0) or 0),
+        -int(row.get("topic_positive", 0) or 0),
+        -(float(row.get("cov", 0) or 0) / max(1, int(row.get("qn", 1) or 1))),
+    ))
+    return ranked
+
+
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     """بحث إجابات الطالب في أحدث كتاب مفهرس لكل مادة، مع منع خلط المواد والطبعات."""
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
@@ -1401,6 +1465,30 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     ]
     if not eligible_source_ids:
         return []
+    if _is_capacitor_charging_question(question, requested_subject):
+        # لا نكتفي بمطابقة كلمتي «متسعة/شحن»؛ نبحث أيضاً بصياغات البطارية
+        # والصفيحتين ومصدر الجهد، ثم نرفض مقاطع التفريغ والهوائي.
+        candidates = {}
+        search_limit = max(12, int(limit or 5) * 3)
+        for query in _capacitor_charge_query_variants(question):
+            rows = search_chunks(
+                query, requested_subject, search_limit, kinds=("book",),
+                source_ids=eligible_source_ids, **route_args(qtype)
+            )
+            for hit in rows:
+                key = hit.get("rid")
+                if key is None:
+                    key = (hit.get("sid"), hit.get("page"), hit.get("raw"))
+                previous = candidates.get(key)
+                ratio = float(hit.get("cov", 0) or 0) / max(1, int(hit.get("qn", 1) or 1))
+                previous_ratio = (
+                    float(previous.get("cov", 0) or 0) / max(1, int(previous.get("qn", 1) or 1))
+                    if previous else -1
+                )
+                if previous is None or ratio > previous_ratio:
+                    candidates[key] = dict(hit)
+        return _rank_capacitor_charging_hits(list(candidates.values()))[:limit]
+
     return search_chunks(
         question, requested_subject, limit, kinds=("book",),
         source_ids=eligible_source_ids, **route_args(qtype)
@@ -2882,8 +2970,14 @@ def q_kind(q):
     return "explain"
 
 def _relevant_hits(hits):
-    """يُبقي المقاطع التي تغطي ≥60% من كلمات السؤال فقط (مقطع ضعيف الصلة يضلّل الجواب)."""
-    return [h for h in (hits or []) if h.get("cov", 0) >= max(1, math.ceil(h.get("qn", 1) * 0.6))]
+    """يُبقي المقاطع ذات التغطية النصية أو الصلة الموضوعية المتحققة."""
+    return [
+        h for h in (hits or [])
+        if (
+            h.get("topic_key") == "capacitor_charging"
+            and int(h.get("topic_score", 0) or 0) >= 4
+        ) or h.get("cov", 0) >= max(1, math.ceil(h.get("qn", 1) * 0.6))
+    ]
 
 # ── تعليمات المالك (تُحفظ بجدول qcfg وتُعدَّل بأمر /ai) ──
 LEN_MODES = {"short": "اجعل الجواب قصيراً جداً: 4 إلى 7 أسطر.", "normal": "", "detailed": "اشرح بتفصيل أكبر (حتى 20 سطراً) مع كل خطوة وسببها."}
@@ -2907,6 +3001,7 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
+- عند استخدام مقطع مسترجع، ضع رقم المقطع بين أقواس مربعة مثل [1] في نهاية الجملة التي يثبتها؛ لا تضع إحالة لمقطع لا يدعم الجملة.
 - إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا تولّد جواباً منهجياً من المعرفة العامة ولا توحِ أن الحل مأخوذ من الكتاب. اطلب تحديد عنوان الدرس أو صورة الصفحة؛ التطبيق يمنع توليد جواب بلا دليل.
 - إذا أرسل الطالب صورة تحتوي نص المسألة ومعطياتها، حلّ ما يظهر فيها فقط. لا تنسب خطوات أو قوانين إلى الكتاب ما لم تكن موجودة في المقطع المسترجع، واطلب صورة أوضح إذا كانت المعطيات غير مقروءة.
 - إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، صرّح بأن الدليل غير كافٍ واطلب الصفحة ذات الصلة؛ لا تكمل النقص من الذاكرة العامة.
@@ -3311,7 +3406,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if from_image and is_math_image_question(question):
         user_msg += "\n" + MATH_IMAGE_ANSWER_POLICY
     if hits:
-        user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
+        user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع. ضع إحالة [رقم المقطع] بعد كل معلومة يثبتها المقطع.)"
     elif from_image:
         user_msg += (
             "\n[السؤال مستخرج من صورة الطالب ولم تُسترجع مقاطع كتابية. اعتمد فقط على نص المسألة الظاهر "
@@ -3346,16 +3441,18 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                "لذلك الحل التالي اعتماداً على المعرفة العلمية، وليس نقلاً موثقاً من الكتاب.\n\n" + ans)
     prov = getattr(_LAST, "v", ""); dt = time.time() - t0
     _LAT.append((prov.split("/")[0], dt, kind or "-")); log.info("answer %.1fs via %s (%s)", dt, prov, kind or "-")
-    if hits:      # أبقِ فقط المصادر التي استشهد بها الجواب [n]، وأخفِ علامات الأرقام عن الطالب
+    if hits:      # أخفِ علامات الإحالة من نص الطالب، واحتفظ بأقوى دليل مسترجع حتى لو نسي النموذج ترقيمه.
         cited = sorted({int(x) for x in re.findall(r"\[(\d{1,2})\]", ans) if 1 <= int(x) <= len(hits)})
         if cited:
             ans = re.sub(r"[ \t]*\[(\d{1,2})\]", lambda mo: "" if 1 <= int(mo.group(1)) <= len(hits) else mo.group(0), ans)
             hits = [hits[i - 1] for i in cited]
         else:
-            h0 = hits[0]; hits = hits[:1] if h0.get("cov", 0) >= 0.8 * h0.get("qn", 1) else []
+            # كل المقاطع هنا اجتازت بوابة الصلة قبل إرسالها إلى النموذج؛
+            # غياب [1] من صياغة النموذج لا يعني أن سجل المصدر يجب أن يصبح صفراً.
+            hits = hits[:1]
     if channel == "app": ans = normalize_math(ans)
     _trace_event("answer_validation", "مراجعة ربط الجواب بالمصادر", "ok" if hits else "partial",
-                 ("تم الاحتفاظ بالمصادر التي استشهد بها النموذج." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
+                 ("تم ربط سجل السؤال بأقوى مقطع مسترجع اجتاز بوابة الصلة." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
                  meta={"source_count": len(hits)})
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
     if generic and ck and hits and len(ans) >= 80:
@@ -7618,7 +7715,13 @@ def qa_init():
     except Exception: log.exception("qa_init")
 
 def _hit_ref(h):
-    return {"sid": h.get("sid"), "page": h.get("page"), "title": (h.get("title") or "")[:60], "kind": h.get("kind")}
+    return {
+        "sid": h.get("sid"), "page": h.get("page"),
+        "title": (h.get("title") or "")[:60], "kind": h.get("kind"),
+        "raw": str(h.get("raw") or h.get("text") or "")[:700],
+        "cov": h.get("cov"), "qn": h.get("qn"),
+        "topic_score": h.get("topic_score"),
+    }
 
 def fixed_get(fk):
     if not fk: return None
