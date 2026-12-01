@@ -324,6 +324,44 @@ class CapacitorChargingRetrievalTests(unittest.TestCase):
         self.assertTrue(any("قطبي البطارية" in item for item in variants))
         self.assertTrue(any("المكثف الكهربائي" in item for item in variants))
 
+    def test_search_runs_all_expanded_variants_against_latest_physics_book(self):
+        passage = {
+            "kind": "book",
+            "subject": "physics",
+            "title": "كتاب الفيزياء السادس العلمي 2027",
+            "year": 2027,
+            "source_id": 1,
+            "rid": 42,
+            "page": 25,
+            "raw": (
+                "يتم شحن المتسعة بتوصيل صفيحتيها ببطارية، "
+                "فيتراكم الشحن على الصفيحتين وينشأ فرق جهد بينهما."
+            ),
+            "cov": 4,
+            "qn": 5,
+        }
+        source = {
+            "id": 1,
+            "kind": "book",
+            "subject": "physics",
+            "title": "كتاب الفيزياء السادس العلمي 2027",
+            "year": 2027,
+            "pages": 284,
+        }
+        helpers, calls = load_helpers([passage], registered_sources=[source])
+
+        hits = helpers["search_textbook_chunks"]("كيفية شحن المتسعة", "physics", 5)
+        expected_queries = helpers["_capacitor_charge_query_variants"]("كيفية شحن المتسعة")
+
+        self.assertEqual([args[0] for args, _kwargs in calls], expected_queries)
+        self.assertEqual(len(calls), len(expected_queries))
+        for args, kwargs in calls:
+            self.assertEqual(args[1:], ("physics", 15))
+            self.assertEqual(kwargs["kinds"], ("book",))
+            self.assertEqual(kwargs["source_ids"], [1])
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["topic_key"], "capacitor_charging")
+
     def test_accepts_direct_battery_connection_explanation(self):
         helpers, _calls = load_helpers()
         passage = {
