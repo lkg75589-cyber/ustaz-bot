@@ -626,12 +626,14 @@ async function api(path, body, timeoutMs = 0) {
     controller = new AbortController(); options.signal = controller.signal;
     timer = setTimeout(() => controller.abort(), timeoutMs);
   }
-  try { r = await fetch(path, options); }
-  catch (e) {
+  let d = {};
+  try {
+    r = await fetch(path, options);
+    try { d = await r.json(); } catch (e) {}
+  } catch (e) {
     if (e && e.name === 'AbortError') throw new Error('انتهت مهلة تحميل سجل الأسئلة. افحص اتصال السيرفر وجرّب التحديث.');
     throw new Error('لا يوجد اتصال بالإنترنت، جرّب بعد قليل.');
   } finally { if (timer !== null) clearTimeout(timer); }
-  let d = {}; try { d = await r.json(); } catch (e) {}
   if (r.status === 503 && d.maint) { showMaint(d.error); throw Object.assign(new Error(d.error || 'الصيانة'), { code: 503 }); }
   if (r.status === 403 && d.fsub) { showFsub(d.fsub); throw Object.assign(new Error(d.error || 'اشتراك إجباري'), { code: 403 }); }
   if (r.status === 401) { if (INIT) gate('expired'); else { SESS = ''; store.set('session', null); if (!S.guest) bootGuest(); } throw new Error('انتهت الجلسة'); }
