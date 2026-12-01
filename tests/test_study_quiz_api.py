@@ -11,10 +11,11 @@ SOURCE = ROOT / "bot.py"
 
 def load_api_quiz():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
-    function = next(
+    wanted = {"api_quiz", "quiz_public_questions"}
+    functions = [
         node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "api_quiz"
-    )
+        if isinstance(node, ast.FunctionDef) and node.name in wanted
+    ]
     namespace = {
         "_subj": lambda body: body.get("subject", "") if body.get("subject") in {"math", "physics"} else "",
         "_API_HITS": {},
@@ -31,10 +32,11 @@ def load_api_quiz():
             8: {"id": 8, "subject": "physics", "title": "فصل فيزياء"},
         }.get(chapter_id),
         "set_ctx": Mock(),
+        "quiz_attempt_create": Mock(return_value="attempt-test"),
         "STATS": {"quizzes": 0},
         "subj_name": lambda subject: {"math": "الرياضيات", "physics": "الفيزياء"}.get(subject, "عام"),
     }
-    exec(compile(ast.Module(body=[function], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["api_quiz"], namespace
 
 
@@ -51,6 +53,12 @@ class ApiQuizTests(unittest.TestCase):
         self.assertEqual(result["questions"][0]["q"], "سؤال تجريبي")
         self.assertTrue(result["grounded"])
         self.assertEqual(result["chapter_id"], 7)
+        self.assertEqual(result["attempt_id"], "attempt-test")
+        self.ns["quiz_attempt_create"].assert_called_once_with(
+            44, "math", 7, "chapter", self.ns["qb_pick"].return_value
+        )
+        self.assertNotIn("answer", result["questions"][0])
+        self.assertNotIn("qid", result["questions"][0])
         self.ns["qb_pick"].assert_called_once_with(
             "math", "الفصل الأول", 5, uid=44, strict_topic=True
         )

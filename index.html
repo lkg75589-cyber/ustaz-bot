@@ -801,7 +801,7 @@ function vChallenges() {
   return `<div class="h1" style="margin-bottom:12px">أسئلة</div>${card}${board}`;
 }
 async function loadChallenges() {
-  if (!S.challenge || S.challenge.error) { try { S.challenge = await api('/api/challenge', {}); } catch (e) { S.challenge = { error: e.message }; } }
+  if (!S.challenge || S.challenge.error) { try { S.challenge = await api('/api/challenge'); } catch (e) { S.challenge = { error: e.message }; } }
   try { S.board = await api('/api/board'); } catch (e) {}
   if (S.view === 'challenges') $('#view').innerHTML = vChallenges();
 }
@@ -957,7 +957,8 @@ function fileToJpeg(file, max = 1600) {
 /* الاختبارات */
 function runQuiz(data, meta) {
   if (!data.questions || !data.questions.length) return toast('ما كدرت أجهّز أسئلة، جرّب مرة ثانية.');
-  S.Q = { qs: data.questions, i: 0, score: 0, wrong: [], fixed: [], meta: Object.assign({ subject: '', chapter_id: data.chapter_id || 0, kind: 'normal', title: data.title || '' }, meta), picked: null, done: false, saved: false };
+  if (!data.attempt_id) return toast('جلسة الاختبار غير صالحة. أعد فتح الاختبار.');
+  S.Q = { qs: data.questions, i: 0, score: 0, wrong: [], fixed: [], meta: Object.assign({ subject: '', chapter_id: data.chapter_id || 0, kind: 'normal', title: data.title || '', attempt_id: data.attempt_id || '' }, meta || {}), picked: null, picking: false, saving: false, done: false, saved: false };
   go('quiz');
 }
 const vQuiz = () => '<div id="qbox"></div>';
@@ -973,16 +974,34 @@ function drawQuiz() {
   const ok = Q.picked === q.answer;
   box.innerHTML = `<div class="qh"><button class="back" data-act="back" aria-label="خروج">${IC.close}</button><div class="grow"><div class="bar"><i style="width:${Math.round(100 * Q.i / Q.qs.length)}%"></i></div></div><span class="muted small">${Q.i + 1}/${Q.qs.length}</span></div>
     ${tag}<div class="qtext">${renderInline(q.q)}</div>
-    ${q.options.map((o, i) => { const st = Q.picked == null ? '' : i === q.answer ? 'right' : i === Q.picked ? 'wrong' : ''; return `<button class="opt ${st}" data-act="pick" data-i="${i}" ${Q.picked != null ? 'disabled' : ''}><span class="k">${letters[i]}</span><span>${renderInline(o)}</span></button>`; }).join('')}
+    ${q.options.map((o, i) => { const st = Q.picked == null ? '' : i === q.answer ? 'right' : i === Q.picked ? 'wrong' : ''; return `<button class="opt ${st}" data-act="pick" data-i="${i}" ${Q.picked != null || Q.picking ? 'disabled' : ''}><span class="k">${letters[i]}</span><span>${renderInline(o)}</span></button>`; }).join('')}
+    ${Q.picking ? '<div class="muted small center">جاري التحقق من الإجابة…</div>' : ''}
     ${Q.picked != null ? `<div class="expl"><b class="row" style="color:${ok ? 'var(--ok)' : 'var(--bad)'}">${ok ? IC.check : IC.x}<span>${ok ? 'صح' : 'غلط'}</span></b>${q.explain ? '<div style="margin-top:4px">' + renderInline(q.explain) + '</div>' : ''}${q.src ? `<div class="src">${IC.book} ${esc(q.src)}</div>` : ''}</div><button class="btn block" data-act="nextQ">${Q.i + 1 === Q.qs.length ? 'إنهاء' : 'التالي'}</button>` : ''}`;
 }
 async function finishQuiz() {
-  const Q = S.Q; Q.done = true; drawQuiz(); hapN(Q.score / Q.qs.length >= .5 ? 'success' : 'warning'); if (Q.saved) return; Q.saved = true;
+  const Q = S.Q;
+  if (!Q || Q.saved || Q.saving) return;
+  if (!Q.meta.attempt_id || Q.picked == null || Q.i + 1 !== Q.qs.length) {
+    return toast('أكمل الإجابة عن كل الأسئلة أولاً.');
+  }
+  Q.saving = true; drawQuiz();
   try {
-    if (Q.meta.kind === 'challenge') { await api('/api/challenge_result', { score: Q.score, total: Q.qs.length, subject: Q.meta.subject }); S.challenge = null; S.board = null; }
-    else { const qr = await api('/api/quiz_result', { subject: Q.meta.subject, chapter_id: Q.meta.chapter_id, score: Q.score, total: Q.qs.length, kind: Q.meta.kind, wrong: Q.wrong.filter(w => !w.mid).map(({ q, options, answer, explain }) => ({ q, options, answer, explain })), fixed: Q.fixed }); if (qr.game) S.game = qr.game; if (qr.stars_gain) toast('+' + qr.stars_gain + ' كوينز من هذا الاختبار'); }
-    const s = await api('/api/init'); S.stats = s.stats; S.perf = s.perf; S.resume = s.resume;
-  } catch (e) { toast('ما قدرت أحفظ نتيجتك: ' + e.message); }
+    const payload = { attempt_id: Q.meta.attempt_id };
+    const result = Q.meta.kind === 'challenge'
+      ? await api('/api/challenge_result', payload)
+      : await api('/api/quiz_result', payload);
+    Q.score = Number(result.score) || 0;
+    Q.saved = true; Q.saving = false; Q.done = true;
+    hapN(Q.score / Q.qs.length >= .5 ? 'success' : 'warning');
+    if (Q.meta.kind === 'challenge') { S.challenge = null; S.board = null; }
+    else { if (result.game) S.game = result.game; if (result.stars_gain) toast('+' + result.stars_gain + ' كوينز من هذا الاختبار'); }
+    drawQuiz();
+    try { const s = await api('/api/init'); S.stats = s.stats; S.perf = s.perf; S.resume = s.resume; }
+    catch (refreshError) { toast('تم حفظ النتيجة، لكن تعذّر تحديث الإحصائيات الآن.'); }
+  } catch (e) {
+    Q.saving = false; drawQuiz();
+    toast('ما قدرت أحفظ نتيجتك: ' + e.message);
+  }
 }
 function pickQuizSubject() {
   sheet(`<div class="h3" style="margin-bottom:4px">أسئلة مخصّصة</div><div class="muted small" style="margin-bottom:12px">اختر المادة أولاً</div>
@@ -1331,9 +1350,27 @@ const ACT = {
   startQuiz: () => { const q = S.cq, topic = (fv('cq_topic') || '').trim(), ids = [...q.ids]; closeSheet(); busy('الأستاذ يجهّز أسئلتك…', async () => { const d = await api('/api/quiz', { subject: q.subject, chapter_ids: ids, topic, count: q.count, type: q.type, mode: 'normal' }); S.f.cq_topic = ''; runQuiz(d, { subject: q.subject, chapter_id: ids.length === 1 && !topic ? ids[0] : 0, kind: ids.length ? 'chapter' : 'normal' }); }); },
   reviewSub: () => busy('أجمع أخطاءك…', async () => runQuiz(await api('/api/review', { subject: S.sub.subject }), { subject: S.sub.subject, kind: 'review' })),
   quickReview: () => busy('أجهّز مراجعة سريعة…', async () => { const d = await api('/api/review', { quick: true }); runQuiz(d, { subject: (S.resume && S.resume.subject) || '', kind: d.kind === 'review' ? 'review' : 'normal' }); }),
-  pick: d => { const Q = S.Q, q = Q.qs[Q.i]; if (Q.picked != null) return; Q.picked = +d.i; const ok = Q.picked === q.answer; if (ok) { Q.score++; if (q.mid) Q.fixed.push(q.mid); } else Q.wrong.push(q); hap(ok ? 'light' : 'heavy'); drawQuiz(); },
-  nextQ: () => { const Q = S.Q; Q.picked = null; if (Q.i + 1 >= Q.qs.length) finishQuiz(); else { Q.i++; drawQuiz(); } window.scrollTo(0, 0); },
-  startChallenge: () => { const c = S.challenge; runQuiz({ questions: c.questions, title: 'أسئلة اليوم' }, { subject: c.subject, kind: 'challenge' }); },
+  pick: async d => {
+    const Q = S.Q, q = Q && Q.qs[Q.i];
+    if (!Q || !q || Q.picked != null || Q.picking || Q.done) return;
+    const selected = Number(d.i);
+    if (!Number.isInteger(selected) || selected < 0 || selected >= q.options.length) return;
+    Q.picking = true; drawQuiz();
+    try {
+      const result = await api('/api/quiz/pick', {
+        attempt_id: Q.meta.attempt_id, index: Q.i, selected
+      });
+      Q.picking = false; Q.picked = selected; q.answer = result.answer;
+      const ok = result.correct === true;
+      if (ok) { Q.score++; if (q.mid) Q.fixed.push(q.mid); }
+      else Q.wrong.push(q);
+      hap(ok ? 'light' : 'heavy'); drawQuiz();
+    } catch (e) {
+      Q.picking = false; drawQuiz(); toast(e.message);
+    }
+  },
+  nextQ: () => { const Q = S.Q; if (!Q) return; if (Q.i + 1 >= Q.qs.length) finishQuiz(); else { Q.picked = null; Q.i++; drawQuiz(); } window.scrollTo(0, 0); },
+  startChallenge: () => { const c = S.challenge; if (!c || c.done || !c.attempt_id) return toast('تحدّي اليوم منجز أو انتهت جلسته.'); runQuiz({ questions: c.questions, title: 'أسئلة اليوم', attempt_id: c.attempt_id }, { subject: c.subject, kind: 'challenge' }); },
   reloadChallenge: () => { S.challenge = null; render(); },
   opinion: d => showOpinion(d),
   saveProfile: () => busy('جاري الحفظ…', async () => { const p = { grade: $('#pf-grade').value, preferred_subject: $('#pf-subj').value, hide_lb: $('#pf-hide').checked }; await api('/api/profile', p); Object.assign(S.user, p); toast('تم الحفظ'); }),
