@@ -48,7 +48,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 {"decision": {"unexpected": "object"}},
                 {"decision": "answered", "stage_status": {"answer": "ok"}},
             ]
-            events.write_text("\\n".join(json.dumps(row) for row in rows) + "\\n", encoding="utf-8")
+            events.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
             result = build_metrics(events)
             self.assertEqual(result["total_questions"], 3)
             self.assertEqual(result["answered"], 1)
