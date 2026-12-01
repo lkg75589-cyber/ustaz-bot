@@ -2095,7 +2095,7 @@ Object.assign(ACT, {
   stLoad: () => { S.stl = null; if (S.view === 'admin') render(); api('/api/admin/stars_list', { q: (fv('st_q') || '').trim() }).then(r => { S.stl = r.users; if (S.view === 'admin') render(); }).catch(e => toast(e.message)); },
   stAdj: d => { const n = parseInt(fv('st_n'), 10) || 50; return busy('…', async () => { const r = await api('/api/admin/stars', { id: +d.id, delta: (+d.s) * n }); const u = (S.stl || []).find(x => x.id === r.id); if (u) u.stars = r.stars; toast((+d.s > 0 ? 'أُضيف ' : 'خُصم ') + n + ' نجمة. الرصيد ' + r.stars); render(); }); },
   stDirect: d => { const id = parseInt(fv('st_id'), 10), n = parseInt(fv('st_n'), 10) || 50; if (!id) return toast('اكتب رقم الطالب'); return busy('…', async () => { const r = await api('/api/admin/stars', { id, delta: (+d.s) * n }); toast('الرصيد الجديد ' + r.stars); S.stl = null; ACT.stLoad(); }); },
-  admTab: d => { S.admTab = d.t; if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); if (d.t === 'stars' && !S.stl) ACT.stLoad(); }
+  admTab: d => { S.admTab = d.t; if (d.t === 'traces') { S.qtr = null; S.qtrErr = ''; S.qtrace = null; S.qtrL = 0; } if (d.t === 'qbank') { S.qbk = null; S.qbf = null; } render(); if (d.t === 'stars' && !S.stl) ACT.stLoad(); }
 });
 function ytFill() {
   const d = S.yt.data, b = S.view === 'yt' && $('#ytbody'); if (!b || !d) return;
