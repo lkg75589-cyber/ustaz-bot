@@ -68,7 +68,7 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
     def test_tatweel_and_persian_keyboard_letters_are_normalized(self):
         detect = self.helpers["guess_subject"]
         self.assertEqual(detect("عرف جهاز كولـجي"), "biology")
-        self.assertEqual(detect("عرف جهاز کولي"), "biology")
+        self.assertEqual(detect("عرف جهاز کولجی"), "biology")
 
     def test_explicit_subject_remains_authoritative(self):
         resolve = self.helpers["resolve_study_subject"]
