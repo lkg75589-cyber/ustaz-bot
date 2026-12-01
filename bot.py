@@ -5375,6 +5375,11 @@ def _download_official_book_to_temp(book):
         session.close()
 
 
+_BOOK_REJECT_MARKERS = (
+    "دليل المدرس", "دليل المعلم", "دليل مدرس", "دليل معلم",
+    "المتميزين", "للمتميزين", "متميزين",
+)
+
 _BOOK_MARKERS = {
     "math": ("رياضيات", "mathematics", "math"),
     "physics": ("فيزياء", "physics"),
@@ -5402,6 +5407,8 @@ def _validate_official_book_pdf(path, book):
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
         sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
         normal = ar_norm(sample)
+        if normal.strip() and any(ar_norm(x) in normal for x in _BOOK_REJECT_MARKERS):
+            raise RuntimeError("الملف دليل مدرس أو نسخة المتميزين، وليس كتاب الطالب.")
         markers = _BOOK_MARKERS.get(book["subject"], ())
         if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
             raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
