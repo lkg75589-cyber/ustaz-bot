@@ -3192,8 +3192,11 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         if len(toks) >= 3 and len(question) <= 300:
             ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
             fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
-            fx = fixed_get(fk)
+            # تصحيحات المالك بلا مقاطع كتابية لا تتجاوز بوابة المنهج للمواد العلمية.
+            fx = fixed_get(fk) if subject not in SIXTH_SCIENTIFIC_SUBJECTS else None
             got = (fx, []) if fx else cache_get(ck)
+            if got and subject in SIXTH_SCIENTIFIC_SUBJECTS and not textbook_cache_is_safe(got[1]):
+                got = None
             if got:
                 ans, hits = got
                 source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
