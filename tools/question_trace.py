@@ -62,7 +62,7 @@ def _clean_sources(hits):
         if not isinstance(hit, dict):
             continue
         item = {}
-        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref"):
+        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref", "sid", "kind"):
             value = hit.get(key)
             if isinstance(value, (str, int, float)) and value != "":
                 item[key] = str(value)[:300] if isinstance(value, str) else value
@@ -161,9 +161,11 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
         row["current_stage_key"] = event["key"]
         row["updated_at"] = _now_iso(now)
         row["elapsed_ms"] = max(0, int((now - float(row.get("ts", now) or now)) * 1000))
-        row.setdefault("stages", []).append({"key": event["key"], "label": event["label"],
-            "status": event["status"], "elapsed_ms": event["elapsed_ms"],
-            "provider": safe.get("provider", "")})
+        stages = row.setdefault("stages", [])
+        stages.append({"key": event["key"], "label": event["label"], "status": event["status"],
+                       "elapsed_ms": event["elapsed_ms"], "provider": safe.get("provider", "")})
+        if len(stages) > _MAX_EVENTS:
+            del stages[:-_MAX_EVENTS]
         if event["key"] in ("provider_attempt", "provider_model_attempt"):
             attempts = row.setdefault("provider_attempts", [])
             attempts.append({
