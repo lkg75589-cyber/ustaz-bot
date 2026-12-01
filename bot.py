@@ -3114,11 +3114,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     """المسار الرئيسي: كاش ← بحث في الكتب (بفلتر صلة) ← ذاكرة هذا الطالب فقط ← النموذج. يرجع (answer, hits)."""
     hits = []
     intent = "study" if from_image else classify_intent(question)
+    _trace_event("intent", "تصنيف السؤال", "ok", "نوع الطلب: " + intent, meta={"intent": intent})
     if intent == "chat":
+        _trace_event("chat_route", "مسار المحادثة المباشرة", "running", "السؤال مصنّف كمحادثة وليس سؤال منهجي.")
         a = chat_reply(uid, question, channel, name, chat_id, save, history_before_id=history_before_id)
         _META.v = {"kind": "chat", "q": question, "prov": getattr(_LAST, "v", "")}
+        _trace_event("chat_route", "اكتمال مسار المحادثة", "ok", "تم إنتاج الرد.", meta={"provider": getattr(_LAST, "v", "")})
         return a, []
     subject = resolve_study_subject(subject, question)
+    _trace_event("subject", "تحديد المادة", "ok" if subject else "partial",
+                 "المادة: " + (subj_name(subject) if subject else "لم تُحدد بعد."),
+                 meta={"subject": subject})
     kind = None if (intent == "follow" or from_image) else q_kind(question)
     src = "miniapp" if channel == "app" else "telegram"
 
@@ -3136,22 +3142,31 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             intent = "follow"
             curriculum_catalogue_followup = True
 
-    # ── كاش الأسئلة المكررة (أسئلة مستقلة فقط، وتتغيّر مفاتيحه تلقائياً إذا تغيّرت تعليمات المالك) ──
+    # ── كاش الأسئلة المكررة ──
     ck = None; fk = None
-    if not (nocache or multi or from_image or group or intent == "follow") and cache_on():
+    cache_allowed = not (nocache or multi or from_image or group or intent == "follow") and cache_on()
+    if cache_allowed:
+        _trace_event("cache_lookup", "البحث عن جواب محفوظ", "running", "يفحص أولاً تصحيح المالك ثم الكاش.")
         toks = sorted(set(tokens(question)))
         if len(toks) >= 3 and len(question) <= 300:
             ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
             fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
-            fx = fixed_get(fk)                       # جواب صحّحه المالك: يتقدّم على الكاش والموديل
+            fx = fixed_get(fk)
             got = (fx, []) if fx else cache_get(ck)
             if got:
                 ans, hits = got
+                source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
+                _trace_event("cache_lookup", "العثور على جواب محفوظ", "success", "تم اختيار الجواب من " + source_name + "؛ لذلك لن نرسل السؤال إلى المزوّدين.", meta={"cache": source_name})
                 _META.v = {"kind": kind, "q": question, "prov": "fixed" if fx else "cache", "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in hits]}
                 if save:
                     db_save_message(uid, "user", shown or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
                 touch_activity(uid, 1)
                 return ans, hits
+            _trace_event("cache_lookup", "نتيجة البحث في الذاكرة", "empty", "لم يوجد جواب محفوظ مطابق؛ ننتقل إلى فهرس الكتب.")
+        else:
+            _trace_event("cache_lookup", "تجاوز فحص الذاكرة", "skipped", "السؤال أقصر من شروط البحث عن جواب مكرر.")
+    else:
+        _trace_event("cache_lookup", "تجاوز فحص الذاكرة", "skipped", "الكاش غير مسموح لهذا النوع من الطلب أو معطّل.")
 
     chat_source = "miniapp" if channel == "app" else "telegram"
     squery = question
@@ -3163,8 +3178,10 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     subject = resolve_study_subject(subject, squery)
     # أسئلة الفهرس تُجاب من بيانات الفهرس المحدودة أو تطلب توضيحاً؛ لا تمر إلى تخمين النموذج.
     if not from_image and (intent != "follow" or curriculum_subject_reply or curriculum_catalogue_followup):
+        _trace_event("curriculum_index", "فحص فهرس المنهج", "running", "يفحص هل السؤال من نوع بيانات الفهرس المباشر.")
         catalogue_answer = curriculum_catalogue_response(squery, subject)
         if catalogue_answer is not None:
+            _trace_event("curriculum_index", "الإجابة من فهرس المنهج", "success", "تمت الإجابة من بيانات الفهرس دون استدعاء نموذج.")
             if save:
                 db_save_message(uid, "user", shown or question, src, chat_id)
                 db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
@@ -3172,18 +3189,28 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                        "ck": None, "fk": None, "subject": subject, "hits": []}
             touch_activity(uid, 1)
             return catalogue_answer, []
+        _trace_event("curriculum_index", "فهرس المنهج لا يحسم السؤال", "empty", "لا توجد إجابة فهرسية مباشرة؛ نتابع إلى البحث في الكتاب.")
     qtype = question_type(question)
     search_failed = False
+    search_started = time.time()
+    _trace_event("textbook_search", "البحث في الكتب المدرسية", "running", "يبحث عن مقاطع مرتبطة بالسؤال داخل كتب المادة.")
     try:
         hits = _relevant_hits(search_textbook_chunks(squery[:400], subject, 5, qtype))
     except Exception as e:
         log.warning("textbook search failed: %s", e)
         hits = []
         search_failed = True
+    search_ms = int((time.time() - search_started) * 1000)
+    source_titles = [str(h.get("title") or h.get("book") or h.get("source") or "مصدر")[:100] for h in hits[:8]]
+    _trace_event("textbook_search", "نتيجة البحث في الكتب", "error" if search_failed else ("success" if hits else "empty"),
+                 ("تعذّر البحث: " if search_failed else ("تم العثور على " + str(len(hits)) + " مقطعاً: " if hits else "لم يعثر على مقاطع مناسبة؛ سنحوّل المسار إلى المعرفة العامة. ")) + (", ".join(source_titles) if hits else ""),
+                 search_ms, {"source_count": len(hits), "source_titles": source_titles})
     if search_failed:
         log.warning("textbook index unavailable; continue with model fallback")
     # غياب مقطع الكتاب لا يمنع الإجابة؛ يتحول الطلب إلى مسار المعرفة العامة مع توضيح المصدر.
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
+    context_started = time.time()
+    _trace_event("context_build", "تجهيز سياق الإجابة", "running", "يجمع تعليمات المنهج والمادة والمقاطع المسترجعة.")
     system = build_system(uid, subject, channel, name, group, generic=generic)
     # لا نمرّر محادثة الموضوع السابق إلى سؤال دراسي مستقل؛ السياق السابق للمتابعات الصريحة فقط.
     history = []
@@ -3201,7 +3228,12 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     else:
         user_msg += "\n" + textbook_fallback_instruction(search_failed)
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
+    _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
+                 f"تم تجهيز السؤال مع {len(hits)} مقطعاً مرجعياً.", int((time.time() - context_started) * 1000),
+                 {"source_count": len(hits), "subject": subject})
     t0 = time.time()
+    _trace_event("answer_generation", "إرسال السؤال إلى الذكاء الاصطناعي", "running",
+                 "تبدأ تجربة المزوّدين بالتتابع، ويتوقف المسار عند أول جواب صالح.")
     try:
         ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
