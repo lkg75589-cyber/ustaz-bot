@@ -9294,7 +9294,7 @@ def quiz_attempt_consume(uid, attempt_id, expected_kind="quiz"):
 def quiz_public_questions(questions):
     """Never send the answer key to the browser before a student locks an option."""
     return [
-        {key: value for key, value in question.items() if key not in ("answer", "qid")}
+        {key: value for key, value in question.items() if key not in ("answer", "qid", "mid")}
         for question in questions if isinstance(question, dict)
     ]
 
