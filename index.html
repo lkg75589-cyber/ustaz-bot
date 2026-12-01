@@ -1021,17 +1021,60 @@ function admPrices() {
   const gs = []; p.forEach(i => { if (!gs.includes(i.group)) gs.push(i.group); });
   return '<div class="muted small" style="margin-bottom:8px">عدّل السعر واضغط حفظ. «أصلي» يرجّع السعر الافتراضي.</div>' + gs.map(g => { const pct = g.startsWith('نسب'); return `<div class="h2">${esc(g)}</div><div class="card">${p.filter(i => i.group === g).map(i => `<div class="li"><div class="t">${esc(i.name)}<div class="muted small">${i.custom ? 'معدّل · الأصلي ' + i.base : 'السعر الأصلي'}</div></div><input type="number" inputmode="numeric" class="prin" data-pid="${esc(i.id)}" value="${i.price}" style="max-width:84px">${pct ? '<span class="muted">%</span>' : ''}<button class="chip on" data-act="prSave" data-id="${esc(i.id)}">حفظ</button>${i.custom ? `<button class="chip" data-act="prReset" data-id="${esc(i.id)}">أصلي</button>` : ''}</div>`).join('')}</div>`; }).join('');
 }
+let _tracePollTimer = null;
+let _tracePollBusy = false;
+function tracePollSchedule() {
+  if (_tracePollTimer || !(S.view === 'admin' && S.admTab === 'traces')) return;
+  _tracePollTimer = setTimeout(async () => {
+    _tracePollTimer = null;
+    if (!(S.view === 'admin' && S.admTab === 'traces') || _tracePollBusy) return;
+    _tracePollBusy = true;
+    try {
+      if (S.qtrace && S.qtrace.id) {
+        const r = await api('/api/admin/question-traces?id=' + encodeURIComponent(S.qtrace.id), undefined, 12000);
+        if (r.trace) S.qtrace = r.trace;
+      } else {
+        const r = await api('/api/admin/question-traces?limit=100', undefined, 12000);
+        S.qtr = Array.isArray(r.items) ? r.items : [];
+        S.qtrErr = '';
+      }
+    } catch (e) {
+      if (!S.qtrErr) S.qtrErr = e.message;
+    } finally {
+      _tracePollBusy = false;
+    }
+    if (S.view === 'admin' && S.admTab === 'traces') {
+      render();
+      tracePollSchedule();
+    }
+  }, 2500);
+}
 function admTraces() {
+  tracePollSchedule();
   if (S.qtrace) {
     const t = S.qtrace;
-    const status = { ok: 'تم', partial: 'جزئي', empty: 'فارغ', missing: 'غير متوفر', error: 'خطأ', unknown: 'غير معروف', success: 'نجح', failed: 'فشل', skipped: 'تخطّاه النظام' };
-    return `<div class="row between" style="margin-bottom:10px"><button class="chip" data-act="traceBack">← رجوع للسجل</button><span class="muted small">${esc(t.id || '')}</span></div>
-      <div class="card"><div class="h2">السؤال</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.question || '')}</div>
-      <div class="muted small" style="margin-top:8px">${esc(t.created_at || '')} · ${esc(t.subject || 'المادة غير محددة')} · ${esc(t.channel || '')}</div></div>
-      <div class="h2">مسار المعالجة</div><div class="card">${(t.stages || []).map((s,n)=>`<div class="li"><span class="badge">${n+1}</span><div class="t">${esc(s.label || s.key)}<div class="muted small">${esc(status[s.status] || s.status || '')}${s.provider ? ' · '+esc(s.provider) : ''}${s.elapsed_ms != null ? ' · '+s.elapsed_ms+' ms' : ''}</div></div></div>`).join('')}</div>
-      <div class="h2">بوابات الذكاء الاصطناعي</div><div class="card">${(t.provider_attempts || []).map((p,n)=>`<div class="li"><span class="badge">${n+1}</span><div class="t">${p.part > 1 ? 'جزء '+p.part+' · ' : ''}${esc(p.provider || 'مزود')}<div class="muted small">${esc(status[p.status] || p.status || '')} · ${p.elapsed_ms || 0} ms</div></div></div>`).join('') || '<div class="empty">لا توجد محاولات مزوّد مسجلة (قد يكون الجواب من الكاش أو الفهرس).</div>'}</div>
-      <div class="h2">المصادر المسترجعة (${t.source_count || 0})</div><div class="card">${(t.sources || []).map(x=>`<div class="li"><div class="t">${esc(x.title || x.book || x.source || 'مصدر')}${x.page ? '<div class="muted small">صفحة '+esc(x.page)+'</div>' : ''}${x.excerpt ? '<div class="muted small" style="white-space:pre-wrap;margin-top:5px">'+esc(x.excerpt)+'</div>' : ''}</div></div>`).join('') || '<div class="empty">ماكو مصادر مسجلة لهذا السؤال.</div>'}</div>
-      <div class="h2">الجواب النهائي</div><div class="card" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.answer || 'لم ينتج جواب.')}</div>`;
+    const status = { ok: 'تم', partial: 'جزئي', empty: 'لم يُعثر', missing: 'غير متوفر', error: 'خطأ',
+      unknown: 'غير معروف', success: 'نجح', failed: 'فشل', skipped: 'تم التجاوز', running: 'قيد التنفيذ' };
+    const events = Array.isArray(t.events) ? t.events : (t.stages || []);
+    const live = t.status === 'running';
+    const providerEvents = events.filter(e => ['provider_start','provider_attempt','provider_model_attempt','provider_not_needed'].includes(e.key));
+    const eventHTML = events.map((e,n) => {
+      const meta = e.meta || {};
+      const extras = [meta.provider, meta.model, meta.key_index ? 'المفتاح '+meta.key_index : '', e.part ? 'السؤال '+e.part+(e.total ? ' من '+e.total : '') : ''].filter(Boolean).join(' · ');
+      const badge = e.status === 'success' || e.status === 'ok' ? '✓' : e.status === 'failed' || e.status === 'error' ? '✕' : e.status === 'running' ? '…' : e.status === 'skipped' ? '↷' : '·';
+      return '<div class="li" style="align-items:flex-start"><span class="badge">'+badge+' '+(n+1)+'</span><div class="t">'+esc(e.label || e.key || 'خطوة')+
+        '<div class="muted small">'+esc(status[e.status] || e.status || '')+(extras ? ' · '+esc(extras) : '')+(e.elapsed_ms != null ? ' · '+e.elapsed_ms+' ms' : '')+'</div>'+
+        (e.detail ? '<div style="font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px">'+esc(e.detail)+'</div>' : '')+'</div></div>';
+    }).join('');
+    return '<div class="row between" style="margin-bottom:10px"><button class="chip" data-act="traceBack">← رجوع للسجل</button><span class="muted small">'+esc(t.id || '')+'</span></div>'+
+      '<div class="card"><div class="h2">السؤال</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(t.question || '')+'</div>'+
+      '<div class="muted small" style="margin-top:8px">'+esc(t.created_at || '')+' · '+esc(t.subject || 'المادة غير محددة')+' · '+esc(t.channel || '')+'</div></div>'+
+      (live ? '<div class="card" style="margin-top:10px;border:1px solid var(--pri)"><b>⏳ المسار يعمل الآن</b><div class="muted small" style="margin-top:5px">الخطوة الحالية: '+esc(t.current_stage || 'قيد المعالجة')+' · '+(Math.round((t.elapsed_ms || 0)/100)/10)+' ث</div></div>' :
+        '<div class="card" style="margin-top:10px"><b>'+(t.status === 'error' ? 'انتهى المسار بخطأ' : 'اكتمل مسار السؤال')+'</b><div class="muted small" style="margin-top:5px">المدة الكلية: '+(Math.round((t.elapsed_ms || 0)/100)/10)+' ث · المصادر: '+(t.source_count || 0)+'</div></div>')+
+      '<div class="h2">خط سير السؤال بالكامل ('+events.length+' خطوة)</div><div class="card">'+(eventHTML || '<div class="empty">لم تُسجّل خطوات بعد.</div>')+'</div>'+
+      '<div class="h2">مسارات الذكاء الاصطناعي ('+providerEvents.length+')</div><div class="card">'+(providerEvents.map((e,n)=>'<div class="li"><span class="badge">'+(n+1)+'</span><div class="t">'+esc(e.label || e.key)+'<div class="muted small">'+esc(status[e.status] || e.status || '')+' · '+esc((e.meta || {}).provider || '')+' '+esc((e.meta || {}).model || '')+'</div>'+(e.detail ? '<div class="muted small" style="white-space:pre-wrap">'+esc(e.detail)+'</div>' : '')+'</div></div>').join('') || '<div class="empty">لم يبدأ مسار مزوّد بعد.</div>')+'</div>'+
+      '<div class="h2">المصادر المسترجعة ('+(t.source_count || 0)+')</div><div class="card">'+((t.sources || []).map(x=>'<div class="li"><div class="t">'+esc(x.title || x.book || x.source || 'مصدر')+(x.page ? '<div class="muted small">صفحة '+esc(x.page)+'</div>' : '')+(x.excerpt ? '<div class="muted small" style="white-space:pre-wrap;margin-top:5px">'+esc(x.excerpt)+'</div>' : '')+'</div></div>').join('')) || '<div class="empty">ماكو مصادر مسجلة لهذا السؤال.</div>')+'</div>'+
+      '<div class="h2">الجواب النهائي</div><div class="card" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(t.answer || (live ? 'ينتظر اكتمال التوليد…' : 'لم ينتج جواب.'))+'</div>';
   }
   if (!S.qtr && !S.qtrL) {
     S.qtrL = 1;
@@ -1041,13 +1084,14 @@ function admTraces() {
   if (S.qtrL) return '<div class="empty">جاري تحميل سجل الأسئلة…</div>';
   if (S.qtrErr) {
     const moduleMissing = /وحدة تتبع الأسئلة غير مثبتة/.test(S.qtrErr);
-    return '<div class="card"><div class="danger" style="font-weight:800;margin-bottom:8px">تعذّر تحميل سجل الأسئلة</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(S.qtrErr)+'</div>' +
-      (moduleMissing ? '<div class="muted small" style="margin-top:10px">الحل: تأكد من وجود الملف <b dir="ltr">tools/question_trace.py</b> داخل مجلد المشروع على Wispbyte، ثم أعد تشغيل البوت.</div>' : '<div class="muted small" style="margin-top:10px">تأكد أن البوت يعمل وأن الجلسة ما زالت صالحة.</div>') +
+    return '<div class="card"><div class="danger" style="font-weight:800;margin-bottom:8px">تعذّر تحميل سجل الأسئلة</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(S.qtrErr)+'</div>'+
+      (moduleMissing ? '<div class="muted small" style="margin-top:10px">الحل: تأكد من وجود الملف <b dir="ltr">tools/question_trace.py</b> داخل مجلد المشروع على Wispbyte، ثم أعد تشغيل البوت.</div>' : '<div class="muted small" style="margin-top:10px">تأكد أن البوت يعمل وأن الجلسة ما زالت صالحة.</div>')+
       '<button class="chip on" style="margin-top:12px" data-act="traceRefresh">إعادة المحاولة</button></div>';
   }
   const rows = S.qtr || [];
-  return '<div class="row between"><div class="muted small">تفاصيل خاصة بالمالك · الاحتفاظ 7 أيام</div><button class="chip" data-act="traceRefresh">تحديث</button></div>' +
-    (rows.map(x=>`<button class="card row" style="width:100%;text-align:start;margin-top:8px" data-act="traceOpen" data-id="${esc(x.id)}"><span class="badge">${esc(x.id)}</span><span class="grow"><span class="t">${esc(x.question || 'سؤال')}</span><span class="muted small" style="display:block">${esc(x.created_at || '')} · ${esc(x.subject || 'غير محدد')} · ${esc(x.provider || 'المزوّد غير محدد')}</span></span><span class="chip">${x.elapsed_ms || 0} ms</span></button>`).join('') || '<div class="empty">ماكو أسئلة مسجلة بعد. راح تظهر الأسئلة الجديدة بعد تحديث البوت.</div>');
+  return '<div class="card"><b>التتبع المباشر لمسارات الإجابة</b><div class="muted small" style="margin-top:5px">يُحدّث الموقع القائمة كل 2.5 ثانية، ويعرض السؤال أثناء تنفيذه وبعد اكتماله.</div></div>'+
+    '<div class="row between" style="margin-top:10px"><div class="muted small">تفاصيل خاصة بالمالك · الاحتفاظ 7 أيام</div><button class="chip" data-act="traceRefresh">تحديث</button></div>'+
+    (rows.map(x=>'<button class="card row" style="width:100%;text-align:start;margin-top:8px" data-act="traceOpen" data-id="'+esc(x.id)+'"><span class="badge">'+(x.status === 'running' ? '…' : x.status === 'error' ? '✕' : '✓')+'</span><span class="grow"><span class="t">'+esc(x.question || 'سؤال')+'</span><span class="muted small" style="display:block">'+esc(x.created_at || '')+' · '+esc(x.subject || 'غير محدد')+' · '+esc(x.status === 'running' ? ('جاري: '+(x.current_stage || 'قيد التنفيذ')) : (x.provider || 'المزوّد غير محدد'))+'</span></span><span class="chip">'+(Math.round((x.elapsed_ms || 0)/100)/10)+'ث</span></button>').join('') || '<div class="empty">ماكو أسئلة مسجلة بعد. أرسل سؤالاً جديداً للبوت حتى تشوف مساره خطوة بخطوة.</div>');
 }
 function vAdmin() {
   const a = S.adm; if (!a) return '';
