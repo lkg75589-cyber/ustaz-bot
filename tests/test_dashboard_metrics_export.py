@@ -40,6 +40,21 @@ class DashboardMetricsExportTests(unittest.TestCase):
             self.assertEqual(result["status"], "awaiting_bot_integration")
             self.assertEqual(result["total_questions"], 0)
 
+    def test_unexpected_json_decision_types_do_not_crash_aggregate_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            rows = [
+                {"decision": ["not", "hashable"], "stage_status": [], "provider_status": {"bad": {"nested": True}}},
+                {"decision": {"unexpected": "object"}},
+                {"decision": "answered", "stage_status": {"answer": "ok"}},
+            ]
+            events.write_text("\\n".join(json.dumps(row) for row in rows) + "\\n", encoding="utf-8")
+            result = build_metrics(events)
+            self.assertEqual(result["total_questions"], 3)
+            self.assertEqual(result["answered"], 1)
+            self.assertEqual(result["candidate_for_review"], 0)
+            self.assertEqual(result["stages"]["answer"], 1)
+
     def test_malformed_lines_are_ignored_and_errors_counted(self):
         with tempfile.TemporaryDirectory() as tmp:
             events = Path(tmp) / "events.jsonl"
