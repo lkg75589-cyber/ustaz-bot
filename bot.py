@@ -484,6 +484,13 @@ def db_init():
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, event TEXT NOT NULL, details TEXT DEFAULT '', created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,day));
         CREATE TABLE IF NOT EXISTS quiz_results(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, subject TEXT, score INTEGER NOT NULL, total INTEGER NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS quiz_attempts(
+            id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, subject TEXT NOT NULL,
+            chapter_id INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL,
+            questions TEXT NOT NULL, created_at TEXT NOT NULL,
+            consumed INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_created
+            ON quiz_attempts(user_id,created_at);
         CREATE TABLE IF NOT EXISTS chapters(id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL, title TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0, UNIQUE(subject,title));
         CREATE TABLE IF NOT EXISTS teachers(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, subject TEXT, youtube_url TEXT DEFAULT '',
             notes TEXT DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
@@ -9111,8 +9118,124 @@ def api_chat_edit(uid, user, body):
 def api_chat_regenerate(uid, user, body):
     return _rerun_last_chat_answer(uid, user, body)
 
+QUIZ_ATTEMPT_TTL = timedelta(hours=4)
+
+
+def quiz_attempt_create(uid, subject, chapter_id, kind, questions):
+    """Stores the answer key and quiz context server-side; the client receives only an opaque attempt id."""
+    if not isinstance(questions, list) or not 1 <= len(questions) <= 10:
+        return None
+    if kind not in ("normal", "chapter", "review", "challenge"):
+        return None
+    clean = []
+    for item in questions:
+        if not isinstance(item, dict):
+            return None
+        options = item.get("options")
+        if not isinstance(options, list) or not 2 <= len(options) <= 5:
+            return None
+        try:
+            answer = int(item.get("answer"))
+            mid = int(item.get("mid") or 0)
+            qid = int(item.get("qid") or 0)
+        except (TypeError, ValueError):
+            return None
+        if not 0 <= answer < len(options):
+            return None
+        clean.append({
+            "q": str(item.get("q") or "")[:700],
+            "options": [str(option)[:200] for option in options],
+            "answer": answer,
+            "explain": str(item.get("explain") or "")[:500],
+            "mid": mid if mid > 0 else 0,
+            "qid": qid if qid > 0 else 0,
+        })
+    attempt_id = secrets.token_urlsafe(24)
+    created_at = now_iso()
+    clean_subject = subject if subject in SUBJECTS else "general"
+    try:
+        clean_chapter = max(0, int(chapter_id or 0))
+    except (TypeError, ValueError):
+        clean_chapter = 0
+    with db() as con:
+        cutoff = (datetime.utcnow() - QUIZ_ATTEMPT_TTL).isoformat(timespec="seconds")
+        con.execute("DELETE FROM quiz_attempts WHERE created_at < ?", (cutoff,))
+        if kind == "challenge":
+            con.execute(
+                "DELETE FROM quiz_attempts WHERE user_id=? AND kind='challenge' AND consumed=0",
+                (int(uid),),
+            )
+        con.execute(
+            "INSERT INTO quiz_attempts(id,user_id,subject,chapter_id,kind,questions,created_at,consumed) "
+            "VALUES(?,?,?,?,?,?,?,0)",
+            (attempt_id, int(uid), clean_subject, clean_chapter, kind,
+             json.dumps(clean, ensure_ascii=False), created_at),
+        )
+    return attempt_id
+
+
+def quiz_attempt_consume(uid, attempt_id, selections, expected_kind="quiz"):
+    """Consumes one attempt once and calculates the score from the server-held answer key."""
+    attempt_id = str(attempt_id or "").strip()
+    if not attempt_id or len(attempt_id) > 100 or not re.fullmatch(r"[A-Za-z0-9_-]+", attempt_id):
+        return None
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 10:
+        return None
+    with db() as con:
+        row = con.execute(
+            "SELECT * FROM quiz_attempts WHERE id=? AND user_id=? AND consumed=0",
+            (attempt_id, int(uid)),
+        ).fetchone()
+        if not row:
+            return None
+        if expected_kind == "challenge" and row["kind"] != "challenge":
+            return None
+        if expected_kind == "quiz" and row["kind"] == "challenge":
+            return None
+        try:
+            created_at = datetime.fromisoformat(row["created_at"])
+            questions = json.loads(row["questions"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
+        if datetime.utcnow() - created_at > QUIZ_ATTEMPT_TTL:
+            con.execute("DELETE FROM quiz_attempts WHERE id=? AND user_id=?", (attempt_id, int(uid)))
+            return None
+        if not isinstance(questions, list) or len(questions) != len(selections):
+            return None
+        chosen = []
+        for index, question in enumerate(questions):
+            selected = selections[index]
+            options = question.get("options") if isinstance(question, dict) else None
+            if (isinstance(selected, bool) or not isinstance(selected, int)
+                    or not isinstance(options, list) or not 0 <= selected < len(options)):
+                return None
+            chosen.append(selected)
+        cur = con.execute(
+            "UPDATE quiz_attempts SET consumed=1 WHERE id=? AND user_id=? AND consumed=0",
+            (attempt_id, int(uid)),
+        )
+        if cur.rowcount != 1:
+            return None
+    score = sum(selected == int(question["answer"]) for question, selected in zip(questions, chosen))
+    wrong = [
+        {key: question[key] for key in ("q", "options", "answer", "explain") if key in question}
+        for question, selected in zip(questions, chosen)
+        if selected != int(question["answer"]) and not question.get("mid")
+    ]
+    fixed = [
+        int(question["mid"])
+        for question, selected in zip(questions, chosen)
+        if selected == int(question["answer"]) and question.get("mid")
+    ]
+    return {
+        "score": score, "total": len(questions), "subject": row["subject"],
+        "chapter_id": int(row["chapter_id"] or 0), "kind": row["kind"],
+        "wrong": wrong, "fixed": fixed,
+    }
+
+
 def api_quiz(uid, user, body):
-    """اختبارات من بنك الأسئلة المعتمد فقط؛ لا نولّد أسئلة غير مراجعة عند الطلب."""
+    """اختبارات من بنك الأسئلة المعتمد فقط؛ تُحفظ مفاتيح الإجابة بجانب الخادم للتحقق من النتيجة."""
     subject = _subj(body)
     if not subject:
         return err("اختر المادة أولاً.")
@@ -9124,7 +9247,6 @@ def api_quiz(uid, user, body):
         return err("عدد الأسئلة غير صالح.")
     if not 3 <= count <= 10:
         return err("عدد الأسئلة يجب أن يكون بين 3 و10.")
-
     raw_ids = body.get("chapter_ids")
     if not isinstance(raw_ids, list):
         raw_ids = [body.get("chapter_id")] if body.get("chapter_id") else []
@@ -9136,7 +9258,6 @@ def api_quiz(uid, user, body):
         if chapter and chapter["subject"] == subject and chapter["id"] not in chapter_ids:
             chapter_ids.append(chapter["id"])
             chapter_titles.append(chapter["title"])
-
     custom_topic = str(body.get("topic") or "").strip()[:150]
     topic = "، ".join(chapter_titles + ([custom_topic] if custom_topic else []))
     questions = qb_pick(subject, topic, count, uid=uid, strict_topic=bool(topic))
@@ -9145,18 +9266,18 @@ def api_quiz(uid, user, body):
             "ماكو أسئلة معتمدة متاحة لهذا الاختيار حالياً. جرّب فصلاً آخر أو ارجع لاحقاً بعد تحديث بنك الأسئلة.",
             404,
         )
-
     chapter_id = chapter_ids[0] if len(chapter_ids) == 1 and not custom_topic else 0
+    quiz_kind = "chapter" if chapter_ids else "normal"
+    attempt_id = quiz_attempt_create(uid, subject, chapter_id, quiz_kind, questions)
+    if not attempt_id:
+        return err("تعذّر تجهيز جلسة الاختبار الآمنة. أعد المحاولة.", 503)
     set_ctx(uid, subject, chapter_id, topic or subj_name(subject))
     STATS["quizzes"] += 1
     return {
-        "questions": questions,
-        "kind": "book",
-        "grounded": True,
-        "chapter_id": chapter_id,
-        "title": topic or subj_name(subject),
+        "questions": questions, "kind": "book", "grounded": True,
+        "chapter_id": chapter_id, "title": topic or subj_name(subject),
+        "attempt_id": attempt_id,
     }
-
 def _api_quiz_old(uid, user, body):
     subject = _subj(body)
     try: count = max(1, min(10, int(body.get("count") or 5)))
@@ -9185,37 +9306,48 @@ def _api_quiz_old(uid, user, body):
 def api_review(uid, user, body):
     subject = _subj(body)
     qs = mistakes_quiz(uid, subject, 5)
-    if qs: return {"questions": qs, "kind": "review", "grounded": False, "chapter_id": 0, "title": "مراجعة أخطائك"}
-    if not body.get("quick"): return err("ما عندك أخطاء محفوظة بهذه المادة. أي سؤال تغلط فيه يُحفظ هنا للمراجعة 👌", 404)
+    if qs:
+        attempt_id = quiz_attempt_create(uid, subject, 0, "review", qs)
+        if not attempt_id:
+            return err("تعذّر تجهيز جلسة المراجعة الآمنة. أعد المحاولة.", 503)
+        return {
+            "questions": qs, "kind": "review", "grounded": False,
+            "chapter_id": 0, "title": "مراجعة أخطائك", "attempt_id": attempt_id,
+        }
+    if not body.get("quick"):
+        return err("ما عندك أخطاء محفوظة بهذه المادة. أي سؤال تغلط فيه يُحفظ هنا للمراجعة 👌", 404)
     if not subject:
-        ctx = get_ctx(uid); subject = (ctx or {}).get("subject") or random.choice([k for k in SUBJECTS if k != "general"])
+        ctx = get_ctx(uid)
+        subject = (ctx or {}).get("subject") or random.choice([k for k in SUBJECTS if k != "general"])
     return api_quiz(uid, user, {"subject": subject, "count": 5, "type": "mixed"})
-
 def api_quiz_result(uid, user, body):
-    if hit_limited(_API_HITS, ("qr", uid), 20, 3600): return err("حفظت نتائج كثيرة خلال ساعة، حاول لاحقاً.", 429)
-    subject = _subj(body, True) or "general"
-    try:
-        score, total = int(body.get("score")), int(body.get("total"))
-        cid = int(body.get("chapter_id") or 0)
-    except (TypeError, ValueError): return err("بيانات غير صالحة")
-    if not (0 <= score <= total <= 12 and total >= 1): return err("بيانات غير صالحة")
-    kind = body.get("kind") if body.get("kind") in ("chapter", "review", "normal") else "normal"
+    if hit_limited(_API_HITS, ("qr", uid), 20, 3600):
+        return err("حفظت نتائج كثيرة خلال ساعة، حاول لاحقاً.")
+    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), body.get("selections"), "quiz")
+    if not attempt:
+        return err("جلسة الاختبار غير صالحة أو منتهية أو سبق إرسال نتيجتها. ابدأ اختباراً جديداً.", 409)
+    subject, cid = attempt["subject"], attempt["chapter_id"]
+    score, total, kind = attempt["score"], attempt["total"], attempt["kind"]
     with db() as con:
-        con.execute("INSERT INTO quiz_results(user_id,subject,score,total,created_at,chapter_id,kind) VALUES(?,?,?,?,?,?,?)", (uid, subject, score, total, now_iso(), cid or None, kind))
-    wrong = body.get("wrong") if isinstance(body.get("wrong"), list) else []
-    save_mistakes(uid, subject, cid, [w for w in wrong if isinstance(w, dict)])
-    fixed = body.get("fixed") if isinstance(body.get("fixed"), list) else []
-    delete_mistakes(uid, fixed)
+        con.execute(
+            "INSERT INTO quiz_results(user_id,subject,score,total,created_at,chapter_id,kind) VALUES(?,?,?,?,?,?,?)",
+            (uid, subject, score, total, now_iso(), cid or None, kind),
+        )
+    save_mistakes(uid, subject, cid, attempt["wrong"])
+    delete_mistakes(uid, attempt["fixed"])
     touch_activity(uid, score + 2)
     gain = 0
-    try: gain = game_on_quiz(uid, score, total)
-    except Exception as e: log.warning("quiz stars: %s", e)
-    out = {"ok": True, "stars_gain": gain}
+    try:
+        gain = game_on_quiz(uid, score, total)
+    except Exception as exc:
+        log.warning("quiz stars: %s", exc)
+    out = {"ok": True, "score": score, "total": total, "stars_gain": gain}
     if gain:
-        try: out["game"] = game_state(uid)
-        except Exception: pass
+        try:
+            out["game"] = game_state(uid)
+        except Exception:
+            pass
     return out
-
 def _sniff_image(b):
     if b[:3] == b"\xff\xd8\xff": return "image/jpeg"
     if b[:8] == b"\x89PNG\r\n\x1a\n": return "image/png"
@@ -9360,15 +9492,14 @@ def api_challenge(uid, user, body):
             (uid, today_key())
         ).fetchone()
     subject = challenge["subject"]
+    attempt_id = quiz_attempt_create(uid, subject, 0, "challenge", challenge["questions"])
+    if not attempt_id:
+        return err("تعذّر تجهيز جلسة التحدّي الآمنة. أعد المحاولة.", 503)
     return {
-        "day": today_key(),
-        "subject": subject,
-        "name": subj_name(subject),
-        "emoji": SUBJECTS[subject]["emoji"],
-        "questions": challenge["questions"],
-        "done": dict(done) if done else None,
+        "day": today_key(), "subject": subject, "name": subj_name(subject),
+        "emoji": SUBJECTS[subject]["emoji"], "questions": challenge["questions"],
+        "attempt_id": attempt_id, "done": dict(done) if done else None,
     }
-
 def _api_challenge_old(uid, user, body):
     try: c = get_daily_challenge()
     except Busy as e: return err(str(e), 503)
@@ -9379,18 +9510,23 @@ def _api_challenge_old(uid, user, body):
     return {"day": today_key(), "subject": s, "name": subj_name(s), "emoji": SUBJECTS[s]["emoji"], "questions": c["questions"], "done": dict(d) if d else None}
 
 def api_challenge_result(uid, user, body):
-    try: score, total = int(body.get("score")), int(body.get("total"))
-    except (TypeError, ValueError): return err("بيانات غير صالحة")
-    if not (0 <= score <= total <= 10 and total >= 1): return err("بيانات غير صالحة")
+    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), body.get("selections"), "challenge")
+    if not attempt:
+        return err("جلسة التحدّي غير صالحة أو منتهية أو سبق إرسال نتيجتها. أعد فتح التحدّي.", 409)
+    score, total, subject = attempt["score"], attempt["total"], attempt["subject"]
     with db() as con:
-        n = con.execute("INSERT OR IGNORE INTO challenge_done(user_id,day,score,total) VALUES(?,?,?,?)", (uid, today_key(), score, total)).rowcount
-        if n: con.execute("INSERT INTO quiz_results(user_id,subject,score,total,created_at,kind) VALUES(?,?,?,?,?,'challenge')", (uid, body.get("subject") if body.get("subject") in SUBJECTS else "general", score, total, now_iso()))
-    if n: touch_activity(uid, score * 2 + 3)
-    return {"ok": True, "counted": bool(n)}
-
-
-# ── المتصدّرون: دراسة يومي/أسبوعي، نقاط، كوينز ──
-LB_KINDS = {"study_day": ("دراسة اليوم", "د"), "study_week": ("دراسة الأسبوع", "د"), "points": ("النقاط", "نقطة"), "coins": ("الكوينز", "كوينز")}
+        n = con.execute(
+            "INSERT OR IGNORE INTO challenge_done(user_id,day,score,total) VALUES(?,?,?,?)",
+            (uid, today_key(), score, total),
+        ).rowcount
+        if n:
+            con.execute(
+                "INSERT INTO quiz_results(user_id,subject,score,total,created_at,kind) VALUES(?,?,?,?,?,'challenge')",
+                (uid, subject, score, total, now_iso()),
+            )
+    if n:
+        touch_activity(uid, score * 2 + 3)
+    return {"ok": True, "counted": bool(n), "score": score, "total": total}
 def lb_rows(kind, limit=30):
     wk = (baghdad_now() - timedelta(days=6)).strftime("%Y-%m-%d")
     ok = "u.hide_lb=0 AND u.banned=0"
