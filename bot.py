@@ -3027,15 +3027,23 @@ def _record_dashboard_event(result=None, failed=False):
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
     trace_writer = globals().get("_append_question_trace")
-    tracing_enabled = bool(trace_writer) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    begin_trace = globals().get("_begin_question_trace")
+    finish_trace = globals().get("_finish_question_trace")
+    tracing_enabled = bool(trace_writer and begin_trace and finish_trace) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
     if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
         _META.v = {"q": question, "subject": subject}
-    if tracing_enabled:
-        _LAST.trace_attempts = []
     result = None
     failed = False
-    trace_clock = globals().get("time")
-    trace_started = trace_clock.time() if tracing_enabled and trace_clock else None
+    trace_started = time.time() if tracing_enabled else None
+    if tracing_enabled:
+        try:
+            _LAST.trace_attempts = []
+            begin_trace(question, channel, subject)
+            _trace_event("received", "استلام السؤال", "ok", "وصل السؤال إلى محرك الأستاذ.", meta={"route": channel})
+            _trace_event("intent", "تحديد نوع السؤال", "ok", "يجري تحديد مسار السؤال الدراسي أو الحواري.")
+        except Exception:
+            tracing_enabled = False
+            log.warning("could not start private question trace", exc_info=True)
     try:
         if not group and not from_image and classify_intent(question) != "chat":
             result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
@@ -3046,6 +3054,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
         return result
     except Exception:
         failed = True
+        _trace_event("request_error", "فشل مسار السؤال", "error", "انتهى الطلب باستثناء قبل إنتاج الجواب.")
         raise
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
@@ -3054,11 +3063,11 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
             try:
                 trace_meta = dict(getattr(_META, "v", {}) or {})
                 attempts = trace_meta.get("provider_attempts") or list(getattr(_LAST, "trace_attempts", []) or [])
-                if attempts:
+                if attempts and not trace_meta.get("provider_attempts"):
                     trace_meta["provider_attempts"] = attempts
-                trace_writer(question, result, failed, channel, trace_started, trace_meta)
+                finish_trace(result, failed, channel, trace_meta, trace_started)
             except Exception:
-                log.warning("private question trace append failed", exc_info=True)
+                log.warning("private question trace finalize failed", exc_info=True)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
