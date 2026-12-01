@@ -151,7 +151,8 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
 
     def apply(row):
         events = row.setdefault("events", [])
-        event["seq"] = len(events) + 1
+        row["event_seq"] = max(int(row.get("event_seq", 0) or 0), len(events)) + 1
+        event["seq"] = row["event_seq"]
         events.append(event)
         if len(events) > _MAX_EVENTS:
             del events[:-_MAX_EVENTS]
@@ -164,11 +165,14 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
             "status": event["status"], "elapsed_ms": event["elapsed_ms"],
             "provider": safe.get("provider", "")})
         if event["key"] in ("provider_attempt", "provider_model_attempt"):
-            row.setdefault("provider_attempts", []).append({
+            attempts = row.setdefault("provider_attempts", [])
+            attempts.append({
                 "provider": safe.get("provider", ""), "model": safe.get("model", ""),
                 "key_index": safe.get("key_index"), "status": event["status"],
                 "elapsed_ms": event["elapsed_ms"] or 0, "part": event.get("part") or 1,
                 "reason": event["detail"][:300]})
+            if len(attempts) > 100:
+                del attempts[:-100]
     return _mutate_trace(trace_id, apply)
 
 
