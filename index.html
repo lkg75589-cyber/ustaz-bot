@@ -801,7 +801,7 @@ function vChallenges() {
   return `<div class="h1" style="margin-bottom:12px">أسئلة</div>${card}${board}`;
 }
 async function loadChallenges() {
-  if (!S.challenge || S.challenge.error) { try { S.challenge = await api('/api/challenge'); } catch (e) { S.challenge = { error: e.message }; } }
+  if (!S.challenge || S.challenge.error) { try { S.challenge = await api('/api/challenge', {}); } catch (e) { S.challenge = { error: e.message }; } }
   try { S.board = await api('/api/board'); } catch (e) {}
   if (S.view === 'challenges') $('#view').innerHTML = vChallenges();
 }

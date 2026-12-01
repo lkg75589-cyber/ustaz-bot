@@ -9669,8 +9669,8 @@ def api_clear(uid, user, body):
     db_clear_history(uid, 0); db_event(uid, "history_cleared", "miniapp")
     return {"ok": True}
 
-ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list, "/api/challenge": api_challenge}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear, "/api/quiz": api_quiz, "/api/review": api_review, "/api/quiz/pick": api_quiz_pick, "/api/quiz_result": api_quiz_result, "/api/challenge_result": api_challenge_result}
+ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear, "/api/quiz": api_quiz, "/api/review": api_review, "/api/quiz/pick": api_quiz_pick, "/api/quiz_result": api_quiz_result, "/api/challenge_result": api_challenge_result, "/api/challenge": api_challenge}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}
