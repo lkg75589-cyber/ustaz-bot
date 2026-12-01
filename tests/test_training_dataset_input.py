@@ -30,7 +30,7 @@ class TrainingDatasetInputTests(unittest.TestCase):
             load_records(path, "train")
 
     def test_rejects_malformed_json_with_line_number(self):
-        path = self._file('{"split":"train","text":"ok"}\nnot-json\n')
+        path = self._file('{"split":"train","text":"هذا نص تدريب صالح وطويل بما يكفي للاختبار."}\nnot-json\n')
         with self.assertRaisesRegex(ValueError, "line 2"):
             load_records(path, "train")
 
