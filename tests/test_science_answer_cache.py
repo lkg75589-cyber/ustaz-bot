@@ -12,7 +12,7 @@ def load_policy():
         item for item in tree.body
         if isinstance(item, ast.FunctionDef) and item.name == "_answer_cache_allowed"
     )
-    namespace = {"SIXTH_SCIENTIFIC_SUBJECTS": {"physics", "chemistry", "biology", "math"}}
+    namespace = {"SIXTH_SCIENTIFIC_SUBJECTS": {"math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"}}
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["_answer_cache_allowed"]
 
