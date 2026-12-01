@@ -3008,7 +3008,8 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
         _LAST.trace_attempts = []
     result = None
     failed = False
-    trace_started = time.time()
+    trace_clock = globals().get("time")
+    trace_started = trace_clock.time() if tracing_enabled and trace_clock else None
     try:
         if not group and not from_image and classify_intent(question) != "chat":
             result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
