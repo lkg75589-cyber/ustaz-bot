@@ -3452,7 +3452,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             hits = hits[:1]
     if channel == "app": ans = normalize_math(ans)
     _trace_event("answer_validation", "مراجعة ربط الجواب بالمصادر", "ok" if hits else "partial",
-                 ("تم الاحتفاظ بالمصادر التي استشهد بها النموذج." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
+                 ("تم ربط سجل السؤال بأقوى مقطع مسترجع اجتاز بوابة الصلة." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
                  meta={"source_count": len(hits)})
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
     if generic and ck and hits and len(ans) >= 80:
