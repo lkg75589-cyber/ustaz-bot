@@ -315,6 +315,42 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertNotIn("def textbook_search_error_answer", source)
 
 
+class CapacitorChargingRetrievalTests(unittest.TestCase):
+    def test_query_variants_cover_common_textbook_wording(self):
+        helpers, _calls = load_helpers()
+        variants = helpers["_capacitor_charge_query_variants"]("كيفية شحن المتسعة")
+        self.assertIn("كيفية شحن المتسعة", variants)
+        self.assertTrue(any("توصيل المتسعة ببطارية" in item for item in variants))
+        self.assertTrue(any("قطبي البطارية" in item for item in variants))
+        self.assertTrue(any("المكثف الكهربائي" in item for item in variants))
+
+    def test_accepts_direct_battery_connection_explanation(self):
+        helpers, _calls = load_helpers()
+        passage = {
+            "title": "شحن المتسعة",
+            "raw": "يتم شحن المتسعة بتوصيل صفيحتيها ببطارية، فينشأ فرق جهد بين الصفيحتين وتتراكم الشحنة عليهما."
+        }
+        ranked = helpers["_rank_capacitor_charging_hits"]([passage])
+        self.assertEqual(len(ranked), 1)
+        self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
+
+    def test_rejects_discharged_or_dielectric_end_of_chapter_question(self):
+        helpers, _calls = load_helpers()
+        passage = {
+            "title": "أسئلة الفصل الأول",
+            "raw": "متسعة مشحونة مفصولة عن البطارية أدخلت مادة عازلة بين صفيحتيها وثابت العزل."
+        }
+        self.assertEqual(helpers["_rank_capacitor_charging_hits"]([passage]), [])
+
+    def test_relevance_does_not_accept_generic_charged_capacitor_mention(self):
+        helpers, _calls = load_helpers()
+        positive, negative, score = helpers["_capacitor_charge_relevance"]({
+            "raw": "متسعة مشحونة لها فرق جهد بين صفيحتيها."
+        })
+        self.assertGreaterEqual(negative, 2)
+        self.assertLess(score, 4)
+
+
 class SourceIdSqlFilterTests(unittest.TestCase):
     def _run_search(self, use_fts):
         tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
