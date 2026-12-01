@@ -20,16 +20,20 @@ def load_policy():
 class ScientificAnswerCachePolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.allowed = load_policy()
+        cls.allowed = staticmethod(load_policy())
 
     def test_bypasses_old_answers_for_sixth_scientific_subjects(self):
         for subject in ("physics", "chemistry", "biology", "math"):
             with self.subTest(subject=subject):
                 self.assertFalse(self.allowed(subject))
 
-    def test_keeps_cache_for_non_scientific_subjects(self):
-        self.assertTrue(self.allowed("english"))
-        self.assertTrue(self.allowed("arabic"))
+    def test_bypasses_cache_for_all_sixth_curriculum_subjects(self):
+        for subject in ("math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"):
+            with self.subTest(subject=subject):
+                self.assertFalse(self.allowed(subject))
+
+    def test_keeps_cache_for_non_curriculum_context(self):
+        self.assertTrue(self.allowed("general_chat"))
 
     def test_respects_existing_cache_bypass_conditions(self):
         self.assertFalse(self.allowed("english", nocache=True))
