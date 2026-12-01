@@ -11062,7 +11062,10 @@ def tunnel_loop():
 
 # ── تحديث تلقائي من GitHub: يسحب main.py و index.html ويعيد التشغيل إذا تغيّرا ──
 GH_MAIN = _env("GITHUB_MAIN_FILE") or os.path.basename(os.path.abspath(__file__))     # اسم ملف البوت بالمستودع (افتراضياً نفس اسم الملف اللي يشتغل)
-GH_FILES = ((GH_MAIN, os.path.abspath(__file__)), ("index.html", os.path.join(APP_DIR, "index.html")), ("world.js", os.path.join(STATIC_DIR, "world.js")), ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")), ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")), ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")), ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")), ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")), ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")), ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")))
+GH_FILES = ((GH_MAIN, os.path.abspath(__file__)), ("index.html", os.path.join(APP_DIR, "index.html")),
+            # Keep the private trace helper in sync too; it is imported at startup and needs a restart after download.
+            ("tools/question_trace.py", os.path.join(APP_DIR, "tools", "question_trace.py")),
+            ("world.js", os.path.join(STATIC_DIR, "world.js")), ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")), ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")), ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")), ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")), ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")), ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")), ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")))
 GH_OPTIONAL = {"world.js", "atlas.png", "atlas.json", "stickers.webp", "stickers.json", "icon-192.png", "icon-512.png", "icon-maskable.png"}
 def _gh_hdr():
     h = {"User-Agent": "teacher-bot-updater"}
