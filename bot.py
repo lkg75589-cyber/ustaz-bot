@@ -43,6 +43,10 @@ def _load_env_files():
 _load_env_files()
 
 import requests
+try:
+    from tools.question_trace import append_trace as _append_question_trace, list_traces as _list_question_traces, get_trace as _get_question_trace
+except Exception:
+    _append_question_trace = _list_question_traces = _get_question_trace = None
 import telebot
 from telebot import types, apihelper
 
@@ -2187,6 +2191,8 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         return _oai_chain("cerebras", CEREBRAS_BASE, CEREBRAS_KEYS, CEREBRAS_MODELS, msgs, max_tokens, temperature, deadline, errors, state, on_delta=on_delta)
 
     prov = {"groq": p_groq, "gemini": p_gemini, "mistral": p_mistral, "openrouter": p_openrouter, "qwen": p_qwen, "cerebras": p_cerebras}
+    attempts = []
+    _LAST.trace_attempts = attempts
     for nm in (order or answer_order()):
         errors_before = len(errors)
         started = time.time()
@@ -2194,8 +2200,11 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         elapsed = time.time() - started
         if ans:
             _provider_health_record(nm, True, elapsed)
+            attempts.append({"provider": nm, "status": "success", "elapsed_ms": int(elapsed * 1000)})
             return ans
-        if len(errors) > errors_before:
+        failed_provider = len(errors) > errors_before
+        attempts.append({"provider": nm, "status": "failed" if failed_provider else "skipped", "elapsed_ms": int(elapsed * 1000)})
+        if failed_provider:
             _provider_health_record(nm, False, elapsed)
     if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
     msg = "فشلت خدمات الذكاء الاصطناعي: " + " | ".join(errors[:8])
@@ -2991,10 +3000,16 @@ def _record_dashboard_event(result=None, failed=False):
         log.warning("dashboard metrics append failed", exc_info=True)
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    if globals().get("_DASHBOARD_METRICS_ENABLED", False):
-        _META.v = {}
+    trace_writer = globals().get("_append_question_trace")
+    tracing_enabled = bool(trace_writer) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
+        _META.v = {"q": question, "subject": subject}
+    if tracing_enabled:
+        _LAST.trace_attempts = []
     result = None
     failed = False
+    trace_clock = globals().get("time")
+    trace_started = trace_clock.time() if tracing_enabled and trace_clock else None
     try:
         if not group and not from_image and classify_intent(question) != "chat":
             result = ask_multi(uid, question, subject, chat_id, channel, name, group, save=save, shown=shown,
@@ -3009,6 +3024,15 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
     finally:
         if globals().get("_DASHBOARD_METRICS_ENABLED", False):
             _record_dashboard_event(result, failed)
+        if tracing_enabled:
+            try:
+                trace_meta = dict(getattr(_META, "v", {}) or {})
+                attempts = trace_meta.get("provider_attempts") or list(getattr(_LAST, "trace_attempts", []) or [])
+                if attempts:
+                    trace_meta["provider_attempts"] = attempts
+                trace_writer(question, result, failed, channel, trace_started, trace_meta)
+            except Exception:
+                log.warning("private question trace append failed", exc_info=True)
 
 _LAT = deque(maxlen=100)       # (مزوّد، ثواني، نوع السؤال) لتشخيص السرعة بـ /ai status
 
@@ -3131,7 +3155,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             h0 = hits[0]; hits = hits[:1] if h0.get("cov", 0) >= 0.8 * h0.get("qn", 1) else []
     if channel == "app": ans = normalize_math(ans)
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
-    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])]}
+    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
         db_save_message(uid, "assistant", ans, src, chat_id)
@@ -7106,12 +7130,14 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
     """كل سؤال يُفكَّر به ويُجاب وحده من المنهج، ثم تُجمع الأجوبة."""
     qs = split_questions(question)
     if not qs: return None
-    answers, allhits, seen = [], [], set()
+    answers, allhits, seen, all_attempts = [], [], set(), []
     per = 900 if len(qs) <= 3 else 700
     for i, q in enumerate(qs, 1):
         a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None,
                         kw.get("from_image", False), (i, len(qs)), nocache=kw.get("nocache", False),
                         history_before_id=kw.get("history_before_id"))
+        for attempt in (getattr(_META, "v", {}) or {}).get("provider_attempts", []) or []:
+            if isinstance(attempt, dict): all_attempts.append({**attempt, "part": i})
         answers.append(f"**❓ السؤال {i}:** {q[:140]}\n\n{a}")
         for x in h:
             if x["raw"] not in seen: seen.add(x["raw"]); allhits.append(x)
@@ -7120,7 +7146,8 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
         src = "miniapp" if channel == "app" else "telegram"
         db_save_message(uid, "user", kw.get("shown") or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     touch_activity(uid, 1)
-    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject}
+    _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject,
+               "provider_attempts": all_attempts, "hits": [_hit_ref(h) for h in allhits[:6]]}
     return ans, allhits[:6]
 
 def show_mat_choices(m, rows, head):
@@ -11383,7 +11410,21 @@ def update_loop():
         except Exception as e: log.warning("GitHub update: %s", str(e)[:160])
         time.sleep(GH_EVERY * 60)
 
-ROUTES_GET.update({"/api/exams": api_exams, "/api/cards": api_cards, "/api/week": api_week})
+def api_admin_question_traces(uid, user, body):
+    if not is_owner(uid): return err("هذا السجل للمالك فقط.", 403)
+    list_trace_rows = globals().get("_list_question_traces")
+    get_trace_row = globals().get("_get_question_trace")
+    if not list_trace_rows or not get_trace_row:
+        return err("وحدة تتبع الأسئلة غير مثبتة على الخادم.", 503)
+    trace_id = str(body.get("id") or "").strip()
+    if trace_id:
+        trace = get_trace_row(trace_id)
+        return {"trace": trace} if trace else err("السؤال غير موجود أو انتهت مدة الاحتفاظ به.", 404)
+    try: limit = max(1, min(200, int(body.get("limit") or 100)))
+    except (TypeError, ValueError): limit = 100
+    return {"items": list_trace_rows(limit)}
+
+ROUTES_GET.update({"/api/admin/question-traces": api_admin_question_traces, "/api/exams": api_exams, "/api/cards": api_cards, "/api/week": api_week})
 ROUTES_POST.update({"/api/cd_set": api_cd_set, "/api/cd_del": api_cd_del, "/api/remind_set": api_remind_set, "/api/card_add": api_card_add, "/api/card_del": api_card_del,
                     "/api/admin/maint": api_admin_maint, "/api/admin/limit": api_admin_limit, "/api/admin/prices": api_admin_prices})
 

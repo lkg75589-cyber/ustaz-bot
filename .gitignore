@@ -35,3 +35,5 @@ training/checkpoints/
 
 # Anonymous local dashboard telemetry (never commit runtime events)
 data/dashboard_events.jsonl
+data/question_traces.jsonl
+data/question_traces.tmp
