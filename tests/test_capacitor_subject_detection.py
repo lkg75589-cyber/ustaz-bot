@@ -26,7 +26,7 @@ def load_guess_subject():
         value = value.translate(str.maketrans({
             "أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"
         }))
-        return re.sub(r"\\s+", " ", value).strip()
+        return re.sub(r"\s+", " ", value).strip()
 
     namespace = {"re": re, "ar_norm": ar_norm}
     exec(compile(ast.Module(body=assignments + [guess], type_ignores=[]),
