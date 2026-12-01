@@ -3238,14 +3238,18 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
     except Exception as e:
+        _trace_event("similar_cache_fallback", "محاولة جواب بديل من سؤال مشابه", "running",
+                     "فشل مسار المزوّدين: " + str(e)[:220])
         sim = None if (nocache or multi or from_image or group or intent == "follow") else cache_similar(question, subject)
-        # لا نسمح بإجابة مشابهة إلا إذا كانت محفوظة بعد تفعيل سياسة الكتاب ومراجعها كتب فقط.
         if sim and not textbook_cache_is_safe(sim[1]):
             sim = None
-        if not sim: raise
+        if not sim:
+            _trace_event("similar_cache_fallback", "لا يوجد جواب بديل آمن", "failed", "تعذّر إيجاد جواب مشابه موثّق من كتب المنهج.")
+            raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
         _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
+        _trace_event("similar_cache_fallback", "استخدام جواب مشابه محفوظ", "success", "تم اختيار جواب مشابه بعد فشل المزوّدين.")
         return ans, hits
     if not hits and subject in SIXTH_SCIENTIFIC_SUBJECTS:
         ans = ("ملاحظة مصدر: لم أعثر على مقطع مطابق في كتب المادة المفهرسة؛ "
@@ -3260,7 +3264,12 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         else:
             h0 = hits[0]; hits = hits[:1] if h0.get("cov", 0) >= 0.8 * h0.get("qn", 1) else []
     if channel == "app": ans = normalize_math(ans)
-    if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
+    _trace_event("answer_validation", "مراجعة ربط الجواب بالمصادر", "ok" if hits else "partial",
+                 ("تم الاحتفاظ بالمصادر التي استشهد بها النموذج." if hits else "الجواب بلا مقطع مباشر من الكتاب؛ ستظهر ملاحظة المصدر عند الحاجة."),
+                 meta={"source_count": len(hits)})
+    if generic and ck and hits and len(ans) >= 80:
+        cache_put(ck, subject, question, ans, hits)
+        _trace_event("cache_store", "حفظ جواب موثّق لإعادة الاستخدام", "ok", "تم حفظ الجواب بعد اجتياز شرط المصادر.")
     _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
@@ -7235,18 +7244,26 @@ def split_questions(text):
 def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
     """كل سؤال يُفكَّر به ويُجاب وحده من المنهج، ثم تُجمع الأجوبة."""
     qs = split_questions(question)
-    if not qs: return None
+    if not qs:
+        _trace_event("question_split", "فحص تعدد الأسئلة", "skipped", "السؤال لا يحتاج إلى تقسيم.")
+        return None
+    _trace_event("question_split", "تقسيم الرسالة إلى أسئلة مستقلة", "ok", f"تم اكتشاف {len(qs)} أسئلة؛ سيُعالج كل واحد بمساره.")
     answers, allhits, seen, all_attempts = [], [], set(), []
     per = 900 if len(qs) <= 3 else 700
     for i, q in enumerate(qs, 1):
+        _trace_part(i, len(qs))
+        _trace_event("subquestion_start", f"بدء السؤال {i} من {len(qs)}", "running", q[:260], meta={"part": i, "total": len(qs)})
         a, h = _ask_one(uid, q, subject or guess_subject(q) or "", chat_id, channel, name, group, False, per, None,
                         kw.get("from_image", False), (i, len(qs)), nocache=kw.get("nocache", False),
                         history_before_id=kw.get("history_before_id"))
+        _trace_event("subquestion_done", f"اكتمل السؤال {i} من {len(qs)}", "ok", "تم إنتاج جواب لهذا الجزء.", meta={"part": i, "total": len(qs)})
         for attempt in (getattr(_META, "v", {}) or {}).get("provider_attempts", []) or []:
             if isinstance(attempt, dict): all_attempts.append({**attempt, "part": i})
         answers.append(f"**❓ السؤال {i}:** {q[:140]}\n\n{a}")
         for x in h:
             if x["raw"] not in seen: seen.add(x["raw"]); allhits.append(x)
+    _trace_part(None, None)
+    _trace_event("multi_combine", "دمج إجابات الأسئلة", "ok", f"تم جمع إجابات {len(qs)} أجزاء في رد واحد.")
     ans = "\n\n━━━━━━━━━━\n\n".join(answers)
     if kw.get("save", True):
         src = "miniapp" if channel == "app" else "telegram"
