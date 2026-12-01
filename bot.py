@@ -281,7 +281,7 @@ def tokens(text):
 _SUBJ_KW = [
     ("biology", ["احياء", "علم الاحياء", "biology"]),
     # صيغ دارجة شائعة في أسئلة الطلبة العراقيين.
-    ("physics", ["فيزياء", "فيزيا", "physics"]),
+    ("physics", ["فيزياء", "فيزيا", "physics", "متسعة", "المتسعة", "متسعات", "مكثف", "المكثف", "مكثفة", "المكثفة", "مكثفات", "مكثفات كهربائية", "سعة كهربائية", "ثابت الزمن", "دارة كهربائية", "دوائر كهربائية"]),
     ("chemistry", ["كيمياء", "كيميا", "chemistry"]),
     ("math", ["رياضيات", "حساب", "تفاضل", "تكامل", "math"]),
     ("arabic", ["عربي", "نحو", "قواعد", "ادب", "بلاغه"]),
@@ -2907,21 +2907,37 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - لا تستخدم الملازم أو الوزاريات أو إجابات محفوظة من أسئلة أخرى بديلاً عن الكتاب في الشرح العادي.
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
-- إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، استمر في محاولة حل السؤال بالمعرفة العلمية والرياضية الموثوقة. لا ترفض السؤال لمجرد غياب المقطع، ولا تطلب من الطالب صورة صفحة الكتاب إلا إذا كانت صيغة السؤال نفسها غير مقروءة أو ناقصة.
-- عند الإجابة بلا مقطع كتابي، وضّح بعبارة قصيرة أن الحل اعتماد على المعرفة العلمية وليس نقلاً موثقاً من الكتاب. لا تخترع مصدراً أو تنسب طريقة إلى المنهج من دون دليل.
+- إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا تولّد جواباً منهجياً من المعرفة العامة ولا توحِ أن الحل مأخوذ من الكتاب. اطلب تحديد عنوان الدرس أو صورة الصفحة؛ التطبيق يمنع توليد جواب بلا دليل.
+- إذا أرسل الطالب صورة تحتوي نص المسألة ومعطياتها، حلّ ما يظهر فيها فقط. لا تنسب خطوات أو قوانين إلى الكتاب ما لم تكن موجودة في المقطع المسترجع، واطلب صورة أوضح إذا كانت المعطيات غير مقروءة.
+- إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، صرّح بأن الدليل غير كافٍ واطلب الصفحة ذات الصلة؛ لا تكمل النقص من الذاكرة العامة.
 - إذا كانت المسألة تحتمل أكثر من معنى، اذكر الافتراض الذي بنيت عليه الحل أو اسأل سؤالاً توضيحياً واحداً. وإذا لم تعرف، صرّح بذلك بدلاً من التخمين.
 - أجب عن الأسئلة المفهومة في جميع المواد والموضوعات الأكاديمية والعامة ضمن قدراتك، مع الحفاظ على أولوية المنهج العراقي عندما يكون السؤال منهجياً.
 - تبقى الملازم والوزاريات لمسار تدريب مستقل لاحقاً، ولا تدخل في شرح الكتاب العادي."""
 
-def textbook_fallback_instruction(search_failed=False):
+def textbook_miss_answer(subject="", search_failed=False, indexed_year=0):
+    """جواب آمن للطالب عند غياب الدليل: لا يستدعِ النموذج ولا يخترع محتوى من خارج الكتاب."""
+    if not subject:
+        return (
+            "حتى أجاوبك من كتاب السادس العلمي الصحيح، ما قدرت أحدد المادة من صياغة السؤال. "
+            "اكتب اسم المادة (فيزياء، كيمياء، أحياء، رياضيات...) أو اخترها من التطبيق."
+        )
+    subject_name = subj_name(subject)
     if search_failed:
-        reason = "تعذّر الوصول إلى فهرس الكتب في هذه المحاولة."
-    else:
-        reason = "لم يعثر البحث على مقطع مناسب من الكتاب في المصادر المفهرسة."
+        return (
+            f"تعذّر الوصول إلى فهرس كتاب {subject_name} في هذه المحاولة. "
+            "ما راح أخمّن جواباً من خارج الكتاب. جرّب مرة ثانية بعد استقرار الخدمة."
+        )
+    if not indexed_year:
+        return (
+            f"ماكو حالياً نسخة من كتاب {subject_name} مفهرسة على السيرفر، لذلك ما أگدر أجيبك "
+            "وأدّعي أن الجواب من الكتاب. على المالك تشغيل الأمر التالي في محادثة البوت: "
+            "<code>/syncbooks import</code>، ثم متابعة الفهرسة بالأمر "
+            "<code>/syncbooks status</code>. بعد اكتمال كتاب المادة أعد إرسال السؤال."
+        )
     return (
-        "[تنبيه للمجيب: " + reason + " لا تتوقف ولا ترفض السؤال لهذا السبب. "
-        "حلّه من معرفتك العلمية الموثوقة وبالطريقة المدرسية الأبسط المناسبة لمستوى الطالب. "
-        "لا تنسب الحل إلى الكتاب ولا تخترع مرجعاً أو صفحة. وضّح باختصار أن الجواب ليس نقلاً موثقاً من الكتاب.]"
+        f"بحثت في كتاب {subject_name} للطبعة {indexed_year}، لكن ما لقيت مقطعاً مطابقاً "
+        "يكفي لبناء جواب موثّق. اكتب عنوان الدرس أو أرسل صورة الصفحة المطلوبة، "
+        "وراح ألتزم بنص الكتاب بدل ما أجيب معلومة عامة بعيدة عن المنهج."
     )
 
 
@@ -3176,8 +3192,11 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         if len(toks) >= 3 and len(question) <= 300:
             ck = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel + "#" + sys_ver()).encode("utf-8")).hexdigest()[:20]
             fk = hashlib.md5((CURRICULUM_PROFILE + "#" + "|".join(toks) + "#" + (subject or "") + "#" + channel).encode("utf-8")).hexdigest()[:20]
-            fx = fixed_get(fk)
+            # تصحيحات المالك بلا مقاطع كتابية لا تتجاوز بوابة المنهج للمواد العلمية.
+            fx = fixed_get(fk) if subject not in SIXTH_SCIENTIFIC_SUBJECTS else None
             got = (fx, []) if fx else cache_get(ck)
+            if got and subject in SIXTH_SCIENTIFIC_SUBJECTS and not textbook_cache_is_safe(got[1]):
+                got = None
             if got:
                 ans, hits = got
                 source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
@@ -3226,10 +3245,27 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         hits = []
         search_failed = True
     search_ms = int((time.time() - search_started) * 1000)
+    indexed_year = 0
+    if subject and not search_failed:
+        try:
+            indexed_year = latest_student_book_year(subject)
+        except Exception:
+            log.warning("could not inspect textbook index for %s", subject, exc_info=True)
     source_titles = [str(h.get("title") or h.get("book") or h.get("source") or "مصدر")[:100] for h in hits[:8]]
+    if hits:
+        search_detail = "تم العثور على " + str(len(hits)) + " مقطعاً: " + ", ".join(source_titles)
+    elif search_failed:
+        search_detail = "تعذّر الوصول إلى فهرس الكتب؛ تم منع توليد جواب غير موثّق."
+    elif not subject:
+        search_detail = "لم تتحدد المادة؛ لم يُجرَ بحث عشوائي في كتب مواد أخرى."
+    elif not indexed_year:
+        search_detail = "لا توجد طبعة كتاب طالب مكتملة ومفهرسة لهذه المادة على السيرفر."
+    else:
+        search_detail = f"كتاب المادة مفهرس للطبعة {indexed_year}، لكن لا يوجد مقطع مطابق كافٍ."
     _trace_event("textbook_search", "نتيجة البحث في الكتب", "error" if search_failed else ("success" if hits else "empty"),
-                 ("تعذّر البحث: " if search_failed else ("تم العثور على " + str(len(hits)) + " مقطعاً: " if hits else "لم يعثر على مقاطع مناسبة؛ سنحوّل المسار إلى المعرفة العامة. ")) + (", ".join(source_titles) if hits else ""),
-                 search_ms, {"source_count": len(hits), "source_titles": source_titles})
+                 search_detail, search_ms,
+                 {"source_count": len(hits), "source_titles": source_titles,
+                  "subject": subject, "indexed_year": indexed_year})
     if hits:
         evidence = []
         for i, hit in enumerate(hits[:5], 1):
@@ -3239,9 +3275,26 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             evidence.append(f"[{i}] {title}" + (f" · صفحة {page}" if page else "") + ("\n" + excerpt if excerpt else ""))
         _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
                      meta={"source_count": len(hits), "source_titles": source_titles})
-    if search_failed:
-        log.warning("textbook index unavailable; continue with model fallback")
-    # غياب مقطع الكتاب لا يمنع الإجابة؛ يتحول الطلب إلى مسار المعرفة العامة مع توضيح المصدر.
+    # بوابة صارمة: لا نسمح للنموذج بتوليد إجابة منهجية بلا دليل من كتاب الطالب.
+    # الاستثناء الوحيد أسئلة الصور؛ فقد تكون الصفحة/المسألة نفسها مرفقة من الطالب.
+    if not hits and not from_image:
+        answer = textbook_miss_answer(subject, search_failed, indexed_year)
+        _trace_event(
+            "textbook_guard", "منع جواب بلا مصدر كتابي", "empty",
+            answer, meta={"subject": subject, "indexed_year": indexed_year,
+                          "search_failed": bool(search_failed)}
+        )
+        _trace_event(
+            "answer_generation", "تجاوز توليد الجواب", "skipped",
+            "لم يُستدعَ أي نموذج لأن البحث لم يرجع دليلاً من كتاب الطالب."
+        )
+        _META.v = {"kind": kind, "q": question, "prov": "textbook-miss",
+                   "ck": None, "fk": None, "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", answer, src, chat_id)
+        touch_activity(uid, 1)
+        return answer, []
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
     context_started = time.time()
     _trace_event("context_build", "تجهيز سياق الإجابة", "running", "يجمع تعليمات المنهج والمادة والمقاطع المسترجعة.")
@@ -3259,8 +3312,11 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         user_msg += "\n" + MATH_IMAGE_ANSWER_POLICY
     if hits:
         user_msg += "\n(المقاطع أعلاه من الكتاب المدرسي فقط: اعتمدها مرجعاً حاكماً، والتزم بطريقة الكتاب وقوانينه ومصطلحاته. لا تستبدل الحل بطريقة أخرى ولا تضف معلومة من خارج هذه المقاطع.)"
-    else:
-        user_msg += "\n" + textbook_fallback_instruction(search_failed)
+    elif from_image:
+        user_msg += (
+            "\n[السؤال مستخرج من صورة الطالب ولم تُسترجع مقاطع كتابية. اعتمد فقط على نص المسألة الظاهر "
+            "في الصورة/تفريغها؛ لا تنسب أي معلومة إلى الكتاب إذا لم تكن ظاهرة، وإذا كانت المعطيات غير مقروءة فاطلب صورة أوضح.]"
+        )
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
                  f"تم تجهيز السؤال مع {len(hits)} مقطعاً مرجعياً.", int((time.time() - context_started) * 1000),
@@ -5322,6 +5378,11 @@ def _download_official_book_to_temp(book):
         session.close()
 
 
+_BOOK_REJECT_MARKERS = (
+    "دليل المدرس", "دليل المعلم", "دليل مدرس", "دليل معلم",
+    "المتميزين", "للمتميزين", "متميزين",
+)
+
 _BOOK_MARKERS = {
     "math": ("رياضيات", "mathematics", "math"),
     "physics": ("فيزياء", "physics"),
@@ -5349,6 +5410,8 @@ def _validate_official_book_pdf(path, book):
             raise RuntimeError(f"عدد الصفحات لا يطابق بيانات الطبعة: المتوقع {expected}، الملف {actual}.")
         sample = " ".join(doc[i].get_text("text") or "" for i in range(min(5, actual)))
         normal = ar_norm(sample)
+        if normal.strip() and any(ar_norm(x) in normal for x in _BOOK_REJECT_MARKERS):
+            raise RuntimeError("الملف دليل مدرس أو نسخة المتميزين، وليس كتاب الطالب.")
         markers = _BOOK_MARKERS.get(book["subject"], ())
         if normal.strip() and markers and not any(ar_norm(x) in normal for x in markers):
             raise RuntimeError("نص الصفحات الأولى لا يطابق مادة الكتاب المسجلة.")
@@ -5620,11 +5683,18 @@ def official_book_sync_status():
     return "\n".join(out)
 
 
-def sync_official_sixth_books(chat_id, import_books=False):
+def official_books_for_subject(subject=""):
+    """يرجع الكتب القابلة للتنزيل لمادة واحدة أو جميع المواد عند ترك الاختيار فارغاً."""
+    return tuple(item for item in SIXTH_SCIENTIFIC_BOOKS if not subject or item.get("subject") == subject)
+
+def sync_official_sixth_books(chat_id, import_books=False, only_subject=""):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
+    books_to_sync = official_books_for_subject(only_subject)
+    if only_subject and not books_to_sync:
+        return say(chat_id, "ما عندي كتاب مباشر قابل للاستيراد لهذه المادة حالياً.")
     if not import_books:
         lines = ["📚 <b>أحدث كتب السادس العلمي المتاحة بروابط تنزيل مباشرة</b>", "سنة الطبعة تُحدد لكل مادة على حدة بعد التحقق من الملف وعدد صفحاته."]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_SCIENTIFIC_BOOKS]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in books_to_sync]
         lines.append("")
         lines.append("⏸ <b>كتب إضافية بانتظار ملف PDF قابل للتحقق</b>")
         lines += [
@@ -5650,7 +5720,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
         say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، صفحتين بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
+        for index, item in enumerate(books_to_sync, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
@@ -5660,7 +5730,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 if state["done"]:
                     results.append("↩️ موجود ومفهرس: " + item["title"])
                     continue
-                say(chat_id, f"⬇️ ({index}/{len(SIXTH_SCIENTIFIC_BOOKS)}) تنزيل {esc(item['title'])}…")
+                say(chat_id, f"⬇️ ({index}/{len(books_to_sync)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
@@ -5716,7 +5786,13 @@ def sync_official_sixth_books(chat_id, import_books=False):
 @owner_only
 @safe
 def cmd_syncbooks(m):
-    mode = (_arg(m) or "").strip().lower()
+    parts = (_arg(m) or "").strip().lower().split()
+    mode = parts[0] if parts else ""
+    only_subject = subject_key(parts[1]) if len(parts) > 1 else ""
+    if len(parts) > 2 or (only_subject and only_subject not in SIXTH_SCIENTIFIC_SUBJECTS):
+        return reply(m, "اسم المادة غير معروف. مثال: <code>/syncbooks import physics</code>")
+    if mode in ("status", "stop") and only_subject:
+        return reply(m, "هذا الخيار لا يحتاج تحديد مادة.")
     if mode == "stop":
         _BOOK_SYNC_STOP.set()
         return reply(m, "⏸ طلبت إيقاف المزامنة. ستنتهي الدفعة الحالية ثم تحفظ نقطة الاستكمال.")
@@ -5724,13 +5800,13 @@ def cmd_syncbooks(m):
         return say(m.chat.id, official_book_sync_status())
     if mode in ("", "list"):
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
-        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False, only_subject), daemon=True).start()
         return
     if mode in ("import", "resume"):
         reply(m, "⏳ سأبدأ/أستكمل المزامنة بالدفعات الصغيرة. لن أعيد الصفحات التي حُفظت سابقاً.")
-        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True, only_subject), daemon=True).start()
         return
-    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
+    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import physics</code> لاستيراد الفيزياء فقط · <code>/syncbooks import</code> لاستيراد كل الكتب · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
 
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):

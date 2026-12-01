@@ -50,17 +50,48 @@ def load_validator():
             return FakeDocument([FakePage(x) for x in self.pages])
 
     markers = literal_assignment(tree, "_BOOK_MARKERS")
+    reject_markers = literal_assignment(tree, "_BOOK_REJECT_MARKERS")
     namespace = {
         "fitz": FakeFitz(["كتاب الرياضيات السادس العلمي"] * 240),
         "ar_norm": lambda value: (value or "").replace("ة", "ه").lower(),
         "_BOOK_MARKERS": markers,
+        "_BOOK_REJECT_MARKERS": reject_markers,
         "re": __import__("re"),
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace, FakeFitz
 
 
+def load_official_books_selector():
+    tree = module_tree()
+    node = next(
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "official_books_for_subject"
+    )
+    namespace = {"SIXTH_SCIENTIFIC_BOOKS": literal_assignment(tree, "SIXTH_SCIENTIFIC_BOOKS")}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    return namespace["official_books_for_subject"]
+
+
 class OfficialSixthBookSyncTests(unittest.TestCase):
+    def test_can_import_only_physics_without_starting_all_subjects(self):
+        select_books = load_official_books_selector()
+        physics = select_books("physics")
+        self.assertEqual(len(physics), 1)
+        self.assertEqual(physics[0]["subject"], "physics")
+        self.assertIn("كتاب الفيزياء", physics[0]["title"])
+        self.assertEqual(len(select_books("")), 7)
+
+    def test_owner_command_documents_subject_specific_import(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        node = next(
+            item for item in module_tree().body
+            if isinstance(item, ast.FunctionDef) and item.name == "cmd_syncbooks"
+        )
+        command = ast.get_source_segment(source, node)
+        self.assertIn("/syncbooks import physics", command)
+        self.assertIn("only_subject", command)
+
     def test_manifest_contains_seven_direct_download_books_with_unique_ids(self):
         books = literal_assignment(module_tree(), "SIXTH_SCIENTIFIC_BOOKS")
         self.assertEqual(len(books), 7)
@@ -324,6 +355,15 @@ class MemoryLimitDetectionTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(value.args[2]), 1)
         self.assertEqual(ast.literal_eval(value.args[3]), 8)
 
+
+    def test_validator_rejects_enrichment_book_even_with_matching_subject_and_page_count(self):
+        namespace, FakeFitz = load_validator()
+        namespace["fitz"] = FakeFitz(["كتاب الفيزياء للسادس العلمي للمتميزين"] * 284)
+        with self.assertRaisesRegex(RuntimeError, "نسخة المتميزين"):
+            namespace["_validate_official_book_pdf"](
+                "/unused.pdf",
+                {"subject": "physics", "pages": 284, "year": 2027}
+            )
 
 if __name__ == "__main__":
     unittest.main()
