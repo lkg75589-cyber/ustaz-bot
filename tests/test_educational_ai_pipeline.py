@@ -33,6 +33,32 @@ class EducationalAIPipelineTests(unittest.TestCase):
  def test_web_and_telegram_summaries(self):
   summary={"totals":{"requests":3,"candidate_for_review":1,"conflict_review":1,"review_required":1},"stages":{},"providers":{}}
   self.assertIn("مراقبة مسارات",render_html(summary)); self.assertIn("الطلبات المسجلة: 3",telegram_summary(summary))
+ def test_monitor_skips_valid_non_object_and_malformed_event_lines(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   path=Path(tmp)/"events.jsonl"
+   path.write_text(
+    "[]\\nnull\\nnot-json\\n"
+    + json.dumps({"decision":"candidate_for_review","stage_status":{"retrieval":"ok"},"provider_status":{"model":"ok"}})+"\\n"
+    + json.dumps({"stage_status":["bad"],"provider_status":{"broken":{"nested":True}}})+"\\n",
+    encoding="utf-8",
+   )
+   summary=summarize_events(path)
+   self.assertEqual(summary["totals"]["requests"],2)
+   self.assertEqual(summary["totals"]["candidate_for_review"],1)
+   self.assertEqual(summary["stages"],{"retrieval":{"ok":1}})
+   self.assertEqual(summary["providers"],{"model":{"ok":1}})
+
+ def test_review_queue_rejects_nested_private_fields_and_invalid_payload_types(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   queue=ReviewQueue(Path(tmp)/"review.sqlite")
+   item={"subject":"math","question":"س","proposed_answer":"ج","source_title":"كتاب","edition":"2027","page":1,"evidence":"دليل"}
+   with self.assertRaises(ValueError): queue.submit("nested",dict(item,metadata={"user-id":"123"}))
+   with self.assertRaises(ValueError): queue.submit("personal",dict(item,reviewer={"full_name":"طالب"}))
+   with self.assertRaises(ValueError): queue.submit("invalid",None)
+   with self.assertRaises(ValueError): queue.submit(None,item)
+   queue.submit("safe",item)
+   with self.assertRaises(ValueError): queue.decide("safe",approve="yes",reviewer="teacher")
+
 
 class LocalModelProviderTests(unittest.TestCase):
  def test_ollama_adapter_uses_local_chat_endpoint_without_key(self):
