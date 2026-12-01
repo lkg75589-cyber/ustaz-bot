@@ -45,9 +45,13 @@ class BiologyTermSubjectInferenceTests(unittest.TestCase):
             "عرف الريبوسوم",
             "ما المقصود بالسيتوبلازم",
             "ما وظيفة الغشاء البلازمي",
+            "ما هي الخلية الحيوانية",
         ):
             with self.subTest(question=question):
                 self.assertEqual(self.guess_subject(question), "biology")
+
+    def test_ambiguous_electrical_cell_is_not_misclassified_as_biology(self):
+        self.assertIsNone(self.guess_subject("اشرح الخلية الكهربائية"))
 
     def test_explicit_subject_still_has_priority(self):
         self.assertEqual(self.guess_subject("فيزياء: عرف المتسعة"), "physics")
