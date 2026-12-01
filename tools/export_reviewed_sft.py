@@ -3,14 +3,26 @@ from __future__ import annotations
 import argparse, hashlib, json, re, sqlite3, unicodedata
 from pathlib import Path
 
-_FORBIDDEN_KEYS = {"student_id", "telegram_id", "user_id", "chat_id", "chat_history", "conversation_history", "raw_messages", "phone", "email", "username"}
+_FORBIDDEN_KEYS = {
+    "student_id", "student_name", "telegram_id", "telegram_user_id",
+    "telegram_username", "user_id", "user_ids", "chat_id", "chat_ids",
+    "chat_history", "conversation_history", "raw_messages", "messages",
+    "phone", "email", "username", "first_name", "last_name",
+    "full_name", "display_name", "contact", "ip_address",
+    "session_token", "authorization", "api_key", "bot_token",
+}
 _REQUIRED = ("subject", "question", "proposed_answer", "source_title", "edition", "page", "evidence")
+
 
 def _contains_forbidden(value):
     if isinstance(value, dict):
-        return any(str(k).casefold() in _FORBIDDEN_KEYS or _contains_forbidden(v) for k, v in value.items())
+        return any(
+            str(key).strip().casefold().replace("-", "_").replace(" ", "_") in _FORBIDDEN_KEYS
+            or _contains_forbidden(item)
+            for key, item in value.items()
+        )
     if isinstance(value, (list, tuple)):
-        return any(_contains_forbidden(v) for v in value)
+        return any(_contains_forbidden(item) for item in value)
     return False
 
 def _clean(value):

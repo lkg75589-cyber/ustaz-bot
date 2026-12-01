@@ -100,14 +100,34 @@ def _append_audit(path, result, question):
     with target.open("a", encoding="utf-8") as stream: stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 def summarize_events(path):
-    totals = {"requests":0, "candidate_for_review":0, "conflict_review":0, "review_required":0}; stages={}; providers={}
-    source=Path(path)
-    if not source.exists(): return {"totals":totals,"stages":stages,"providers":providers}
+    totals = {"requests": 0, "candidate_for_review": 0, "conflict_review": 0, "review_required": 0}
+    stages, providers = {}, {}
+    source = Path(path)
+    if not source.exists():
+        return {"totals": totals, "stages": stages, "providers": providers}
+
     with source.open(encoding="utf-8") as stream:
         for line in stream:
-            try: row=json.loads(line)
-            except json.JSONDecodeError: continue
-            totals["requests"]+=1; decision=row.get("decision","review_required"); totals[decision]=totals.get(decision,0)+1
-            for key,bucket in (("stage_status",stages),("provider_status",providers)):
-                for name,status in (row.get(key) or {}).items(): bucket.setdefault(name,{})[status]=bucket.setdefault(name,{}).get(status,0)+1
-    return {"totals":totals,"stages":stages,"providers":providers}
+            try:
+                row = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            # JSONL can contain valid scalar/list JSON as well as malformed or partial records.
+            if not isinstance(row, dict):
+                continue
+            totals["requests"] += 1
+            decision = row.get("decision", "review_required")
+            if isinstance(decision, str):
+                totals[decision] = totals.get(decision, 0) + 1
+
+            for key, bucket in (("stage_status", stages), ("provider_status", providers)):
+                values = row.get(key)
+                if not isinstance(values, dict):
+                    continue
+                for name, status in values.items():
+                    if not isinstance(name, str) or not isinstance(status, str):
+                        continue
+                    counts = bucket.setdefault(name, {})
+                    counts[status] = counts.get(status, 0) + 1
+
+    return {"totals": totals, "stages": stages, "providers": providers}

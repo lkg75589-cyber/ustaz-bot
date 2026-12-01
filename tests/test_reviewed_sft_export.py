@@ -54,6 +54,18 @@ class ReviewedSFTExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 export_approved_queue(db, out)
 
+    def test_more_private_identity_keys_are_rejected_recursively(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, out = Path(tmp)/"review.sqlite", Path(tmp)/"data.jsonl"
+            payload = {
+                "subject": "رياضيات", "question": "س", "proposed_answer": "ج",
+                "source_title": "كتاب", "edition": "2027", "page": 1,
+                "evidence": "دليل", "metadata": {"student_name": "طالب", "telegram-username": "secret"},
+            }
+            self._db(db, [self._row("a", "س", payload)])
+            with self.assertRaises(ValueError):
+                export_approved_queue(db, out)
+
     def test_three_independent_questions_produce_all_splits(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, out = Path(tmp)/"review.sqlite", Path(tmp)/"data.jsonl"
