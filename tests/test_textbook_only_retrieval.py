@@ -273,6 +273,23 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("لا تكمل النقص من الذاكرة العامة", policy)
         self.assertNotIn("استمر في محاولة حل السؤال بالمعرفة العلمية", policy)
 
+    def test_curriculum_questions_never_use_source_free_fixed_answers_or_bad_cache(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        body = ast.get_source_segment(source, node)
+        self.assertIn(
+            "fixed_get(fk) if subject not in SIXTH_SCIENTIFIC_SUBJECTS else None",
+            body,
+        )
+        self.assertIn(
+            "not textbook_cache_is_safe(got[1])",
+            body,
+        )
+
     def test_answers_without_book_evidence_are_not_stored_as_bookgrounded_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("if generic and ck and hits and len(ans) >= 80: cache_put", source)
