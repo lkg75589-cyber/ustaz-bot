@@ -2187,37 +2187,62 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         return _oai_chain("groq", GROQ_BASE, GROQ_KEYS, GROQ_MODELS, msgs, max_tokens, temperature, deadline, errors, state, on_delta=on_delta)
 
     def p_gemini():
-        if _brk_open("gem_overload"): state["skipped"] += 1; return None
+        if not GEMINI_KEYS:
+            _trace_event("provider_model_attempt", "Gemini", "skipped", "لا توجد مفاتيح Gemini مضبوطة.", meta={"provider": "gemini"})
+            return None
+        if _brk_open("gem_overload"):
+            state["skipped"] += 1
+            _trace_event("provider_model_attempt", "Gemini", "skipped", "قاطع حماية Gemini العام مفتوح بسبب الازدحام.", meta={"provider": "gemini"})
+            return None
         contents = [{"role": "model" if h["role"] == "assistant" else "user", "parts": [{"text": h["content"]}]} for h in hist]
         contents.append({"role": "user", "parts": [{"text": user}]})
         nk = len(GEMINI_KEYS); rot = next(_RR) % nk if nk else 0
         for i in range(nk):
             idx = (rot + i) % nk + 1; key = GEMINI_KEYS[idx - 1]
-            if _brk_open(f"gem{idx}"): state["skipped"] += 1; continue
+            if _brk_open(f"gem{idx}"):
+                state["skipped"] += 1
+                _trace_event("provider_model_attempt", "Gemini", "skipped", f"قاطع الحماية مفتوح للمفتاح رقم {idx}.", meta={"provider": "gemini", "key_index": idx})
+                continue
             left = deadline - time.time()
-            if left < 5: break
+            if left < 5:
+                _trace_event("provider_model_attempt", "Gemini", "skipped", "انتهت الميزانية الزمنية قبل بدء المحاولة.", meta={"provider": "gemini"})
+                break
+            attempt_started = time.time()
+            _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "running",
+                         f"إرسال الطلب بالمفتاح رقم {idx}.", meta={"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
             try:
                 gc = {"temperature": temperature, "maxOutputTokens": max_tokens + 1200}
                 if think and not _GEM_NO_THINK[0]: gc["thinkingConfig"] = {"thinkingBudget": 0 if think == "none" else 1024}
                 payload = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gc}
                 r = gemini_call(key, payload, min(55, left), on_delta, deadline)
                 if r.status_code == 400 and "thinkingConfig" in gc and "thinking" in r.text.lower():
-                    _GEM_NO_THINK[0] = True; del gc["thinkingConfig"]          # الموديل لا يدعم ضبط التفكير: نكمل بدونه
+                    _GEM_NO_THINK[0] = True; del gc["thinkingConfig"]
                     r = gemini_call(key, payload, min(55, left), on_delta, deadline)
+                elapsed_ms = int((time.time() - attempt_started) * 1000)
                 if r.status_code == 200:
                     ans = _clean_ans(_gem_text(r))
                     if ans:
+                        _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "success",
+                                     f"نجح Gemini بالمفتاح رقم {idx}.", elapsed_ms,
+                                     {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
                         log.info("OK Gemini key %d", idx); _note_prov("gemini"); return ans
                     errors.append(f"Gemini {idx}: رد فارغ")
+                    _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1], elapsed_ms,
+                                 {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
                 else:
                     errors.append(f"Gemini {idx}: HTTP {r.status_code} {_err_msg(r)}")
+                    _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1], elapsed_ms,
+                                 {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx, "http_status": r.status_code})
                     if r.status_code == 429: _brk_trip(f"gem{idx}", _retry_after(r))
                     elif r.status_code >= 500:
                         _brk_trip(f"gem{idx}", 15)
-                        if r.status_code == 503: _brk_trip("gem_overload", 20); break     # الموديل مزدحم لكل المفاتيح: انتقل للمزوّد التالي فوراً
+                        if r.status_code == 503: _brk_trip("gem_overload", 20); break
                     elif r.status_code in (400, 401, 403): _brk_trip(f"gem{idx}", 600)
             except Exception as e:
                 _brk_trip(f"gem{idx}", 15); errors.append(f"Gemini {idx}: {str(e)[:60]}")
+                _trace_event("provider_model_attempt", "Gemini · " + GEMINI_MODEL, "failed", errors[-1],
+                             int((time.time() - attempt_started) * 1000),
+                             {"provider": "gemini", "model": GEMINI_MODEL, "key_index": idx})
         return None
 
     def p_mistral():
