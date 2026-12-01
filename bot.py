@@ -487,8 +487,8 @@ def db_init():
         CREATE TABLE IF NOT EXISTS quiz_attempts(
             id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, subject TEXT NOT NULL,
             chapter_id INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL,
-            questions TEXT NOT NULL, created_at TEXT NOT NULL,
-            consumed INTEGER NOT NULL DEFAULT 0);
+            questions TEXT NOT NULL, selections TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_created
             ON quiz_attempts(user_id,created_at);
         CREATE TABLE IF NOT EXISTS chapters(id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL, title TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0, UNIQUE(subject,title));
@@ -528,6 +528,7 @@ def db_init():
         _add_col(con, "quiz_results", "chapter_id", "INTEGER")
         _add_col(con, "quiz_results", "kind", "TEXT")
         _add_col(con, "users", "blocked", "INTEGER NOT NULL DEFAULT 0")
+        _add_col(con, "quiz_attempts", "selections", "TEXT NOT NULL DEFAULT '[]'")
         con.execute("CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(user_id,chat_id,id DESC)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_materials_msg ON materials(channel_id,message_id)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_quiz_user ON quiz_results(user_id,subject,id DESC)")
@@ -9161,25 +9162,30 @@ def quiz_attempt_create(uid, subject, chapter_id, kind, questions):
         cutoff = (datetime.utcnow() - QUIZ_ATTEMPT_TTL).isoformat(timespec="seconds")
         con.execute("DELETE FROM quiz_attempts WHERE created_at < ?", (cutoff,))
         if kind == "challenge":
-            con.execute(
-                "DELETE FROM quiz_attempts WHERE user_id=? AND kind='challenge' AND consumed=0",
-                (int(uid),),
-            )
+            existing = con.execute(
+                "SELECT id FROM quiz_attempts WHERE user_id=? AND kind='challenge' "
+                "AND consumed=0 AND created_at>=? ORDER BY created_at DESC LIMIT 1",
+                (int(uid), cutoff),
+            ).fetchone()
+            if existing:
+                return existing["id"]
         con.execute(
-            "INSERT INTO quiz_attempts(id,user_id,subject,chapter_id,kind,questions,created_at,consumed) "
-            "VALUES(?,?,?,?,?,?,?,0)",
+            "INSERT INTO quiz_attempts(id,user_id,subject,chapter_id,kind,questions,selections,created_at,consumed) "
+            "VALUES(?,?,?,?,?,?,?, ?,0)",
             (attempt_id, int(uid), clean_subject, clean_chapter, kind,
-             json.dumps(clean, ensure_ascii=False), created_at),
+             json.dumps(clean, ensure_ascii=False), "[]", created_at),
         )
     return attempt_id
 
 
-def quiz_attempt_consume(uid, attempt_id, selections, expected_kind="quiz"):
-    """Consumes one attempt once and calculates the score from the server-held answer key."""
+def quiz_attempt_pick(uid, attempt_id, question_index, selected, expected_kind="any"):
+    """Records one sequential answer and reveals correctness only after that choice is locked."""
     attempt_id = str(attempt_id or "").strip()
-    if not attempt_id or len(attempt_id) > 100 or not re.fullmatch(r"[A-Za-z0-9_-]+", attempt_id):
+    if (not attempt_id or len(attempt_id) > 100
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", attempt_id)):
         return None
-    if not isinstance(selections, list) or not 1 <= len(selections) <= 10:
+    if (isinstance(question_index, bool) or not isinstance(question_index, int)
+            or isinstance(selected, bool) or not isinstance(selected, int)):
         return None
     with db() as con:
         row = con.execute(
@@ -9195,36 +9201,89 @@ def quiz_attempt_consume(uid, attempt_id, selections, expected_kind="quiz"):
         try:
             created_at = datetime.fromisoformat(row["created_at"])
             questions = json.loads(row["questions"])
+            selections = json.loads(row["selections"] or "[]")
         except (TypeError, ValueError, json.JSONDecodeError):
             return None
         if datetime.utcnow() - created_at > QUIZ_ATTEMPT_TTL:
             con.execute("DELETE FROM quiz_attempts WHERE id=? AND user_id=?", (attempt_id, int(uid)))
             return None
-        if not isinstance(questions, list) or len(questions) != len(selections):
+        if not isinstance(questions, list) or not 0 <= question_index < len(questions):
             return None
-        chosen = []
-        for index, question in enumerate(questions):
-            selected = selections[index]
+        question = questions[question_index]
+        options = question.get("options") if isinstance(question, dict) else None
+        if not isinstance(options, list) or not 0 <= selected < len(options):
+            return None
+        if question_index < len(selections):
+            if selections[question_index] != selected:
+                return None
+        elif question_index == len(selections):
+            selections.append(selected)
+            cur = con.execute(
+                "UPDATE quiz_attempts SET selections=? WHERE id=? AND user_id=? AND consumed=0",
+                (json.dumps(selections), attempt_id, int(uid)),
+            )
+            if cur.rowcount != 1:
+                return None
+        else:
+            return None
+        answer = int(question["answer"])
+        return {
+            "index": question_index,
+            "selected": selected,
+            "answer": answer,
+            "correct": selected == answer,
+            "completed": len(selections) == len(questions),
+        }
+
+
+def quiz_attempt_consume(uid, attempt_id, expected_kind="quiz"):
+    """Consumes a completed attempt once and calculates its score from stored answers and selections."""
+    attempt_id = str(attempt_id or "").strip()
+    if not attempt_id or len(attempt_id) > 100 or not re.fullmatch(r"[A-Za-z0-9_-]+", attempt_id):
+        return None
+    with db() as con:
+        row = con.execute(
+            "SELECT * FROM quiz_attempts WHERE id=? AND user_id=? AND consumed=0",
+            (attempt_id, int(uid)),
+        ).fetchone()
+        if not row:
+            return None
+        if expected_kind == "challenge" and row["kind"] != "challenge":
+            return None
+        if expected_kind == "quiz" and row["kind"] == "challenge":
+            return None
+        try:
+            created_at = datetime.fromisoformat(row["created_at"])
+            questions = json.loads(row["questions"])
+            selections = json.loads(row["selections"] or "[]")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
+        if datetime.utcnow() - created_at > QUIZ_ATTEMPT_TTL:
+            con.execute("DELETE FROM quiz_attempts WHERE id=? AND user_id=?", (attempt_id, int(uid)))
+            return None
+        if (not isinstance(questions, list) or not isinstance(selections, list)
+                or not questions or len(questions) != len(selections)):
+            return None
+        for question, selected in zip(questions, selections):
             options = question.get("options") if isinstance(question, dict) else None
             if (isinstance(selected, bool) or not isinstance(selected, int)
                     or not isinstance(options, list) or not 0 <= selected < len(options)):
                 return None
-            chosen.append(selected)
         cur = con.execute(
             "UPDATE quiz_attempts SET consumed=1 WHERE id=? AND user_id=? AND consumed=0",
             (attempt_id, int(uid)),
         )
         if cur.rowcount != 1:
             return None
-    score = sum(selected == int(question["answer"]) for question, selected in zip(questions, chosen))
+    score = sum(selected == int(question["answer"]) for question, selected in zip(questions, selections))
     wrong = [
         {key: question[key] for key in ("q", "options", "answer", "explain") if key in question}
-        for question, selected in zip(questions, chosen)
+        for question, selected in zip(questions, selections)
         if selected != int(question["answer"]) and not question.get("mid")
     ]
     fixed = [
         int(question["mid"])
-        for question, selected in zip(questions, chosen)
+        for question, selected in zip(questions, selections)
         if selected == int(question["answer"]) and question.get("mid")
     ]
     return {
@@ -9232,6 +9291,12 @@ def quiz_attempt_consume(uid, attempt_id, selections, expected_kind="quiz"):
         "chapter_id": int(row["chapter_id"] or 0), "kind": row["kind"],
         "wrong": wrong, "fixed": fixed,
     }
+def quiz_public_questions(questions):
+    """Never send the answer key to the browser before a student locks an option."""
+    return [
+        {key: value for key, value in question.items() if key not in ("answer", "qid")}
+        for question in questions if isinstance(question, dict)
+    ]
 
 
 def api_quiz(uid, user, body):
@@ -9274,7 +9339,7 @@ def api_quiz(uid, user, body):
     set_ctx(uid, subject, chapter_id, topic or subj_name(subject))
     STATS["quizzes"] += 1
     return {
-        "questions": questions, "kind": "book", "grounded": True,
+        "questions": quiz_public_questions(questions), "kind": "book", "grounded": True,
         "chapter_id": chapter_id, "title": topic or subj_name(subject),
         "attempt_id": attempt_id,
     }
@@ -9311,7 +9376,7 @@ def api_review(uid, user, body):
         if not attempt_id:
             return err("تعذّر تجهيز جلسة المراجعة الآمنة. أعد المحاولة.", 503)
         return {
-            "questions": qs, "kind": "review", "grounded": False,
+            "questions": quiz_public_questions(qs), "kind": "review", "grounded": False,
             "chapter_id": 0, "title": "مراجعة أخطائك", "attempt_id": attempt_id,
         }
     if not body.get("quick"):
@@ -9320,10 +9385,19 @@ def api_review(uid, user, body):
         ctx = get_ctx(uid)
         subject = (ctx or {}).get("subject") or random.choice([k for k in SUBJECTS if k != "general"])
     return api_quiz(uid, user, {"subject": subject, "count": 5, "type": "mixed"})
+def api_quiz_pick(uid, user, body):
+    attempt = quiz_attempt_pick(
+        uid, body.get("attempt_id"), body.get("index"), body.get("selected"), "any"
+    )
+    if not attempt:
+        return err("اختيار غير صالح أو جلسة الاختبار منتهية. أعد فتح الاختبار.", 409)
+    return attempt
+
+
 def api_quiz_result(uid, user, body):
     if hit_limited(_API_HITS, ("qr", uid), 20, 3600):
         return err("حفظت نتائج كثيرة خلال ساعة، حاول لاحقاً.")
-    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), body.get("selections"), "quiz")
+    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), "quiz")
     if not attempt:
         return err("جلسة الاختبار غير صالحة أو منتهية أو سبق إرسال نتيجتها. ابدأ اختباراً جديداً.", 409)
     subject, cid = attempt["subject"], attempt["chapter_id"]
@@ -9497,7 +9571,7 @@ def api_challenge(uid, user, body):
         return err("تعذّر تجهيز جلسة التحدّي الآمنة. أعد المحاولة.", 503)
     return {
         "day": today_key(), "subject": subject, "name": subj_name(subject),
-        "emoji": SUBJECTS[subject]["emoji"], "questions": challenge["questions"],
+        "emoji": SUBJECTS[subject]["emoji"], "questions": quiz_public_questions(challenge["questions"]),
         "attempt_id": attempt_id, "done": dict(done) if done else None,
     }
 def _api_challenge_old(uid, user, body):
@@ -9510,7 +9584,7 @@ def _api_challenge_old(uid, user, body):
     return {"day": today_key(), "subject": s, "name": subj_name(s), "emoji": SUBJECTS[s]["emoji"], "questions": c["questions"], "done": dict(d) if d else None}
 
 def api_challenge_result(uid, user, body):
-    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), body.get("selections"), "challenge")
+    attempt = quiz_attempt_consume(uid, body.get("attempt_id"), "challenge")
     if not attempt:
         return err("جلسة التحدّي غير صالحة أو منتهية أو سبق إرسال نتيجتها. أعد فتح التحدّي.", 409)
     score, total, subject = attempt["score"], attempt["total"], attempt["subject"]
@@ -9593,8 +9667,8 @@ def api_clear(uid, user, body):
     db_clear_history(uid, 0); db_event(uid, "history_cleared", "miniapp")
     return {"ok": True}
 
-ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list}
-ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear}
+ROUTES_GET = {"/api/init": api_init, "/api/board": api_board, "/api/chats": api_chat_list, "/api/challenge": api_challenge}
+ROUTES_POST = {"/api/subject": api_subject, "/api/library": api_library, "/api/chat": api_chat, "/api/chats": api_chat_list, "/api/chat_history": api_chat_history, "/api/chat_delete": api_chat_delete, "/api/chat_rename": api_chat_rename, "/api/chat_pin": api_chat_pin, "/api/chat_edit": api_chat_edit, "/api/chat_regenerate": api_chat_regenerate, "/api/ocr": api_ocr, "/api/opinion": api_opinion, "/api/focus": api_focus, "/api/profile": api_profile, "/api/clear": api_clear, "/api/quiz": api_quiz, "/api/review": api_review, "/api/quiz/pick": api_quiz_pick, "/api/quiz_result": api_quiz_result, "/api/challenge_result": api_challenge_result}
 
 # ── لوحة الإدارة داخل التطبيق (للمشرفين) ──
 _UP_JOBS = {}
