@@ -5672,11 +5672,18 @@ def official_book_sync_status():
     return "\n".join(out)
 
 
-def sync_official_sixth_books(chat_id, import_books=False):
+def official_books_for_subject(subject=""):
+    """يرجع الكتب القابلة للتنزيل لمادة واحدة أو جميع المواد عند ترك الاختيار فارغاً."""
+    return tuple(item for item in SIXTH_SCIENTIFIC_BOOKS if not subject or item.get("subject") == subject)
+
+def sync_official_sixth_books(chat_id, import_books=False, only_subject=""):
     """يعرض الكتب أو يستوردها بدفعات صغيرة قابلة للاستكمال، مع حارس ذاكرة ومنع التوازي."""
+    books_to_sync = official_books_for_subject(only_subject)
+    if only_subject and not books_to_sync:
+        return say(chat_id, "ما عندي كتاب مباشر قابل للاستيراد لهذه المادة حالياً.")
     if not import_books:
         lines = ["📚 <b>أحدث كتب السادس العلمي المتاحة بروابط تنزيل مباشرة</b>", "سنة الطبعة تُحدد لكل مادة على حدة بعد التحقق من الملف وعدد صفحاته."]
-        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in SIXTH_SCIENTIFIC_BOOKS]
+        lines += [f"✅ {esc(x['title'])} · {x['pages']} صفحة" for x in books_to_sync]
         lines.append("")
         lines.append("⏸ <b>كتب إضافية بانتظار ملف PDF قابل للتحقق</b>")
         lines += [
@@ -5702,7 +5709,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
         say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، صفحتين بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(SIXTH_SCIENTIFIC_BOOKS, 1):
+        for index, item in enumerate(books_to_sync, 1)
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
@@ -5712,7 +5719,7 @@ def sync_official_sixth_books(chat_id, import_books=False):
                 if state["done"]:
                     results.append("↩️ موجود ومفهرس: " + item["title"])
                     continue
-                say(chat_id, f"⬇️ ({index}/{len(SIXTH_SCIENTIFIC_BOOKS)}) تنزيل {esc(item['title'])}…")
+                say(chat_id, f"⬇️ ({index}/{len(books_to_sync)}) تنزيل {esc(item['title'])}…")
                 path = _download_official_book_to_temp(item)
                 result = _book_sync_index_one(item, path, chat_id)
                 if result.get("done"):
@@ -5768,7 +5775,13 @@ def sync_official_sixth_books(chat_id, import_books=False):
 @owner_only
 @safe
 def cmd_syncbooks(m):
-    mode = (_arg(m) or "").strip().lower()
+    parts = (_arg(m) or "").strip().lower().split()
+    mode = parts[0] if parts else ""
+    only_subject = subject_key(parts[1]) if len(parts) > 1 else ""
+    if len(parts) > 2 or (only_subject and only_subject not in SIXTH_SCIENTIFIC_SUBJECTS):
+        return reply(m, "اسم المادة غير معروف. مثال: <code>/syncbooks import physics</code>")
+    if mode in ("status", "stop") and only_subject:
+        return reply(m, "هذا الخيار لا يحتاج تحديد مادة.")
     if mode == "stop":
         _BOOK_SYNC_STOP.set()
         return reply(m, "⏸ طلبت إيقاف المزامنة. ستنتهي الدفعة الحالية ثم تحفظ نقطة الاستكمال.")
@@ -5776,13 +5789,13 @@ def cmd_syncbooks(m):
         return say(m.chat.id, official_book_sync_status())
     if mode in ("", "list"):
         reply(m, "أجهّز قائمة الكتب القابلة للتنزيل والكتب التي تحتاج رابطاً مباشراً...")
-        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False), daemon=True).start()
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, False, only_subject), daemon=True).start()
         return
     if mode in ("import", "resume"):
         reply(m, "⏳ سأبدأ/أستكمل المزامنة بالدفعات الصغيرة. لن أعيد الصفحات التي حُفظت سابقاً.")
-        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True), daemon=True).start()
+        threading.Thread(target=sync_official_sixth_books, args=(m.chat.id, True, only_subject), daemon=True).start()
         return
-    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import</code> للاستيراد · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
+    reply(m, "الاستخدام: <code>/syncbooks</code> للعرض · <code>/syncbooks import physics</code> لاستيراد الفيزياء فقط · <code>/syncbooks import</code> لاستيراد كل الكتب · <code>/syncbooks status</code> للحالة · <code>/syncbooks stop</code> للإيقاف الآمن")
 
 _BOOK_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 def books_validate(d):
