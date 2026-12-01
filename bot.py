@@ -2219,17 +2219,39 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
     prov = {"groq": p_groq, "gemini": p_gemini, "mistral": p_mistral, "openrouter": p_openrouter, "qwen": p_qwen, "cerebras": p_cerebras}
     attempts = []
     _LAST.trace_attempts = attempts
-    for nm in (order or answer_order()):
+    provider_order = list(order or answer_order())
+    _trace_event("provider_plan", "خطة مزوّدي الذكاء الاصطناعي", "ok",
+                 "ترتيب التجربة الفعلي: " + " ← ".join(provider_order),
+                 meta={"providers": provider_order})
+    for provider_pos, nm in enumerate(provider_order):
         errors_before = len(errors)
+        skipped_before = state["skipped"]
         started = time.time()
+        _trace_event("provider_start", "بدء مسار " + nm, "running", "بدأت تجربة هذا المزوّد.", meta={"provider": nm})
         ans = prov[nm]()
         elapsed = time.time() - started
+        elapsed_ms = int(elapsed * 1000)
         if ans:
             _provider_health_record(nm, True, elapsed)
-            attempts.append({"provider": nm, "status": "success", "elapsed_ms": int(elapsed * 1000)})
+            attempts.append({"provider": nm, "status": "success", "elapsed_ms": elapsed_ms})
+            _trace_event("provider_attempt", "نتيجة مسار " + nm, "success",
+                         "هذا المزوّد أنتج جواباً؛ توقفت محاولات التراجع.", elapsed_ms, {"provider": nm})
+            for pending in provider_order[provider_pos + 1:]:
+                _trace_event("provider_not_needed", "تجاوز " + pending, "skipped",
+                             "لم نحتج هذا المزوّد لأن جواباً وصل من " + nm + ".", meta={"provider": pending})
             return ans
         failed_provider = len(errors) > errors_before
-        attempts.append({"provider": nm, "status": "failed" if failed_provider else "skipped", "elapsed_ms": int(elapsed * 1000)})
+        status = "failed" if failed_provider else "skipped"
+        reason = " | ".join(errors[errors_before:])[:650]
+        if not reason:
+            if not _provider_keys_present().get(nm, 0):
+                reason = "لا توجد مفاتيح مضبوطة لهذا المزوّد."
+            elif state["skipped"] > skipped_before:
+                reason = "تم تجاوز المحاولة بسبب قاطع الحماية أو انتهاء الميزانية."
+            else:
+                reason = "لم يرجع المزوّد جواباً."
+        attempts.append({"provider": nm, "status": status, "elapsed_ms": elapsed_ms, "reason": reason})
+        _trace_event("provider_attempt", "نتيجة مسار " + nm, status, reason, elapsed_ms, {"provider": nm})
         if failed_provider:
             _provider_health_record(nm, False, elapsed)
     if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
