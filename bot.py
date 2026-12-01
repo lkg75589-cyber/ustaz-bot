@@ -3000,7 +3000,8 @@ def _record_dashboard_event(result=None, failed=False):
         log.warning("dashboard metrics append failed", exc_info=True)
 
 def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="", group=False, save=True, max_tokens=1400, shown=None, from_image=False, on_delta=None, nocache=False, history_before_id=None):
-    tracing_enabled = bool(_append_question_trace) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
+    trace_writer = globals().get("_append_question_trace")
+    tracing_enabled = bool(trace_writer) and _env("QUESTION_TRACE_ENABLED", _env("DASHBOARD_METRICS_ENABLED", "0")).lower() in ("1", "true", "yes", "on")
     if globals().get("_DASHBOARD_METRICS_ENABLED", False) or tracing_enabled:
         _META.v = {"q": question, "subject": subject}
     if tracing_enabled:
@@ -3028,7 +3029,7 @@ def ask_teacher(uid, question, subject="", chat_id=0, channel="telegram", name="
                 attempts = trace_meta.get("provider_attempts") or list(getattr(_LAST, "trace_attempts", []) or [])
                 if attempts:
                     trace_meta["provider_attempts"] = attempts
-                _append_question_trace(question, result, failed, channel, trace_started, trace_meta)
+                trace_writer(question, result, failed, channel, trace_started, trace_meta)
             except Exception:
                 log.warning("private question trace append failed", exc_info=True)
 
@@ -11410,15 +11411,17 @@ def update_loop():
 
 def api_admin_question_traces(uid, user, body):
     if not is_owner(uid): return err("هذا السجل للمالك فقط.", 403)
-    if not _list_question_traces or not _get_question_trace:
+    list_trace_rows = globals().get("_list_question_traces")
+    get_trace_row = globals().get("_get_question_trace")
+    if not list_trace_rows or not get_trace_row:
         return err("وحدة تتبع الأسئلة غير مثبتة على الخادم.", 503)
     trace_id = str(body.get("id") or "").strip()
     if trace_id:
-        trace = _get_question_trace(trace_id)
+        trace = get_trace_row(trace_id)
         return {"trace": trace} if trace else err("السؤال غير موجود أو انتهت مدة الاحتفاظ به.", 404)
     try: limit = max(1, min(200, int(body.get("limit") or 100)))
     except (TypeError, ValueError): limit = 100
-    return {"items": _list_question_traces(limit)}
+    return {"items": list_trace_rows(limit)}
 
 ROUTES_GET.update({"/api/admin/question-traces": api_admin_question_traces, "/api/exams": api_exams, "/api/cards": api_cards, "/api/week": api_week})
 ROUTES_POST.update({"/api/cd_set": api_cd_set, "/api/cd_del": api_cd_del, "/api/remind_set": api_remind_set, "/api/card_add": api_card_add, "/api/card_del": api_card_del,
