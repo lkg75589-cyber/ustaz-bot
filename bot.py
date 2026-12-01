@@ -9566,8 +9566,11 @@ def api_challenge(uid, user, body):
             (uid, today_key())
         ).fetchone()
     subject = challenge["subject"]
-    attempt_id = quiz_attempt_create(uid, subject, 0, "challenge", challenge["questions"])
-    if not attempt_id:
+    # A completed daily challenge is read-only: never mint another attempt for it.
+    attempt_id = None if done else quiz_attempt_create(
+        uid, subject, 0, "challenge", challenge["questions"]
+    )
+    if not done and not attempt_id:
         return err("تعذّر تجهيز جلسة التحدّي الآمنة. أعد المحاولة.", 503)
     return {
         "day": today_key(), "subject": subject, "name": subj_name(subject),
