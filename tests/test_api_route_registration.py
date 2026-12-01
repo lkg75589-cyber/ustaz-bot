@@ -57,7 +57,7 @@ def frontend_routes():
     source = FRONTEND.read_text(encoding="utf-8")
     return {
         match.group(1).split("?", 1)[0]
-        for match in re.finditer(r"\\bapi\\(\\s*['\"\\x60]([^'\"\\x60]+)['\"\\x60]", source)
+        for match in re.finditer(r"\bapi\(\s*['\"\x60]([^'\"\x60]+)['\"\x60]", source)
         if match.group(1).startswith("/api/")
     }
 
@@ -86,7 +86,7 @@ class ApiRouteRegistrationTests(unittest.TestCase):
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertRegex(
             frontend,
-            r"api\\(\\s*['\"\\x60]/api/challenge['\"\\x60]\\s*,\\s*\\{\\s*\\}\\s*\\)"
+            r"api\(\s*['\"\x60]/api/challenge['\"\x60]\s*,\s*\{\s*\}\s*\)"
         )
 
 
