@@ -31,6 +31,7 @@ def load_api_quiz():
             8: {"id": 8, "subject": "physics", "title": "فصل فيزياء"},
         }.get(chapter_id),
         "set_ctx": Mock(),
+        "quiz_attempt_create": Mock(return_value="attempt-test"),
         "STATS": {"quizzes": 0},
         "subj_name": lambda subject: {"math": "الرياضيات", "physics": "الفيزياء"}.get(subject, "عام"),
     }
@@ -51,6 +52,10 @@ class ApiQuizTests(unittest.TestCase):
         self.assertEqual(result["questions"][0]["q"], "سؤال تجريبي")
         self.assertTrue(result["grounded"])
         self.assertEqual(result["chapter_id"], 7)
+        self.assertEqual(result["attempt_id"], "attempt-test")
+        self.ns["quiz_attempt_create"].assert_called_once_with(
+            44, "math", 7, "chapter", result["questions"]
+        )
         self.ns["qb_pick"].assert_called_once_with(
             "math", "الفصل الأول", 5, uid=44, strict_topic=True
         )
