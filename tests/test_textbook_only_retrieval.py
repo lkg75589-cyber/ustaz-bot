@@ -74,8 +74,8 @@ def load_helpers(search_results=None, registered_sources=None):
 
     trace_events = []
 
-    def record_trace(*args):
-        trace_events.append(args)
+    def record_trace(*args, **kwargs):
+        trace_events.append(args + (kwargs.get("meta"),))
 
     namespace = {
         "re": re,
