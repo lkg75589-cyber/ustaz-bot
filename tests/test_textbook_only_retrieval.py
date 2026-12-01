@@ -266,6 +266,13 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn('"answer_generation", "تجاوز توليد الجواب", "skipped"', source)
         self.assertNotIn("textbook_fallback_instruction", source)
 
+    def test_textbook_policy_forbids_general_knowledge_fallback_without_evidence(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        policy = source.split('TEXTBOOK_POLICY = """', 1)[1].split('"""', 1)[0]
+        self.assertIn("لا تولّد جواباً منهجياً من المعرفة العامة", policy)
+        self.assertIn("لا تكمل النقص من الذاكرة العامة", policy)
+        self.assertNotIn("استمر في محاولة حل السؤال بالمعرفة العلمية", policy)
+
     def test_answers_without_book_evidence_are_not_stored_as_bookgrounded_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("if generic and ck and hits and len(ans) >= 80: cache_put", source)
