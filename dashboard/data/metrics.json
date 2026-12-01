@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
   "status": "live",
-  "generated_at": "2026-12-01T05:32:48+00:00",
-  "total_questions": 9,
+  "generated_at": "2026-12-01T05:48:02+00:00",
+  "total_questions": 10,
   "with_sources": 2,
-  "answered": 9,
+  "answered": 10,
   "abstained": 0,
   "candidate_for_review": 0,
   "conflict_review": 0,
   "review_required": 0,
   "stages": {
-    "received": 9,
-    "context": 9,
+    "received": 10,
+    "context": 10,
     "retrieval": 2,
     "evidence": 2,
     "parallel_ai": 0,
-    "model": 8,
-    "answer": 9,
+    "model": 9,
+    "answer": 10,
     "abstain": 0,
-    "error": 9
+    "error": 10
   }
 }
