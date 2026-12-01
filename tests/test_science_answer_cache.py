@@ -34,7 +34,9 @@ def load_policy():
 class ScientificAnswerCachePolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.allowed, cls.subjects = load_policy()
+        allowed, subjects = load_policy()
+        cls.allowed = staticmethod(allowed)
+        cls.subjects = subjects
 
     def test_bypasses_old_answers_for_every_configured_sixth_scientific_subject(self):
         self.assertTrue(self.subjects)
