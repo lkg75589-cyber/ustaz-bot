@@ -29,7 +29,7 @@ def load_guess_subject():
         return re.sub(r"\\s+", " ", value).strip()
 
     namespace = {"re": re, "ar_norm": ar_norm}
-    exec(compile(ast.Module(body=[assignments[0], guess], type_ignores=[]),
+    exec(compile(ast.Module(body=assignments + [guess], type_ignores=[]),
                  str(SOURCE), "exec"), namespace)
     return namespace["guess_subject"]
 
