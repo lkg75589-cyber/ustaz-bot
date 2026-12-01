@@ -5709,7 +5709,7 @@ def sync_official_sixth_books(chat_id, import_books=False, only_subject=""):
         if qb_was_on:
             say(chat_id, "⏸️ أوقفت توليد بنك الأسئلة مؤقتاً حتى لا ينافس فهرسة الكتب على المعالج والذاكرة.")
         say(chat_id, "📚 بدأت المزامنة منخفضة الذاكرة: كتاب واحد بالتتابع، صفحتين بالدفعة، وقراءة الصور بعامل واحد. التقدم محفوظ ويمكن استكماله بعد إعادة التشغيل.")
-        for index, item in enumerate(books_to_sync, 1)
+        for index, item in enumerate(books_to_sync, 1):
             if _BOOK_SYNC_STOP.is_set():
                 stopped = True
                 break
