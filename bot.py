@@ -3068,8 +3068,8 @@ def stream_on(): return (_xcache("stream_on", lambda: qcfg("stream_on", "1"), 15
 def cache_on(): return (_xcache("cache_on", lambda: qcfg("cache_on", "1"), 15) or "1") != "0"
 
 def _answer_cache_allowed(subject, nocache=False, multi=None, from_image=False, group=False, intent="study"):
-    """لا نستخدم أجوبة قديمة للمواد العلمية؛ يجب إعادة فحص دليل الكتاب لكل سؤال."""
-    return not (nocache or multi or from_image or group or intent == "follow") and subject not in SIXTH_SCIENTIFIC_SUBJECTS
+    """لا نستخدم الكاش للمواد العلمية أو إذا تعذّر تحديد المادة؛ يلزم فحص دليل الكتاب."""
+    return bool(subject) and not (nocache or multi or from_image or group or intent == "follow") and subject not in SIXTH_SCIENTIFIC_SUBJECTS
 
 def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
 def cache_get(ck):
