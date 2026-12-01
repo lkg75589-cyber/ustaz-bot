@@ -48,7 +48,8 @@ class CapacitorTextbookRetrievalTests(unittest.TestCase):
 
     def test_search_variants_include_plates_battery_and_voltage(self):
         variants = self.helpers["_capacitor_charge_query_variants"]("كيفية شحن المتسعة")
-        self.assertEqual(len(variants), 3)
+        # The expanded retrieval now tries seven phrasings, not the original three.
+        self.assertEqual(len(variants), 7)
         combined = " ".join(variants)
         for term in ("صفيحتيها", "بطارية", "مصدر", "جهد", "تراكم"):
             self.assertIn(term, combined)
