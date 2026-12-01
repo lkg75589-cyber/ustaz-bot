@@ -18,22 +18,22 @@ MANUAL_ROUTES = {
 }
 
 
-def registered_routes():
+def route_tables():
     tree = ast.parse(BOT.read_text(encoding="utf-8"), filename=str(BOT))
-    found = set()
+    routes = {"GET": set(), "POST": set()}
 
-    def add_dict(node):
+    def add_dict(method, node):
         if not isinstance(node, ast.Dict):
             return
         for key in node.keys:
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                found.add(key.value)
+                routes[method].add(key.value)
 
     for node in tree.body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id in {"ROUTES_GET", "ROUTES_POST"}:
-                    add_dict(node.value)
+                    add_dict("GET" if target.id == "ROUTES_GET" else "POST", node.value)
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             call = node.value
             func = call.func
@@ -44,15 +44,20 @@ def registered_routes():
                 and func.value.id in {"ROUTES_GET", "ROUTES_POST"}
                 and call.args
             ):
-                add_dict(call.args[0])
-    return found | MANUAL_ROUTES
+                add_dict("GET" if func.value.id == "ROUTES_GET" else "POST", call.args[0])
+    return routes
+
+
+def registered_routes():
+    tables = route_tables()
+    return tables["GET"] | tables["POST"] | MANUAL_ROUTES
 
 
 def frontend_routes():
     source = FRONTEND.read_text(encoding="utf-8")
     return {
         match.group(1).split("?", 1)[0]
-        for match in re.finditer(r"\bapi\(\s*['\"\x60]([^'\"\x60]+)['\"\x60]", source)
+        for match in re.finditer(r"\\bapi\\(\\s*['\"\\x60]([^'\"\\x60]+)['\"\\x60]", source)
         if match.group(1).startswith("/api/")
     }
 
@@ -73,6 +78,16 @@ class ApiRouteRegistrationTests(unittest.TestCase):
             "/api/challenge_result",
         }
         self.assertTrue(expected.issubset(routes), f"Missing quiz endpoints: {sorted(expected - routes)}")
+
+    def test_challenge_initialization_uses_post_because_it_creates_attempt_state(self):
+        routes = route_tables()
+        self.assertIn("/api/challenge", routes["POST"])
+        self.assertNotIn("/api/challenge", routes["GET"])
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertRegex(
+            frontend,
+            r"api\\(\\s*['\"\\x60]/api/challenge['\"\\x60]\\s*,\\s*\\{\\s*\\}\\s*\\)"
+        )
 
 
 if __name__ == "__main__":
