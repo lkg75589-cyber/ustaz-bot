@@ -23,6 +23,7 @@ def load_dispatch():
         "maint_on": lambda: False,
         "is_admin": lambda _uid: False,
         "fsub_missing": lambda _uid: [],
+        "_API_HITS": {},
         "hit_limited": lambda *_args, **_kwargs: False,
         "log": SimpleNamespace(exception=lambda *_args, **_kwargs: None),
         "re": __import__("re"),
