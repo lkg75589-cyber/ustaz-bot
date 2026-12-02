@@ -31,7 +31,7 @@ class EducationalAIEvaluationTests(unittest.TestCase):
     def test_missing_source_page_is_rejected(self):
         item = case()
         del item["source"]["page"]
-        with self.assertRaisesRegex(ValueError, "provenance"):
+        with self.assertRaisesRegex(ValueError, "source page"):
             EVALUATOR.validate_cases([item])
 
     def test_invalid_split_is_rejected(self):
@@ -55,6 +55,43 @@ class EducationalAIEvaluationTests(unittest.TestCase):
         result = EVALUATOR.evaluate([case()], [])
         self.assertEqual(result["missing_case_ids"], ["case-1"])
         self.assertEqual(result["evaluated"], 0)
+
+    def test_non_object_cases_and_invalid_field_types_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "object"):
+            EVALUATOR.validate_cases([None])
+        item = case()
+        item["split"] = []
+        with self.assertRaisesRegex(ValueError, "split"):
+            EVALUATOR.validate_cases([item])
+        item = case()
+        item["expected_abstention"] = "false"
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            EVALUATOR.validate_cases([item])
+        item = case()
+        item["source"]["page"] = None
+        with self.assertRaisesRegex(ValueError, "page"):
+            EVALUATOR.validate_cases([item])
+        item = case()
+        item["review"]["reviewed_on"] = "not-a-date"
+        with self.assertRaisesRegex(ValueError, "ISO date"):
+            EVALUATOR.validate_cases([item])
+
+    def test_prediction_schema_rejects_string_booleans_and_non_object_citations(self):
+        item = case()
+        with self.assertRaisesRegex(ValueError, "object"):
+            EVALUATOR.evaluate([item], [None])
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            EVALUATOR.evaluate([item], [{
+                "case_id": "case-1", "answer": "جواب", "abstained": "false", "citations": []
+            }])
+        with self.assertRaisesRegex(ValueError, "citations"):
+            EVALUATOR.evaluate([item], [{
+                "case_id": "case-1", "answer": "جواب", "abstained": False, "citations": [None]
+            }])
+        with self.assertRaisesRegex(ValueError, "answer"):
+            EVALUATOR.evaluate([item], [{
+                "case_id": "case-1", "answer": [], "abstained": False, "citations": []
+            }])
 
     def test_unknown_prediction_ids_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "unknown"):
