@@ -31,7 +31,7 @@ class EducationalAIEvaluationTests(unittest.TestCase):
     def test_missing_source_page_is_rejected(self):
         item = case()
         del item["source"]["page"]
-        with self.assertRaisesRegex(ValueError, "provenance"):
+        with self.assertRaisesRegex(ValueError, "source page"):
             EVALUATOR.validate_cases([item])
 
     def test_invalid_split_is_rejected(self):
