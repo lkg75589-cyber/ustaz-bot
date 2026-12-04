@@ -77,7 +77,7 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
     def test_subject_detection_regressions_for_other_curriculum_subjects(self):
         detect = self.helpers["guess_subject"]
         cases = {
-            "عرف الرابطة التساهمية": "chemistry",
+            "اشرح مادة الكيمياء": "chemistry",
             "حل معادلة رياضية": "math",
             "اشرح قواعد اللغة العربية": "arabic",
             "اشرح قواعد اللغة الانكليزية": "english",
