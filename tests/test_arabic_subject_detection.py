@@ -74,6 +74,25 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
         resolve = self.helpers["resolve_study_subject"]
         self.assertEqual(resolve("physics", "عرف جهاز كولجي"), "physics")
 
+    def test_subject_detection_regressions_for_other_curriculum_subjects(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "عرف الرابطة التساهمية": "chemistry",
+            "حل معادلة رياضية": "math",
+            "اشرح قواعد اللغة العربية": "arabic",
+            "اشرح قواعد اللغة الانكليزية": "english",
+            "ما معنى سورة قرآنية": "islamic",
+            "ما عاصمة العراق في التاريخ": "history",
+            "ما تضاريس الجغرافية": "geography",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_ambiguous_question_does_not_force_a_subject(self):
+        detect = self.helpers["guess_subject"]
+        self.assertIsNone(detect("اشرح هذا الموضوع"))
+
     def test_existing_physics_keyword_detection_is_preserved(self):
         detect = self.helpers["guess_subject"]
         self.assertEqual(detect("كيفية شحن المتسعة"), "physics")
