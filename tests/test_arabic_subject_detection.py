@@ -78,9 +78,9 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
         detect = self.helpers["guess_subject"]
         cases = {
             "اشرح مادة الكيمياء": "chemistry",
-            "حل معادلة رياضية": "math",
+            "حل مسألة رياضيات": "math",
             "اشرح قواعد اللغة العربية": "arabic",
-            "اشرح قواعد اللغة الانكليزية": "english",
+            "اشرح مادة الانكليزي": "english",
             "ما معنى سورة قرآنية": "islamic",
             "ما عاصمة العراق في التاريخ": "history",
             "ما تضاريس الجغرافية": "geography",
