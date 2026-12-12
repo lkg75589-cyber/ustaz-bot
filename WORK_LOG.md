@@ -7,6 +7,8 @@
 - **Cache safety:** The existing curriculum cache conditions still require matching book hits before storing/reusing a textbook-grounded curriculum answer. No source-free model answer is stored as a verified book answer.
 - **Regression coverage:** Updated textbook retrieval tests to assert that no-hit, missing-subject and index-failure notes do not block model generation; added provider diagnostics tests for absent keys and redaction of raw provider errors.
 - **Validation boundary:** Changes are on a separate fix branch and require CI before merge. GitHub access does not include Wispbyte logs, live environment variables/API keys, or the deployed SQLite index. A passing test run will validate code paths, not prove that the live Telegram service is updated or its provider credentials work.
+- **CI:** Pull request #85 merged as `ddebe5e006f45ee040c754b4c4b8508995851411`. GitHub Actions run #595 (`48938209053`) passed: Python compilation, full unittest discovery, JavaScript syntax, extracted PWA JavaScript syntax, and JSON asset validation.
+- **Production status:** GitHub `main` now contains the fix. No Wispbyte process, live Telegram message, provider keys, or deployed SQLite database was accessible here. After the host updates, verify `/ai status` and send one ordinary text question; passing CI alone does not prove the live provider credentials or deployment are healthy.
 
 ## 2026-12-01 — Block stale cached answers and make capacitor retrieval auditable
 
