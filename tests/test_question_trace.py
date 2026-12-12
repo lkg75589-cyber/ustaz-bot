@@ -67,5 +67,29 @@ class QuestionTraceTests(unittest.TestCase):
         self.assertIsNotNone(question_trace.get_trace(trace_id))
 
 
+    def test_trace_metadata_drops_unapproved_secret_fields(self):
+        clean = question_trace._safe_meta({
+            "provider": "groq",
+            "model": "model-x",
+            "api_key": "must-not-be-stored",
+            "authorization": "Bearer secret",
+            "student_text": "private payload",
+        })
+        self.assertEqual(clean, {"provider": "groq", "model": "model-x"})
+
+    def test_source_excerpt_is_bounded_and_unexpected_fields_are_omitted(self):
+        excerpt = "دليل تجريبي " * 100
+        clean = question_trace._clean_sources([{
+            "title": "كتاب اختبار",
+            "page": 7,
+            "raw": excerpt,
+            "api_key": "must-not-be-stored",
+        }])
+        self.assertEqual(len(clean), 1)
+        self.assertLessEqual(len(clean[0]["excerpt"]), 700)
+        self.assertNotIn("api_key", clean[0])
+        self.assertEqual(clean[0]["page"], 7)
+
+
 if __name__ == "__main__":
     unittest.main()
