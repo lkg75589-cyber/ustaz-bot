@@ -1,3 +1,13 @@
+## 2026-12-12 — Restore AI answer generation when textbook retrieval misses
+
+- **Reported symptom:** The student-facing bot was not answering questions. Repository review found that `_ask_one()` returned a textbook-missing message before reaching `llm()` whenever a typed question had no matching indexed-book passage or the book search failed.
+- **Policy contradiction:** The global/system answer instructions allowed a transparent scientific fallback, but `TEXTBOOK_POLICY` and the early-return gate forbade it. The model provider chain was therefore bypassed for precisely the no-hit cases where a fallback was needed.
+- **Fix:** Removed the no-hit early return. Typed questions now continue through context assembly and the configured provider chain. The model is explicitly told not to claim textbook provenance or invent citations/pages when no excerpt is found; the final response receives a source note explaining why it is not verified against the indexed student book. Image questions retain their image-specific constraints.
+- **Provider diagnostics:** When no provider API key is configured, the runtime now records a direct configuration error instead of an empty generic failure. Students receive a safe actionable notice; owners can still see the detailed error via the existing owner path.
+- **Cache safety:** The existing curriculum cache conditions still require matching book hits before storing/reusing a textbook-grounded curriculum answer. No source-free model answer is stored as a verified book answer.
+- **Regression coverage:** Updated textbook retrieval tests to assert that no-hit, missing-subject and index-failure notes do not block model generation; added provider diagnostics tests for absent keys and redaction of raw provider errors.
+- **Validation boundary:** Changes are on a separate fix branch and require CI before merge. GitHub access does not include Wispbyte logs, live environment variables/API keys, or the deployed SQLite index. A passing test run will validate code paths, not prove that the live Telegram service is updated or its provider credentials work.
+
 ## 2026-12-01 — Block stale cached answers and make capacitor retrieval auditable
 
 - **Owner-provided incident:** Reviewed trace `Q-20261201-041029-0995ef` for «كيفية شحن المتسعة». It showed a 0.5-second answer served directly from the old answer cache, with a page-37 end-of-chapter dielectric question as its only source. The cached response then introduced unsupported numerical values and calculations. This was a cache-bypass failure, not evidence that page 37 explained charging.
