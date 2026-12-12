@@ -66,6 +66,52 @@ class QuestionTraceTests(unittest.TestCase):
         self.assertEqual(result, [False])
         self.assertIsNotNone(question_trace.get_trace(trace_id))
 
+    def test_user_biology_question_is_preserved_in_trace(self):
+        question = "عرف جهاز كولجي"
+        trace_id = question_trace.begin_trace(question, "telegram", "biology")
+        question_trace.record_event(
+            "subject_resolved", "تحديد المادة", "ok", "تم تحديد الأحياء",
+            meta={"subject": "biology"},
+        )
+        question_trace.finish_trace(
+            "مطلوب التحقق من دليل الكتاب", False, "telegram",
+            {"subject": "biology", "kind": "study", "hits": []},
+        )
+
+        trace = question_trace.get_trace(trace_id)
+        self.assertEqual(trace["question"], question)
+        self.assertEqual(trace["subject"], "biology")
+        self.assertEqual(trace["status"], "complete")
+        self.assertEqual(trace["source_count"], 0)
+        self.assertEqual(trace["events"][-1]["key"], "final_answer")
+
+    def test_user_capacitor_question_is_preserved_in_trace(self):
+        question = "كيفية شحن المتسعة"
+        trace_id = question_trace.begin_trace(question, "telegram", "physics")
+        question_trace.record_event(
+            "subject_resolved", "تحديد المادة", "ok", "تم تحديد الفيزياء",
+            meta={"subject": "physics"},
+        )
+        question_trace.record_event(
+            "textbook_search", "استرجاع مصادر الكتاب", "ok",
+            "اكتمل البحث دون افتراض وجود مصدر",
+            meta={"subject": "physics", "source_count": 0},
+        )
+        question_trace.finish_trace(
+            "مطلوب التحقق من دليل الكتاب", False, "telegram",
+            {"subject": "physics", "kind": "study", "hits": []},
+        )
+
+        trace = question_trace.get_trace(trace_id)
+        self.assertEqual(trace["question"], question)
+        self.assertEqual(trace["subject"], "physics")
+        self.assertEqual(trace["status"], "complete")
+        self.assertEqual(trace["source_count"], 0)
+        self.assertEqual(
+            [event["key"] for event in trace["events"]],
+            ["subject_resolved", "textbook_search", "final_answer"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
