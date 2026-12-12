@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted = {
-        "search_textbook_chunks", "textbook_miss_answer", "textbook_cache_is_safe",
+        "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe",
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
@@ -234,53 +234,64 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertEqual(hits, [{"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"}])
         self.assertEqual(calls[0][0][1], "biology")
 
-    def test_missing_physics_book_requests_index_sync_instead_of_general_answer(self):
+    def test_missing_physics_book_adds_an_honest_general_answer_source_note(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_miss_answer"]("physics", False, 0)
+        message = helpers["textbook_source_note"]("physics", False, 0)
         self.assertIn("كتاب الفيزياء", message)
-        self.assertIn("/syncbooks import", message)
-        self.assertIn("ما أگدر أجيبك", message)
+        self.assertIn("المعرفة العلمية العامة", message)
+        self.assertIn("ليست نقلاً موثقاً", message)
+        self.assertNotIn("/syncbooks import", message)
 
-    def test_missing_subject_requests_clarification_instead_of_guessing(self):
+    def test_unknown_subject_note_does_not_block_the_model(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_miss_answer"]("", False, 0)
-        self.assertIn("ما قدرت أحدد المادة", message)
-        self.assertIn("اكتب اسم المادة", message)
+        message = helpers["textbook_source_note"]("", False, 0)
+        self.assertIn("لم تتحدد مادة السؤال", message)
+        self.assertIn("ليست نقلاً موثقاً", message)
 
-    def test_textbook_search_error_never_becomes_a_general_answer(self):
+    def test_textbook_search_error_allows_a_disclosed_general_answer(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_miss_answer"]("physics", True, 0)
+        message = helpers["textbook_source_note"]("physics", True, 0)
         self.assertIn("تعذّر الوصول", message)
-        self.assertIn("ما راح أخمّن", message)
+        self.assertIn("المعرفة العلمية العامة", message)
+        self.assertNotIn("ما راح أخمّن", message)
 
-    def test_indexed_book_without_matching_passage_asks_for_lesson_or_page(self):
+    def test_indexed_book_without_matching_passage_gets_a_disclosed_fallback_note(self):
         helpers, _calls = load_helpers()
-        message = helpers["textbook_miss_answer"]("physics", False, 2027)
+        message = helpers["textbook_source_note"]("physics", False, 2027)
         self.assertIn("2027", message)
-        self.assertIn("عنوان الدرس", message)
-        self.assertIn("صورة الصفحة", message)
+        self.assertIn("لم أعثر على مقطع مطابق", message)
+        self.assertIn("ليست نقلاً موثقاً", message)
 
-    def test_no_textbook_result_short_circuits_before_model_call(self):
+    def test_missing_book_evidence_does_not_short_circuit_model_generation(self):
         tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
         node = next(
             item for item in tree.body
             if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
         )
         source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), node)
-        gate = source.index("if not hits and not from_image:")
-        model_call = source.index("ans = llm(system, history, user_msg")
-        self.assertLess(gate, model_call)
-        self.assertIn("textbook_miss_answer(subject, search_failed, indexed_year)", source)
-        self.assertIn('"prov": "textbook-miss"', source)
-        self.assertIn('"answer_generation", "تجاوز توليد الجواب", "skipped"', source)
-        self.assertNotIn("textbook_fallback_instruction", source)
+        self.assertIn("fallback_note = textbook_source_note(subject, search_failed, indexed_year) if not hits else \"\"", source)
+        self.assertIn("ans = llm(system, history, user_msg", source)
+        self.assertIn("متابعة توليد الجواب", source)
+        self.assertNotIn("textbook_miss_answer", source)
+        self.assertNotIn('"prov": "textbook-miss"', source)
+        self.assertNotIn('"تجاوز توليد الجواب", "skipped"', source)
+        # The no-hit branch is a trace/caveat only; it must never return before llm().
+        function_ast = node
+        no_hit_branches = [
+            child for child in ast.walk(function_ast)
+            if isinstance(child, ast.If)
+            and ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), child.test) == "not hits and not from_image"
+        ]
+        self.assertEqual(len(no_hit_branches), 1)
+        self.assertFalse(any(isinstance(child, ast.Return) for child in no_hit_branches[0].body))
 
-    def test_textbook_policy_forbids_general_knowledge_fallback_without_evidence(self):
+    def test_textbook_policy_allows_reliable_fallback_without_fake_citations(self):
         source = SOURCE.read_text(encoding="utf-8")
         policy = source.split('TEXTBOOK_POLICY = """', 1)[1].split('"""', 1)[0]
-        self.assertIn("لا تولّد جواباً منهجياً من المعرفة العامة", policy)
-        self.assertIn("لا تكمل النقص من الذاكرة العامة", policy)
-        self.assertNotIn("استمر في محاولة حل السؤال بالمعرفة العلمية", policy)
+        self.assertIn("أجب من المعرفة العلمية الموثوقة", policy)
+        self.assertIn("لا تخترع إحالة أو صفحة", policy)
+        self.assertIn("غير موثق من كتاب الطالب المفهرس", policy)
+        self.assertNotIn("لا تولّد جواباً منهجياً من المعرفة العامة", policy)
 
     def test_curriculum_questions_never_use_source_free_fixed_answers_or_bad_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
@@ -317,7 +328,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v6"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
-        self.assertIn("def textbook_miss_answer", source)
+        self.assertIn("def textbook_source_note", source)
         self.assertNotIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_search_error_answer", source)
 

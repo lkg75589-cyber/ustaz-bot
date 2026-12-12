@@ -2441,8 +2441,13 @@ def _llm(system, history, user, max_tokens, temperature, order=None, on_delta=No
         _trace_event("provider_attempt", "نتيجة مسار " + nm, status, reason, elapsed_ms, {"provider": nm})
         if failed_provider:
             _provider_health_record(nm, False, elapsed)
-    if not errors and state["skipped"]: raise Busy("الخدمة مشغولة لحظياً، جرّب بعد ثوانٍ")
-    msg = "فشلت خدمات الذكاء الاصطناعي: " + " | ".join(errors[:8])
+    key_counts = _provider_keys_present()
+    if not any(key_counts.values()):
+        msg = "لم يُضبط أي مفتاح API لمزوّد ذكاء اصطناعي. أضف مفتاحاً واحداً على الأقل من /keys أو إعدادات الاستضافة."
+    elif not errors and state["skipped"]:
+        raise Busy("كل مزوّدي الذكاء مشغولون أو عليهم قواطع حماية مؤقتة؛ جرّب بعد ثوانٍ.")
+    else:
+        msg = "فشلت خدمات الذكاء الاصطناعي: " + " | ".join(errors[:8])
     _LAST_ERR["t"] = time.time(); _LAST_ERR["msg"] = msg
     try: notify_owner("allfailed", "🔴 <b>فشل كل مزوّدي الذكاء</b>\n<code>" + esc(msg[:500]) + "</code>", 900)
     except Exception: pass
@@ -3059,38 +3064,30 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
 - عند استخدام مقطع مسترجع، ضع رقم المقطع بين أقواس مربعة مثل [1] في نهاية الجملة التي يثبتها؛ لا تضع إحالة لمقطع لا يدعم الجملة.
-- إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا تولّد جواباً منهجياً من المعرفة العامة ولا توحِ أن الحل مأخوذ من الكتاب. اطلب تحديد عنوان الدرس أو صورة الصفحة؛ التطبيق يمنع توليد جواب بلا دليل.
+- إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا توقف الإجابة تلقائياً: أجب من المعرفة العلمية الموثوقة متى كان السؤال مفهوماً ويمكن حله، واذكر بوضوح أن الجواب غير موثق من كتاب الطالب المفهرس. لا تخترع إحالة أو صفحة أو تنسب معلومة إلى الكتاب.
 - إذا أرسل الطالب صورة تحتوي نص المسألة ومعطياتها، حلّ ما يظهر فيها فقط. لا تنسب خطوات أو قوانين إلى الكتاب ما لم تكن موجودة في المقطع المسترجع، واطلب صورة أوضح إذا كانت المعطيات غير مقروءة.
-- إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، صرّح بأن الدليل غير كافٍ واطلب الصفحة ذات الصلة؛ لا تكمل النقص من الذاكرة العامة.
+- إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، لا تقدّم المعلومة على أنها من الكتاب؛ أكمل من المعرفة العلمية مع توضيح ذلك إذا أمكن، وإلا اسأل عن الصفحة أو المعطيات الناقصة.
 - إذا كانت المسألة تحتمل أكثر من معنى، اذكر الافتراض الذي بنيت عليه الحل أو اسأل سؤالاً توضيحياً واحداً. وإذا لم تعرف، صرّح بذلك بدلاً من التخمين.
 - أجب عن الأسئلة المفهومة في جميع المواد والموضوعات الأكاديمية والعامة ضمن قدراتك، مع الحفاظ على أولوية المنهج العراقي عندما يكون السؤال منهجياً.
 - تبقى الملازم والوزاريات لمسار تدريب مستقل لاحقاً، ولا تدخل في شرح الكتاب العادي."""
 
-def textbook_miss_answer(subject="", search_failed=False, indexed_year=0):
-    """جواب آمن للطالب عند غياب الدليل: لا يستدعِ النموذج ولا يخترع محتوى من خارج الكتاب."""
-    if not subject:
-        return (
-            "حتى أجاوبك من كتاب السادس العلمي الصحيح، ما قدرت أحدد المادة من صياغة السؤال. "
-            "اكتب اسم المادة (فيزياء، كيمياء، أحياء، رياضيات...) أو اخترها من التطبيق."
-        )
-    subject_name = subj_name(subject)
+def textbook_source_note(subject="", search_failed=False, indexed_year=0):
+    """ملاحظة مصدر صريحة تُرفق بالإجابة العامة عند غياب مقطع كتابي."""
+    subject_name = subj_name(subject) if subject else ""
     if search_failed:
-        return (
-            f"تعذّر الوصول إلى فهرس كتاب {subject_name} في هذه المحاولة. "
-            "ما راح أخمّن جواباً من خارج الكتاب. جرّب مرة ثانية بعد استقرار الخدمة."
-        )
-    if not indexed_year:
-        return (
-            f"ماكو حالياً نسخة من كتاب {subject_name} مفهرسة على السيرفر، لذلك ما أگدر أجيبك "
-            "وأدّعي أن الجواب من الكتاب. على المالك تشغيل الأمر التالي في محادثة البوت: "
-            "<code>/syncbooks import</code>، ثم متابعة الفهرسة بالأمر "
-            "<code>/syncbooks status</code>. بعد اكتمال كتاب المادة أعد إرسال السؤال."
-        )
+        reason = "تعذّر الوصول إلى فهرس الكتب في هذه المحاولة"
+    elif not subject:
+        reason = "لم تتحدد مادة السؤال أو لم يظهر مقطع كتابي مناسب"
+    elif indexed_year:
+        reason = f"لم أعثر على مقطع مطابق في كتاب {subject_name} للطبعة {indexed_year}"
+    else:
+        reason = f"لا تتوفر حالياً طبعة مكتملة ومفهرسة من كتاب {subject_name}"
     return (
-        f"بحثت في كتاب {subject_name} للطبعة {indexed_year}، لكن ما لقيت مقطعاً مطابقاً "
-        "يكفي لبناء جواب موثّق. اكتب عنوان الدرس أو أرسل صورة الصفحة المطلوبة، "
-        "وراح ألتزم بنص الكتاب بدل ما أجيب معلومة عامة بعيدة عن المنهج."
+        "ملاحظة المصدر: " + reason + ". "
+        "الإجابة التالية اعتماداً على المعرفة العلمية العامة، وليست نقلاً موثقاً من كتاب الطالب."
     )
+
+
 
 
 def textbook_cache_is_safe(hits):
@@ -3415,7 +3412,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if hits:
         search_detail = "تم العثور على " + str(len(hits)) + " مقطعاً: " + ", ".join(source_titles)
     elif search_failed:
-        search_detail = "تعذّر الوصول إلى فهرس الكتب؛ تم منع توليد جواب غير موثّق."
+        search_detail = "تعذّر الوصول إلى فهرس الكتب؛ ستُجرّب إجابة عامة مع توضيح غياب الدليل."
     elif not subject:
         search_detail = "لم تتحدد المادة؛ لم يُجرَ بحث عشوائي في كتب مواد أخرى."
     elif not indexed_year:
@@ -3435,26 +3432,17 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             evidence.append(f"[{i}] {title}" + (f" · صفحة {page}" if page else "") + ("\n" + excerpt if excerpt else ""))
         _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
                      meta={"source_count": len(hits), "source_titles": source_titles})
-    # بوابة صارمة: لا نسمح للنموذج بتوليد إجابة منهجية بلا دليل من كتاب الطالب.
-    # الاستثناء الوحيد أسئلة الصور؛ فقد تكون الصفحة/المسألة نفسها مرفقة من الطالب.
+    fallback_note = textbook_source_note(subject, search_failed, indexed_year) if not hits else ""
     if not hits and not from_image:
-        answer = textbook_miss_answer(subject, search_failed, indexed_year)
         _trace_event(
-            "textbook_guard", "منع جواب بلا مصدر كتابي", "empty",
-            answer, meta={"subject": subject, "indexed_year": indexed_year,
-                          "search_failed": bool(search_failed)}
+            "textbook_fallback", "متابعة الإجابة دون مقطع كتابي", "partial",
+            fallback_note, meta={"subject": subject, "indexed_year": indexed_year,
+                                 "search_failed": bool(search_failed)}
         )
         _trace_event(
-            "answer_generation", "تجاوز توليد الجواب", "skipped",
-            "لم يُستدعَ أي نموذج لأن البحث لم يرجع دليلاً من كتاب الطالب."
+            "answer_generation", "متابعة توليد الجواب", "running",
+            "لا يوجد دليل كتابي مطابق؛ سيُستدعى النموذج للإجابة من المعرفة العلمية مع توضيح المصدر."
         )
-        _META.v = {"kind": kind, "q": question, "prov": "textbook-miss",
-                   "ck": None, "fk": None, "subject": subject, "hits": []}
-        if save:
-            db_save_message(uid, "user", shown or question, src, chat_id)
-            db_save_message(uid, "assistant", answer, src, chat_id)
-        touch_activity(uid, 1)
-        return answer, []
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
     context_started = time.time()
     _trace_event("context_build", "تجهيز سياق الإجابة", "running", "يجمع تعليمات المنهج والمادة والمقاطع المسترجعة.")
@@ -3476,6 +3464,12 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         user_msg += (
             "\n[السؤال مستخرج من صورة الطالب ولم تُسترجع مقاطع كتابية. اعتمد فقط على نص المسألة الظاهر "
             "في الصورة/تفريغها؛ لا تنسب أي معلومة إلى الكتاب إذا لم تكن ظاهرة، وإذا كانت المعطيات غير مقروءة فاطلب صورة أوضح.]"
+        )
+    else:
+        user_msg += (
+            "\n[لم يُعثر على مقطع مطابق من كتاب الطالب. أجب من المعرفة العلمية الموثوقة وبطريقة واضحة. "
+            "لا تدّعِ أن الجواب من الكتاب، ولا تختلق إحالة أو رقم صفحة. إذا كانت المعلومة تعتمد على تفاصيل "
+            "طبعة المنهج الحالية وغير متأكد منها، صرّح بذلك بدلاً من التخمين.]"
         )
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
@@ -3502,9 +3496,8 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
         _trace_event("similar_cache_fallback", "استخدام جواب مشابه محفوظ", "success", "تم اختيار جواب مشابه بعد فشل المزوّدين.")
         return ans, hits
-    if not hits and subject in SIXTH_SCIENTIFIC_SUBJECTS:
-        ans = ("ملاحظة مصدر: لم أعثر على مقطع مطابق في كتب المادة المفهرسة؛ "
-               "لذلك الحل التالي اعتماداً على المعرفة العلمية، وليس نقلاً موثقاً من الكتاب.\n\n" + ans)
+    if fallback_note:
+        ans = fallback_note + "\n\n" + ans
     prov = getattr(_LAST, "v", ""); dt = time.time() - t0
     _LAT.append((prov.split("/")[0], dt, kind or "-")); log.info("answer %.1fs via %s (%s)", dt, prov, kind or "-")
     if hits:      # أخفِ علامات الإحالة من نص الطالب، واحتفظ بأقوى دليل مسترجع حتى لو نسي النموذج ترقيمه.
@@ -4167,7 +4160,10 @@ def err_text(e, uid=0):
     """رسالة خطأ للطالب بلا تفاصيل داخلية؛ المالك يرى التفاصيل."""
     if isinstance(e, (Busy, NoSource)): return str(e)
     if is_owner(uid): return "❌ " + esc(str(e)[:250])
-    if isinstance(e, AllFailed): return "⏳ الأستاذ مزدحم هسه، جرّب بعد لحظات وأجاوبك 🙏"
+    if isinstance(e, AllFailed):
+        if "لم يُضبط أي مفتاح API" in str(e):
+            return "خدمة الإجابة غير مهيّأة حالياً؛ أبلغ المشرف ليضيف مفتاحاً لمزوّد الذكاء الاصطناعي."
+        return "تعذّرت الإجابة من مزوّدي الذكاء حالياً، وتم تسجيل سبب الفشل للمشرف. جرّب بعد قليل."
     return "❌ تعذّر الرد الآن، جرّب بعد قليل."
 
 def md_to_html(text):
