@@ -80,6 +80,53 @@ class ProviderHealthTests(unittest.TestCase):
         self.assertEqual(namespace["_PROVIDER_HEALTH"]["groq"]["fail"], 1)
         self.assertAlmostEqual(namespace["_PROVIDER_HEALTH"]["groq"]["avg_latency"], 2.6)
 
+    def test_student_gets_clear_notice_when_no_ai_provider_key_is_configured(self):
+        class AllFailed(RuntimeError):
+            pass
+
+        namespace = {
+            "Busy": type("Busy", (Exception,), {}),
+            "NoSource": type("NoSource", (Exception,), {}),
+            "AllFailed": AllFailed,
+            "is_owner": lambda _uid: False,
+            "esc": lambda value: value,
+        }
+        err_text = load_function("err_text", namespace)
+        message = err_text(AllFailed(
+            "لم يُضبط أي مفتاح API لمزوّد ذكاء اصطناعي."
+        ), uid=123)
+
+        self.assertIn("غير مهيّأة", message)
+        self.assertIn("المشرف", message)
+
+    def test_student_gets_provider_failure_notice_without_exposing_raw_errors(self):
+        class AllFailed(RuntimeError):
+            pass
+
+        namespace = {
+            "Busy": type("Busy", (Exception,), {}),
+            "NoSource": type("NoSource", (Exception,), {}),
+            "AllFailed": AllFailed,
+            "is_owner": lambda _uid: False,
+            "esc": lambda value: value,
+        }
+        err_text = load_function("err_text", namespace)
+        message = err_text(AllFailed("HTTP 403 secret-provider-detail"), uid=123)
+
+        self.assertIn("تعذّرت الإجابة", message)
+        self.assertNotIn("secret-provider-detail", message)
+
+    def test_llm_reports_unconfigured_providers_as_configuration_error(self):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_llm"
+        )
+        source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), node)
+        self.assertIn("key_counts = _provider_keys_present()", source)
+        self.assertIn("if not any(key_counts.values())", source)
+        self.assertIn("لم يُضبط أي مفتاح API", source)
+
 
 if __name__ == "__main__":
     unittest.main()
