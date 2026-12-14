@@ -1,5 +1,5 @@
 """Owner-only, live question execution traces with seven-day local retention."""
-import json, os, secrets, threading, time
+import json, os, re, secrets, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,6 +56,22 @@ def _write_rows(rows):
     os.replace(tmp, _PATH)
 
 
+def _redact_text(value, limit=700):
+    """Redact common credential formats before any free text enters a trace."""
+    text = str(value or "")[:max(0, int(limit))]
+    patterns = (
+        (r"(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\\b\\s*[:=]\\s*)[^\\s,;]+", r"\\1[REDACTED]"),
+        (r"(?i)(\\bBearer\\s+)[A-Za-z0-9._~+/=-]+", r"\\1[REDACTED]"),
+        (r"\\bsk-[A-Za-z0-9_-]{16,}\\b", "[REDACTED_KEY]"),
+        (r"\\bAIza[0-9A-Za-z_-]{20,}\\b", "[REDACTED_KEY]"),
+        (r"\\b\\d{6,}:[A-Za-z0-9_-]{20,}\\b", "[REDACTED_BOT_TOKEN]"),
+        (r"(?i)([?&](?:key|token|api_key|access_token)=)[^&\\s]+", r"\\1[REDACTED]"),
+    )
+    for pattern, replacement in patterns:
+        text = re.sub(pattern, replacement, text)
+    return text
+
+
 def _clean_sources(hits):
     out = []
     for hit in (hits or [])[:8]:
@@ -65,10 +81,10 @@ def _clean_sources(hits):
         for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref", "sid", "kind"):
             value = hit.get(key)
             if isinstance(value, (str, int, float)) and value != "":
-                item[key] = str(value)[:300] if isinstance(value, str) else value
+                item[key] = _redact_text(value, 300) if isinstance(value, str) else value
         raw = hit.get("raw") or hit.get("text") or hit.get("content")
         if isinstance(raw, str) and raw.strip():
-            item["excerpt"] = raw.strip()[:700]
+            item["excerpt"] = _redact_text(raw.strip(), 700)
         if item:
             out.append(item)
     return out
@@ -85,9 +101,9 @@ def _safe_meta(meta):
         if key not in allowed:
             continue
         if isinstance(value, (str, int, float, bool)) or value is None:
-            clean[key] = str(value)[:300] if isinstance(value, str) else value
+            clean[key] = _redact_text(value, 300) if isinstance(value, str) else value
         elif isinstance(value, (list, tuple)):
-            clean[key] = [str(x)[:160] for x in value[:12]]
+            clean[key] = [_redact_text(x, 160) for x in value[:12]]
     return clean
 
 
@@ -110,7 +126,7 @@ def begin_trace(question, channel="telegram", subject=""):
     trace_id = "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     row = {
         "id": trace_id, "ts": now, "created_at": _now_iso(now), "updated_at": _now_iso(now),
-        "question": str(question or "")[:6000], "answer": "", "channel": str(channel or "")[:30],
+        "question": _redact_text(question, 6000), "answer": "", "channel": str(channel or "")[:30],
         "subject": str(subject or "")[:100], "kind": "", "provider": "", "decision": "running",
         "status": "running", "current_stage": "استلام السؤال", "current_stage_key": "received",
         "elapsed_ms": 0, "events": [], "stages": [], "provider_attempts": [],
@@ -138,7 +154,7 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
         return False
     now = time.time()
     event = {"seq": 0, "key": str(key or "step")[:60], "label": str(label or key or "خطوة")[:120],
-             "status": str(status or "unknown")[:20], "detail": str(detail or "")[:700],
+             "status": str(status or "unknown")[:20], "detail": _redact_text(detail, 700),
              "at": _now_iso(now), "elapsed_ms": max(0, int(elapsed_ms)) if elapsed_ms is not None else None}
     part, total = getattr(_CTX, "part", None), getattr(_CTX, "total", None)
     if part:
@@ -172,7 +188,7 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
                 "provider": safe.get("provider", ""), "model": safe.get("model", ""),
                 "key_index": safe.get("key_index"), "status": event["status"],
                 "elapsed_ms": event["elapsed_ms"] or 0, "part": event.get("part") or 1,
-                "reason": event["detail"][:300]})
+                "reason": _redact_text(event["detail"], 300)})
             if len(attempts) > 100:
                 del attempts[:-100]
     return _mutate_trace(trace_id, apply)
@@ -202,7 +218,7 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
 
     def apply(row):
         row.update({
-            "answer": answer[:20000], "channel": str(channel or row.get("channel") or "")[:30],
+            "answer": _redact_text(answer, 20000), "channel": str(channel or row.get("channel") or "")[:30],
             "subject": subject or row.get("subject", ""), "kind": kind, "provider": provider,
             "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
             "status": "error" if failed else "complete",
