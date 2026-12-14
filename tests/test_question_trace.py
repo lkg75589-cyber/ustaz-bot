@@ -52,6 +52,32 @@ class QuestionTraceTests(unittest.TestCase):
         self.assertEqual(done["events"][-1]["key"], "final_answer")
         self.assertEqual(done["provider_attempts"][0]["model"], "model-x")
 
+    def test_free_text_credentials_are_redacted_before_persistence(self):
+        secret = "sk-1234567890abcdefghijklmnop"
+        bot_token = "123456:abcdefghijklmnopqrstuvwxyzABCDE"
+        trace_id = question_trace.begin_trace(
+            "سؤال api_key=" + secret, "telegram", "physics"
+        )
+        question_trace.record_event(
+            "provider_attempt", "محاولة", "ok",
+            "Authorization: Bearer abc.def.ghi",
+            meta={"provider": "test", "reason": "token=" + secret,
+                  "source_titles": ["عنوان?key=" + secret]},
+        )
+        question_trace.finish_trace(
+            "الجواب " + secret + " " + bot_token, False, "telegram",
+            {"subject": "physics", "hits": [
+                {"title": "كتاب", "raw": "دليل access_token=" + secret}
+            ]},
+        )
+        row = question_trace.get_trace(trace_id)
+        serialized = str(row)
+        self.assertNotIn(secret, serialized)
+        self.assertNotIn(bot_token, serialized)
+        self.assertIn("[REDACTED_KEY]", serialized)
+        self.assertIn("[REDACTED_BOT_TOKEN]", serialized)
+        self.assertIn("[REDACTED]", serialized)
+
     def test_trace_context_is_thread_local(self):
         trace_id = question_trace.begin_trace("سؤال", "telegram", "math")
         result = []
