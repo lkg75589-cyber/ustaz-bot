@@ -60,12 +60,12 @@ def _redact_text(value, limit=700):
     """Redact common credential formats before any free text enters a trace."""
     text = str(value or "")[:max(0, int(limit))]
     patterns = (
-        (r"(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\\b\\s*[:=]\\s*)[^\\s,;]+", r"\\1[REDACTED]"),
-        (r"(?i)(\\bBearer\\s+)[A-Za-z0-9._~+/=-]+", r"\\1[REDACTED]"),
-        (r"\\bsk-[A-Za-z0-9_-]{16,}\\b", "[REDACTED_KEY]"),
-        (r"\\bAIza[0-9A-Za-z_-]{20,}\\b", "[REDACTED_KEY]"),
-        (r"\\b\\d{6,}:[A-Za-z0-9_-]{20,}\\b", "[REDACTED_BOT_TOKEN]"),
-        (r"(?i)([?&](?:key|token|api_key|access_token)=)[^&\\s]+", r"\\1[REDACTED]"),
+        (r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\b\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]"),
+        (r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[REDACTED]"),
+        (r"\bsk-[A-Za-z0-9_-]{16,}\b", "[REDACTED_KEY]"),
+        (r"\bAIza[0-9A-Za-z_-]{20,}\b", "[REDACTED_KEY]"),
+        (r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b", "[REDACTED_BOT_TOKEN]"),
+        (r"(?i)([?&](?:key|token|api_key|access_token)=)[^&\s]+", r"\1[REDACTED]"),
     )
     for pattern, replacement in patterns:
         text = re.sub(pattern, replacement, text)
