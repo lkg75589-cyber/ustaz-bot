@@ -58,9 +58,9 @@ def _write_rows(rows):
 
 def _redact_text(value, limit=700):
     """Redact common credential formats before any free text enters a trace."""
-    text = str(value or "")[:max(0, int(limit))]
+    text = str(value or "")
     patterns = (
-        (r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\b\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]"),
+        (r"(?i)(\b(?:api[_-]?key|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\b\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]"),
         (r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[REDACTED]"),
         (r"\bsk-[A-Za-z0-9_-]{16,}\b", "[REDACTED_KEY]"),
         (r"\bAIza[0-9A-Za-z_-]{20,}\b", "[REDACTED_KEY]"),
@@ -69,7 +69,9 @@ def _redact_text(value, limit=700):
     )
     for pattern, replacement in patterns:
         text = re.sub(pattern, replacement, text)
-    return text
+    # Redact before truncation so a credential crossing the storage boundary
+    # cannot be persisted as an unrecognizable partial token.
+    return text[:max(0, int(limit))]
 
 
 def _clean_sources(hits):
@@ -126,8 +128,8 @@ def begin_trace(question, channel="telegram", subject=""):
     trace_id = "Q-" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     row = {
         "id": trace_id, "ts": now, "created_at": _now_iso(now), "updated_at": _now_iso(now),
-        "question": _redact_text(question, 6000), "answer": "", "channel": str(channel or "")[:30],
-        "subject": str(subject or "")[:100], "kind": "", "provider": "", "decision": "running",
+        "question": _redact_text(question, 6000), "answer": "", "channel": _redact_text(channel, 30),
+        "subject": _redact_text(subject, 100), "kind": "", "provider": "", "decision": "running",
         "status": "running", "current_stage": "استلام السؤال", "current_stage_key": "received",
         "elapsed_ms": 0, "events": [], "stages": [], "provider_attempts": [],
         "sources": [], "source_count": 0,
@@ -153,8 +155,8 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
     if not trace_id:
         return False
     now = time.time()
-    event = {"seq": 0, "key": str(key or "step")[:60], "label": str(label or key or "خطوة")[:120],
-             "status": str(status or "unknown")[:20], "detail": _redact_text(detail, 700),
+    event = {"seq": 0, "key": _redact_text(key or "step", 60), "label": _redact_text(label or key or "خطوة", 120),
+             "status": _redact_text(status or "unknown", 20), "detail": _redact_text(detail, 700),
              "at": _now_iso(now), "elapsed_ms": max(0, int(elapsed_ms)) if elapsed_ms is not None else None}
     part, total = getattr(_CTX, "part", None), getattr(_CTX, "total", None)
     if part:
@@ -207,9 +209,9 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
         answer = result
     hits = meta.get("hits") if isinstance(meta.get("hits"), list) else []
     sources = _clean_sources(hits)
-    provider = str(meta.get("prov") or "").strip()[:160]
-    subject = str(meta.get("subject") or "").strip()[:100]
-    kind = str(meta.get("kind") or "").strip()[:80]
+    provider = _redact_text(str(meta.get("prov") or "").strip(), 160)
+    subject = _redact_text(str(meta.get("subject") or "").strip(), 100)
+    kind = _redact_text(str(meta.get("kind") or "").strip(), 80)
     status = "error" if failed else ("ok" if answer.strip() else "empty")
     record_event("final_answer", "النتيجة النهائية", status,
                  "اكتمل مسار الإجابة" if answer.strip() else "لم ينتج جواب نصّي",
@@ -218,7 +220,7 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
 
     def apply(row):
         row.update({
-            "answer": _redact_text(answer, 20000), "channel": str(channel or row.get("channel") or "")[:30],
+            "answer": _redact_text(answer, 20000), "channel": _redact_text(channel or row.get("channel") or "", 30),
             "subject": subject or row.get("subject", ""), "kind": kind, "provider": provider,
             "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
             "status": "error" if failed else "complete",
@@ -227,7 +229,21 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
             "elapsed_ms": max(0, int((now - float(row.get("ts", now) or now)) * 1000)),
             "sources": sources, "source_count": len(sources)})
         if not row.get("provider_attempts") and isinstance(meta.get("provider_attempts"), list):
-            row["provider_attempts"] = meta["provider_attempts"][:40]
+            attempts = []
+            for attempt in meta["provider_attempts"][:40]:
+                if not isinstance(attempt, dict):
+                    continue
+                safe_attempt = {}
+                for field in ("provider", "model", "reason", "status"):
+                    value = attempt.get(field)
+                    if isinstance(value, str):
+                        safe_attempt[field] = _redact_text(value, 300)
+                for field in ("key_index", "elapsed_ms", "part"):
+                    value = attempt.get(field)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        safe_attempt[field] = value
+                attempts.append(safe_attempt)
+            row["provider_attempts"] = attempts
     ok = _mutate_trace(trace_id, apply)
     _CTX.trace_id = None
     _CTX.part = None
