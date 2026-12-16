@@ -78,6 +78,25 @@ class QuestionTraceTests(unittest.TestCase):
         self.assertIn("[REDACTED_BOT_TOKEN]", serialized)
         self.assertIn("[REDACTED]", serialized)
 
+
+    def test_redaction_runs_before_truncation_and_handles_bare_token_assignment(self):
+        secret = "sk-1234567890abcdefghijklmnop"
+        clipped = question_trace._redact_text("x" * 690 + secret, 700)
+        self.assertNotIn(secret, clipped)
+        self.assertNotIn("sk-1234567890", clipped)
+
+        trace_id = question_trace.begin_trace("سؤال", "telegram", "physics")
+        question_trace.finish_trace(
+            "جواب", False, "telegram",
+            {"subject": "physics", "provider_attempts": [
+                {"provider": "test", "model": "m", "reason": "token=" + secret,
+                 "status": "failed", "key_index": 1}
+            ]},
+        )
+        row = question_trace.get_trace(trace_id)
+        self.assertNotIn(secret, str(row["provider_attempts"]))
+        self.assertIn("[REDACTED]", str(row["provider_attempts"]))
+
     def test_trace_context_is_thread_local(self):
         trace_id = question_trace.begin_trace("سؤال", "telegram", "math")
         result = []
