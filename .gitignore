@@ -24,9 +24,14 @@ venv/
 # Local build output
 build/
 dist/
-app/android/.gradle/
-app/android/build/
-app/android/app/build/
+
+# Temporary Android workspace created by the APK workflow
+/app/
+*.apk
+*.aab
+
+# Temporary JavaScript extracted for CI syntax checks
+/index-inline.js
 
 # Private reviewed training data and generated model artifacts
 training/data/
@@ -37,3 +42,7 @@ training/checkpoints/
 data/dashboard_events.jsonl
 data/question_traces.jsonl
 data/question_traces.tmp
+
+# Operating-system metadata
+.DS_Store
+Thumbs.db
