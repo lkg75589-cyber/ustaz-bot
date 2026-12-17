@@ -26,6 +26,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Install PDF parser used by textbook import tests
+        run: python -m pip install --disable-pip-version-check pypdf
+
       - name: Compile Python sources
         run: python -m compileall -q "bot.py" tests tools educational_ai training
 
