@@ -3308,7 +3308,8 @@ def guard_unverified_curriculum_claim(answer):
         r"مو\s+من\s+منهج\s+(?:ال)?سادس",
         r"ليس\s+من\s+منهج\s+(?:ال)?سادس",
         r"ما\s+يدخل\s+(?:ب|في)\s+منهج\s+(?:ال)?سادس",
-    )    def is_claim(sentence):
+    )
+    def is_claim(sentence):
         normalized = ar_norm(sentence)
         return any(re.search(pattern, normalized) for pattern in patterns)
     parts = re.split(r"(?<=[.!؟?])\s+|\n+", text)
