@@ -33,7 +33,9 @@ def load_classifier():
 class ChunkExerciseClassificationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.classify, cls.classify_page = load_classifier()
+        classify, classify_page = load_classifier()
+        cls.classify = staticmethod(classify)
+        cls.classify_page = staticmethod(classify_page)
 
     def test_lettered_explanatory_points_remain_theory(self):
         page = (
