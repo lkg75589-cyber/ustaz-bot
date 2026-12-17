@@ -1,3 +1,4 @@
+import json
 import tempfile
 import time
 import unittest
@@ -51,6 +52,82 @@ class QuestionTraceTests(unittest.TestCase):
         self.assertEqual(done["sources"][0]["page"], 23)
         self.assertEqual(done["events"][-1]["key"], "final_answer")
         self.assertEqual(done["provider_attempts"][0]["model"], "model-x")
+
+
+    def test_credentials_are_redacted_from_question_events_answer_and_sources(self):
+        secrets = [
+            "sk-1234567890abcdefghijklmnop",
+            "gsk_1234567890abcdefghijklmnop",
+            "AIza1234567890abcdefghijklmnopqrst",
+            "ghp_1234567890abcdefghijklmnopqrstuv",
+            "github_pat_1234567890abcdefghijklmnopqrstuv",
+            "123456:abcdefghijklmnopqrstuvwxyzABCDE",
+        ]
+        trace_id = question_trace.begin_trace(
+            "سؤال " + " ".join(secrets), "telegram", "physics"
+        )
+        question_trace.record_event(
+            "provider_attempt", "محاولة", "ok",
+            "Authorization: Bearer abc.def.ghi",
+            meta={
+                "provider": "test",
+                "reason": "token=" + secrets[0],
+                "source_titles": ["عنوان?key=" + secrets[1]],
+            },
+        )
+        question_trace.finish_trace(
+            "الجواب " + " ".join(secrets), False, "telegram",
+            {
+                "subject": "physics",
+                "hits": [{"title": "كتاب", "raw": "دليل access_token=" + secrets[0]}],
+                "provider_attempts": [
+                    {"provider": "test", "model": "m", "reason": "token=" + secrets[1],
+                     "status": "failed", "key_index": 1}
+                ],
+            },
+        )
+        row = question_trace.get_trace(trace_id)
+        serialized = json.dumps(row, ensure_ascii=False)
+        for secret in secrets:
+            with self.subTest(secret_prefix=secret[:8]):
+                self.assertNotIn(secret, serialized)
+        self.assertIn("[REDACTED_KEY]", serialized)
+        self.assertIn("[REDACTED_GITHUB_TOKEN]", serialized)
+        self.assertIn("[REDACTED_BOT_TOKEN]", serialized)
+        self.assertIn("[REDACTED]", serialized)
+
+    def test_redaction_happens_before_truncation_and_catches_bare_provider_keys(self):
+        secret = "gsk_1234567890abcdefghijklmnop"
+        clipped = question_trace._redact_text("x" * 690 + secret, 700)
+        self.assertNotIn(secret, clipped)
+        self.assertNotIn("gsk_123456", clipped)
+
+    def test_legacy_trace_rows_are_redacted_and_rewritten_on_read(self):
+        secret = "sk-1234567890abcdefghijklmnop"
+        trace_id = "Q-20261217-000000-abcdef"
+        legacy = {
+            "id": trace_id,
+            "ts": time.time(),
+            "question": "سؤال api_key=" + secret,
+            "answer": "جواب " + secret,
+            "events": [{"key": "provider", "label": "محاولة", "detail": "Bearer " + secret}],
+            "provider_attempts": [
+                {"provider": "test", "model": "m", "reason": "token=" + secret,
+                 "status": "failed", "key_index": 1}
+            ],
+            "sources": [{"title": "كتاب", "excerpt": "دليل " + secret}],
+        }
+        question_trace._PATH.write_text(
+            __import__("json").dumps(legacy, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        row = question_trace.get_trace(trace_id)
+        persisted = question_trace._PATH.read_text(encoding="utf-8")
+
+        self.assertNotIn(secret, __import__("json").dumps(row, ensure_ascii=False))
+        self.assertNotIn(secret, persisted)
+        self.assertIn("[REDACTED]", persisted)
 
     def test_trace_context_is_thread_local(self):
         trace_id = question_trace.begin_trace("سؤال", "telegram", "math")
