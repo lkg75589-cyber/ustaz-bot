@@ -3252,32 +3252,32 @@ def has_unverified_curriculum_scope_claim(answer):
     # عبارات نفي صريحة شائعة. لا نعامل عبارة «لا يثبت أنه خارج المنهج» كحكم بالاستبعاد.
     if re.search(
         r"(?:لا يثبت|لا يعني|لا يمكن الجزم|لم يثبت|ليس دليلاً على|مو دليل على).{0,70}"
-        r"(?:خارج\\s+(?:نطاق\\s+)?(?:ال)?منهج|غير موجود|غير وارد|غير مشمول)",
+        r"(?:خارج\s+(?:نطاق\s+)?(?:ال)?منهج|غير موجود|غير وارد|غير مشمول)",
         text,
     ):
         return False
     patterns = (
-        r"(?<!ليس )(?<!ليست )(?<!مو )(?<!ما )خارج\\s+(?:نطاق\\s+)?(?:ال)?منهج",
-        r"(?:ليس|ليست)\\s+(?:من|ضمن)\\s+(?:ال)?منهج",
-        r"(?:مو|ما)\\s+(?:من|ضمن)\\s+(?:ال)?منهج",
-        r"(?:غير)\\s+(?:موجود|موجوده|وارد|وارده|مشمول|مشموله|مقرر|مقرره)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
-        r"(?:مو|ما)\\s+(?:موجود|موجوده|وارد|وارده)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
-        r"(?:لا|لم)\\s+(?:يدخل|تدخل|يندرج|تندرج|يشمل|تشمل|يرد|ترد|يذكر|تذكر)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
-        r"not\\s+(?:in|part\\s+of|covered\\s+by)\\s+(?:the\\s+)?(?:curriculum|syllabus)",
-        r"outside\\s+(?:the\\s+)?(?:curriculum|syllabus)",
-        r"not\\s+(?:included|present)\\s+in\\s+(?:the\\s+)?(?:curriculum|syllabus)",
+        r"(?<!ليس )(?<!ليست )(?<!مو )(?<!ما )خارج\s+(?:نطاق\s+)?(?:ال)?منهج",
+        r"(?:ليس|ليست)\s+(?:من|ضمن)\s+(?:ال)?منهج",
+        r"(?:مو|ما)\s+(?:من|ضمن)\s+(?:ال)?منهج",
+        r"(?:غير)\s+(?:موجود|موجوده|وارد|وارده|مشمول|مشموله|مقرر|مقرره)\s+(?:في|ضمن|ب)?\s*(?:ال)?منهج",
+        r"(?:مو|ما)\s+(?:موجود|موجوده|وارد|وارده)\s+(?:في|ضمن|ب)?\s*(?:ال)?منهج",
+        r"(?:لا|لم)\s+(?:يدخل|تدخل|يندرج|تندرج|يشمل|تشمل|يرد|ترد|يذكر|تذكر)\s+(?:في|ضمن|ب)?\s*(?:ال)?منهج",
+        r"not\s+(?:in|part\s+of|covered\s+by)\s+(?:the\s+)?(?:curriculum|syllabus)",
+        r"outside\s+(?:the\s+)?(?:curriculum|syllabus)",
+        r"not\s+(?:included|present)\s+in\s+(?:the\s+)?(?:curriculum|syllabus)",
     )
     return any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns)
 
 
 def remove_unverified_curriculum_scope_claims(answer):
     """يحذف الجمل التي تدّعي خروج السؤال من المنهج بلا إثبات، مع إبقاء بقية الشرح."""
-    parts = re.split(r"(?<=[.!؟?])\\s+|[\\n]+|[،؛;]\\s*", str(answer or ""))
+    parts = re.split(r"(?<=[.!؟?])\s+|[\n]+|[،؛;]\s*", str(answer or ""))
     kept = [
         part.strip() for part in parts
         if part.strip() and not has_unverified_curriculum_scope_claim(part)
     ]
-    return "\\n".join(kept).strip()
+    return "\n".join(kept).strip()
 
 
 def textbook_cache_is_safe(hits):
