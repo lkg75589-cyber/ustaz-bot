@@ -5,7 +5,7 @@
 - **Tool added:** `tools/audit_textbook_library.py` opens the configured SQLite database in read-only URI mode and enables `PRAGMA query_only`. It reports book counts, chunk/page coverage, empty chunks, books with no chunks, orphan chunks, missing edition/page metadata and subject mismatches. It does not emit chunk contents, student questions, answers or student IDs.
 - **Tests:** Added synthetic SQLite tests for missing books, empty chunks, orphan chunks, subject mismatch, JSON output, missing database behavior and unchanged database contents.
 - **Usage:** `python tools/audit_textbook_library.py --database teacher_bot.sqlite3` (add `--json` for machine-readable output).
-- **CI:** PR #97 run #? passed Python compilation, full unit-test discovery, JavaScript syntax, extracted PWA JavaScript syntax and JSON asset validation.
+- **CI:** PR #97 GitHub Actions run [49970146583](https://github.com/lkg75589-cyber/ustaz-bot/actions/runs/49970146583) passed Python compilation, full unit-test discovery, JavaScript syntax, extracted PWA JavaScript syntax and JSON asset validation.
 - **Boundary:** The audit tool is not yet in `main` or deployed. It must be merged and then run against a backup or the live database in read-only mode before we can state which subjects/books are actually indexed. No production database or hosting settings were accessed or modified.
 
 ## 2026-12-17 — Re-audit after owner updates and merged follow-up repairs
