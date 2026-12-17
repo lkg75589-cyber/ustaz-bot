@@ -284,7 +284,7 @@ def tokens(text):
     return out
 
 _SUBJ_KW = [
-    ("biology", ["احياء", "علم الاحياء", "biology", "كولجي", "جولجي", "جهاز كولجي", "جهاز جولجي", "عضية", "عضيات", "الميتوكوندريا", "ميتوكندريا", "ريبوسوم", "ريبوسومات", "شبكة اندوبلازمية", "السيتوبلازم", "الغشاء البلازمي", "غشاء بلازمي", "نواة الخلية", "خلية نباتية", "الخلية النباتية", "خلية حيوانية", "الخلية الحيوانية", "الانقسام الخلوي", "انقسام الخلية", "الوراثة", "الجينات", "الحمض النووي"]),
+    ("biology", ["احياء", "علم الاحياء", "biology", "كولجي", "جولجي", "كوجي", "جهاز كولجي", "جهاز جولجي", "جهاز كوجي", "عضية", "عضيات", "الميتوكوندريا", "ميتوكندريا", "ريبوسوم", "ريبوسومات", "شبكة اندوبلازمية", "السيتوبلازم", "الغشاء البلازمي", "غشاء بلازمي", "نواة الخلية", "خلية نباتية", "الخلية النباتية", "خلية حيوانية", "الخلية الحيوانية", "الانقسام الخلوي", "انقسام الخلية", "الوراثة", "الجينات", "الحمض النووي"]),
     # صيغ دارجة شائعة في أسئلة الطلبة العراقيين.
     ("physics", ["فيزياء", "فيزيا", "physics", "متسعة", "المتسعة", "متسعات", "مكثف", "المكثف", "مكثفة", "المكثفة", "مكثفات", "مكثفات كهربائية", "سعة كهربائية", "ثابت الزمن", "دارة كهربائية", "دوائر كهربائية"]),
     ("chemistry", ["كيمياء", "كيميا", "chemistry"]),
@@ -1485,6 +1485,122 @@ def _rank_capacitor_charging_hits(hits):
     return ranked
 
 
+def _is_biology_golgi_question(question, subject=""):
+    """يتعرف على أسئلة جهاز كولجي في الأحياء دون تحويل أسئلة المواد الأخرى."""
+    if subject != "biology":
+        return False
+    raw_question = str(question or "").casefold()
+    q = ar_norm(raw_question)
+    return "golgi" in raw_question or any(term in q for term in ("كولجي", "جولجي", "كوجي"))
+
+
+def _golgi_query_variants(question):
+    """يوسّع صيغ البحث لالتقاط تهجئات كولجي العربية والاسم الإنكليزي."""
+    return list(dict.fromkeys((
+        str(question or ""),
+        "جهاز كولجي Golgi Apparatus",
+        "جهاز جولجي Golgi Bodies",
+        "جهاز كوجي الصهاريج الحويصلات",
+        "وظائف جهاز كولجي افراز السكريات البروتينات",
+        "Golgi Apparatus cisternae vesicles vacuoles",
+        "اجسام كولجي جهاز كولجي",
+    )))
+
+
+def _golgi_relevance(hit):
+    """يميز تعريف/تركيب/وظيفة كولجي عن ذكره في سياق غيابه في بدائيات النواة."""
+    raw = " ".join((
+        str((hit or {}).get("title") or ""),
+        str((hit or {}).get("raw") or (hit or {}).get("text") or ""),
+    ))
+    text = ar_norm(raw)
+    entity_terms = (
+        "جهاز كولجي", "جهاز جولجي", "جهاز كوجي",
+        "اجسام كولجي", "اجسام جولجي",
+        "golgi apparatus", "golgi bodies",
+    )
+    has_entity = any(term in text for term in entity_terms)
+    if not has_entity and "golgi" not in text and "كولجي" not in text and "جولجي" not in text and "كوجي" not in text:
+        return 0, True, False
+
+    exercise_context = any(term in text for term in (
+        "اكمل العبارات", "اكمل العمودين", "اسئله الفصل", "اسئلة الفصل",
+        "السؤال الرابع", "اختيار من متعدد", "اختر الاجابه", "قارن بين",
+    )) or bool(re.search(r"\.{5,}|…{3,}", text))
+    if exercise_context:
+        return -100, True, False
+
+    prokaryotic_context = any(term in text for term in (
+        "بدائيه النواه", "الخليه بدائيه النواه", "الخلايا بدائيه النواه",
+    ))
+    negation = any(term in text for term in (
+        "لا يحوي", "لا تحتوي", "لا يحتوي", "لا توجد", "لا يوجد",
+        "لا تمتلك", "لا يمتلك", "تخلو من", "عدم وجود", "غياب",
+    ))
+    absent_membrane_organelles = any(term in text for term in (
+        "عضيات غشائيه", "العضيات الغشائيه", "عضيات غشائيه مثل",
+    ))
+    if prokaryotic_context and (negation or absent_membrane_organelles):
+        return -100, True, False
+
+    score = 5 if has_entity else 2
+    structure_groups = (
+        ("الصهاريج", "cisternae"),
+        ("حويصلات", "vesicles"),
+        ("فجوات", "vacuoles"),
+    )
+    for group in structure_groups:
+        if any(term in text for term in group):
+            score += 2
+    if any(term in text for term in ("بين النواه والغشاء البلازمي", "السايتوبلازم", "السيتوبلازم", "cytoplasm")):
+        score += 1
+    if any(term in text for term in (
+        "افراز", "السكريات", "البروتينات", "نقل المواد",
+        "تعديل", "تركيز", "تعبئه", "secretory",
+    )):
+        score += 1
+    definition_priority = any(term in text for term in (
+        "يعد جهاز كوجي", "يعد جهاز كولجي", "يعد جهاز جولجي",
+        "يمثل جهاز كوجي", "يمثل جهاز كولجي", "جهازا افرازيا خلويا",
+    ))
+    has_structural_detail = any(
+        any(term in text for term in group)
+        for group in structure_groups
+    )
+    has_function_detail = any(term in text for term in (
+        "افراز", "السكريات", "البروتينات", "نقل المواد", "تعديل",
+        "تركيز", "تعبئه", "secretory",
+    ))
+    if not (definition_priority or has_structural_detail or has_function_detail):
+        return score, True, False
+    if definition_priority:
+        score += 3
+    if any(term in text for term in ("يتالف جهاز", "يتكون جهاز", "يتالف من", "وظائف جهاز", "وظيفه جهاز")):
+        score += 2
+    return score, False, definition_priority
+
+
+def _rank_biology_golgi_hits(hits):
+    """يرتب المقاطع التي تشرح كولجي ويستبعد ذكر غيابه في الخلايا بدائية النواة."""
+    ranked = []
+    for hit in hits or []:
+        score, rejected, definition_priority = _golgi_relevance(hit)
+        if rejected or score < 5:
+            continue
+        row = dict(hit)
+        row["topic_key"] = "golgi_definition"
+        row["topic_score"] = score
+        row["definition_priority"] = bool(definition_priority)
+        ranked.append(row)
+    ranked.sort(key=lambda row: (
+        -int(bool(row.get("definition_priority"))),
+        -int(row.get("topic_score", 0) or 0),
+        -int(row.get("cov", 0) or 0),
+        int(row.get("page", 10**9) or 10**9),
+    ))
+    return ranked
+
+
 def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     """بحث إجابات الطالب في أحدث كتاب مفهرس لكل مادة، مع منع خلط المواد والطبعات."""
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
@@ -1508,6 +1624,41 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     ]
     if not eligible_source_ids:
         return []
+    if _is_biology_golgi_question(question, requested_subject):
+        candidates = {}
+        search_limit = max(12, int(limit or 5) * 3)
+        variants = _golgi_query_variants(question)
+        for index, query in enumerate(variants, 1):
+            rows = search_chunks(
+                query, requested_subject, search_limit, kinds=("book",),
+                source_ids=eligible_source_ids, **route_args(qtype)
+            )
+            _trace_event(
+                "textbook_query_variant", f"صيغة بحث جهاز كولجي {index}/{len(variants)}",
+                "success" if rows else "empty",
+                f"{query} | المقاطع قبل فلتر الصلة: {len(rows)}",
+                meta={"subject": requested_subject, "source_count": len(rows)}
+            )
+            for hit in rows:
+                key = hit.get("rid")
+                if key is None:
+                    key = (hit.get("sid"), hit.get("page"), hit.get("raw"))
+                previous = candidates.get(key)
+                ratio = float(hit.get("cov", 0) or 0) / max(1, int(hit.get("qn", 1) or 1))
+                previous_ratio = (
+                    float(previous.get("cov", 0) or 0) / max(1, int(previous.get("qn", 1) or 1))
+                    if previous else -1
+                )
+                if previous is None or ratio > previous_ratio:
+                    candidates[key] = dict(hit)
+        ranked = _rank_biology_golgi_hits(list(candidates.values()))
+        _trace_event(
+            "golgi_relevance_filter", "فلتر صلة تعريف جهاز كولجي",
+            "success" if ranked else "empty",
+            f"بعد إزالة التكرار: {len(candidates)}؛ بعد فلتر الصلة: {len(ranked)}.",
+            meta={"subject": requested_subject, "source_count": len(ranked)}
+        )
+        return ranked[:limit]
     if _is_capacitor_charging_question(question, requested_subject):
         # لا نكتفي بمطابقة كلمتي «متسعة/شحن»؛ نبحث أيضاً بصياغات البطارية
         # والصفيحتين ومصدر الجهد، ثم نرفض مقاطع التفريغ والهوائي.
@@ -3038,6 +3189,9 @@ def _relevant_hits(hits):
         if (
             h.get("topic_key") == "capacitor_charging"
             and int(h.get("topic_score", 0) or 0) >= 4
+        ) or (
+            h.get("topic_key") == "golgi_definition"
+            and int(h.get("topic_score", 0) or 0) >= 5
         ) or h.get("cov", 0) >= max(1, math.ceil(h.get("qn", 1) * 0.6))
     ]
 

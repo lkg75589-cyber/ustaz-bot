@@ -18,6 +18,8 @@ def load_helpers(search_results=None, registered_sources=None):
         "is_latest_student_textbook_source",
         "_is_capacitor_charging_question", "_capacitor_charge_query_variants",
         "_capacitor_charge_relevance", "_rank_capacitor_charging_hits",
+        "_is_biology_golgi_question", "_golgi_query_variants", "_golgi_relevance",
+        "_rank_biology_golgi_hits",
     }
     nodes = [
         node for node in tree.body
