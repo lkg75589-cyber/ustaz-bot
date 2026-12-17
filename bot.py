@@ -3218,7 +3218,7 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - إذا وُجد مقطع مناسب من الكتاب، التزم بمصطلحاته وتعريفاته وقوانينه وترتيب عرضه وخطوات أمثلته المحلولة. لا تستبدل طريقة الكتاب بطريقة أخرى، حتى لو كانت الطريقة الأخرى صحيحة.
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
 - عند استخدام مقطع مسترجع، ضع رقم المقطع بين أقواس مربعة مثل [1] في نهاية الجملة التي يثبتها؛ لا تضع إحالة لمقطع لا يدعم الجملة.
-- إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا توقف الإجابة تلقائياً: أجب من المعرفة العلمية الموثوقة متى كان السؤال مفهوماً ويمكن حله، واذكر بوضوح أن الجواب غير موثق من كتاب الطالب المفهرس. لا تخترع إحالة أو صفحة أو تنسب معلومة إلى الكتاب.
+- إذا كان السؤال من المنهج ومادته محددة ولم يظهر مقطع كتابي مناسب، أو تعطل فهرس الكتب، فلا تولّد جواباً من المعرفة العامة ولا تخمّن محتوى الكتاب. وضّح أن الدليل الكتابي لم يُسترجع واطلب صورة الصفحة أو رقمها. لا تخترع إحالة أو صفحة أو تنسب معلومة إلى الكتاب.
 - إذا أرسل الطالب صورة تحتوي نص المسألة ومعطياتها، حلّ ما يظهر فيها فقط. لا تنسب خطوات أو قوانين إلى الكتاب ما لم تكن موجودة في المقطع المسترجع، واطلب صورة أوضح إذا كانت المعطيات غير مقروءة.
 - إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، لا تقدّم المعلومة على أنها من الكتاب؛ أكمل من المعرفة العلمية مع توضيح ذلك إذا أمكن، وإلا اسأل عن الصفحة أو المعطيات الناقصة.
 - إذا كانت المسألة تحتمل أكثر من معنى، اذكر الافتراض الذي بنيت عليه الحل أو اسأل سؤالاً توضيحياً واحداً. وإذا لم تعرف، صرّح بذلك بدلاً من التخمين.
@@ -3242,6 +3242,11 @@ def textbook_source_note(subject="", search_failed=False, indexed_year=0):
     )
 
 
+
+
+def textbook_evidence_required(subject, from_image=False):
+    """لا تسمح بإجابة منهجية عامة عند غياب دليل كتابي للمادة المحددة."""
+    return bool(subject) and not from_image
 
 
 def textbook_cache_is_safe(hits):
@@ -3587,15 +3592,33 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
                      meta={"source_count": len(hits), "source_titles": source_titles})
     fallback_note = textbook_source_note(subject, search_failed, indexed_year) if not hits else ""
-    if not hits and not from_image:
+    if not hits and not from_image and subject:
+        # أسئلة المنهج ذات المادة المحددة لا تُجاب بالتخمين عند غياب دليل كتابي.
+        # فشل الاسترجاع يُعرض للطالب بوضوح بدلاً من تمرير السؤال إلى النموذج العام.
         _trace_event(
-            "textbook_fallback", "متابعة الإجابة دون مقطع كتابي", "partial",
+            "textbook_fallback", "إيقاف الإجابة لغياب دليل الكتاب", "blocked",
             fallback_note, meta={"subject": subject, "indexed_year": indexed_year,
                                  "search_failed": bool(search_failed)}
         )
+        ans = (
+            "ما حصلت حالياً على مقطع موثّق من كتاب " + subj_name(subject) +
+            " يثبت الإجابة، لذلك ما راح أخمّن أو أقدّم جواباً عاماً على أنه جواب المنهج. "
+            "دزلي صورة الصفحة أو رقمها حتى أجاوبك من نص الكتاب، وسأعيد فحص الاسترجاع."
+        )
+        _trace_event("answer_generation", "منع جواب بلا مصدر", "blocked",
+                     "لم يُستدعَ النموذج لأن السؤال منهجي ولم يتوفر دليل كتابي.")
+        _META.v = {"kind": kind, "q": question, "prov": "missing-book-evidence",
+                   "ck": None, "fk": None, "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", ans, src, chat_id)
+        touch_activity(uid, 1)
+        return ans, []
+    if not hits and not from_image:
         _trace_event(
-            "answer_generation", "متابعة توليد الجواب", "running",
-            "لا يوجد دليل كتابي مطابق؛ سيُستدعى النموذج للإجابة من المعرفة العلمية مع توضيح المصدر."
+            "textbook_fallback", "تعذّر توثيق الإجابة", "partial",
+            fallback_note, meta={"subject": subject, "indexed_year": indexed_year,
+                                 "search_failed": bool(search_failed)}
         )
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
     context_started = time.time()

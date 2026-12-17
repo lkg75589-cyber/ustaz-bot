@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted = {
-        "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe",
+        "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe", "textbook_evidence_required",
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
@@ -113,6 +113,14 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         hits = helpers["search_textbook_chunks"]("اشرح الوراثة", "biology", 5)
         self.assertEqual(hits, [current])
         self.assertEqual(calls[0][1]["source_ids"], [2])
+
+    def test_curriculum_question_requires_book_evidence_when_subject_is_known(self):
+        helpers, _calls = load_helpers()
+        required = helpers["textbook_evidence_required"]
+        self.assertTrue(required("physics"))
+        self.assertTrue(required("biology"))
+        self.assertFalse(required(""))
+        self.assertFalse(required("physics", from_image=True))
 
     def test_answer_search_requests_book_kind_only(self):
         helpers, calls = load_helpers(
