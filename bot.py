@@ -1091,27 +1091,44 @@ def meta_init():
     except Exception: log.exception("meta_init")
 
 def meta_fill(sid=None, batch=400):
-    """يوسم المقاطع التي ما لها وسم (نوعها وفصلها). يرجع عدد ما وسمه."""
+    """يوسم المقاطع التي ما لها وسم، مع الاستفادة من سياق بقية مقاطع الصفحة."""
     if not _CM["ok"]: return 0
     done = 0
-    with db() as con:                                   # وسوم قديمة لمقاطع لم تعد موجودة/تغيّر مصدرها
+    with db() as con:
         con.execute("DELETE FROM chunk_meta WHERE rid NOT IN (SELECT rowid FROM chunks) OR sid != (SELECT source_id FROM chunks WHERE rowid=chunk_meta.rid)")
     while True:
         with db() as con:
-            q = "SELECT rowid rid, source_id sid, raw FROM chunks WHERE rowid NOT IN (SELECT rid FROM chunk_meta)"
+            q = "SELECT rowid rid, source_id sid, page, raw FROM chunks WHERE rowid NOT IN (SELECT rid FROM chunk_meta)"
             args = []
             if sid is not None: q += " AND source_id=?"; args.append(int(sid))
             rows = con.execute(q + " ORDER BY source_id, rowid LIMIT ?", args + [batch]).fetchall()
             if not rows: break
             carry = {}
+            page_types = {}
             out = []
-            for r in rows:
-                s = r["sid"]
-                if s not in carry:
-                    pr = con.execute("SELECT chapter FROM chunk_meta WHERE sid=? AND rid<? AND chapter IS NOT NULL ORDER BY rid DESC LIMIT 1", (s, r["rid"])).fetchone()
-                    carry[s] = pr["chapter"] if pr else None
-                ch = chapter_of(r["raw"]) or carry[s]; carry[s] = ch
-                out.append((r["rid"], s, ctype_of(r["raw"]), ch))
+            for row in rows:
+                source_id = row["sid"]
+                if source_id not in carry:
+                    previous = con.execute(
+                        "SELECT chapter FROM chunk_meta WHERE sid=? AND rid<? AND chapter IS NOT NULL ORDER BY rid DESC LIMIT 1",
+                        (source_id, row["rid"])
+                    ).fetchone()
+                    carry[source_id] = previous["chapter"] if previous else None
+                page_key = (source_id, row["page"])
+                if page_key not in page_types:
+                    if row["page"] is None:
+                        page_text = row["raw"] or ""
+                    else:
+                        page_rows = con.execute(
+                            "SELECT raw FROM chunks WHERE source_id=? AND page=? ORDER BY rowid",
+                            page_key
+                        ).fetchall()
+                        page_text = "\n".join(str(item["raw"] or "") for item in page_rows)
+                    page_types[page_key] = page_level_ctype(page_text)
+                chunk_type = page_types[page_key] or ctype_of(row["raw"])
+                chapter = chapter_of(row["raw"]) or carry[source_id]
+                carry[source_id] = chapter
+                out.append((row["rid"], source_id, chunk_type, chapter))
             con.executemany("INSERT OR REPLACE INTO chunk_meta(rid,sid,ctype,chapter) VALUES(?,?,?,?)", out)
             done += len(out)
         if len(rows) < batch: break
