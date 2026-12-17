@@ -55,6 +55,31 @@ class DashboardMetricsExportTests(unittest.TestCase):
             self.assertEqual(result["candidate_for_review"], 0)
             self.assertEqual(result["stages"]["answer"], 1)
 
+    def test_provider_fallback_failures_are_not_counted_as_request_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            events.write_text(json.dumps({
+                "decision": "answered",
+                "stage_status": {"retrieval": "ok", "answer": "ok"},
+                "provider_status": {"groq": "error", "gemini": "ok"},
+            }) + "\\n", encoding="utf-8")
+            result = build_metrics(events)
+            self.assertEqual(result["answered"], 1)
+            self.assertEqual(result["stages"]["error"], 0)
+            self.assertEqual(result["stages"]["provider_errors"], 1)
+
+    def test_request_level_stage_failure_remains_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            events = Path(tmp) / "events.jsonl"
+            events.write_text(json.dumps({
+                "decision": "review_required",
+                "stage_status": {"retrieval": "timeout"},
+                "provider_status": {"groq": "error"},
+            }) + "\\n", encoding="utf-8")
+            result = build_metrics(events)
+            self.assertEqual(result["stages"]["error"], 1)
+            self.assertEqual(result["stages"]["provider_errors"], 1)
+
     def test_malformed_lines_are_ignored_and_errors_counted(self):
         with tempfile.TemporaryDirectory() as tmp:
             events = Path(tmp) / "events.jsonl"
