@@ -3587,15 +3587,33 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         _trace_event("source_evidence", "الأدلة النصية المسترجعة", "success", "\n\n".join(evidence),
                      meta={"source_count": len(hits), "source_titles": source_titles})
     fallback_note = textbook_source_note(subject, search_failed, indexed_year) if not hits else ""
-    if not hits and not from_image:
+    if not hits and not from_image and subject:
+        # أسئلة المنهج ذات المادة المحددة لا تُجاب بالتخمين عند غياب دليل كتابي.
+        # فشل الاسترجاع يُعرض للطالب بوضوح بدلاً من تمرير السؤال إلى النموذج العام.
         _trace_event(
-            "textbook_fallback", "متابعة الإجابة دون مقطع كتابي", "partial",
+            "textbook_fallback", "إيقاف الإجابة لغياب دليل الكتاب", "blocked",
             fallback_note, meta={"subject": subject, "indexed_year": indexed_year,
                                  "search_failed": bool(search_failed)}
         )
+        ans = (
+            "ما حصلت حالياً على مقطع موثّق من كتاب " + subj_name(subject) +
+            " يثبت الإجابة، لذلك ما راح أخمّن أو أقدّم جواباً عاماً على أنه جواب المنهج. "
+            "دزلي صورة الصفحة أو رقمها حتى أجاوبك من نص الكتاب، وسأعيد فحص الاسترجاع."
+        )
+        _trace_event("answer_generation", "منع جواب بلا مصدر", "blocked",
+                     "لم يُستدعَ النموذج لأن السؤال منهجي ولم يتوفر دليل كتابي.")
+        _META.v = {"kind": kind, "q": question, "prov": "missing-book-evidence",
+                   "ck": None, "fk": None, "subject": subject, "hits": []}
+        if save:
+            db_save_message(uid, "user", shown or question, src, chat_id)
+            db_save_message(uid, "assistant", ans, src, chat_id)
+        touch_activity(uid, 1)
+        return ans, []
+    if not hits and not from_image:
         _trace_event(
-            "answer_generation", "متابعة توليد الجواب", "running",
-            "لا يوجد دليل كتابي مطابق؛ سيُستدعى النموذج للإجابة من المعرفة العلمية مع توضيح المصدر."
+            "textbook_fallback", "تعذّر توثيق الإجابة", "partial",
+            fallback_note, meta={"subject": subject, "indexed_year": indexed_year,
+                                 "search_failed": bool(search_failed)}
         )
     generic = ck is not None and bool(hits) and not db_student_summary(uid)
     context_started = time.time()
