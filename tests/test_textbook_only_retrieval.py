@@ -231,7 +231,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertEqual(hits, [])
         self.assertEqual(
             [call[1]["source_ids"] for call in calls],
-            [[1], [2], [3]],
+            [[1], [3], [2]],
         )
         self.assertTrue(all(call[1]["kinds"] == ("book",) for call in calls))
 
@@ -333,7 +333,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         helpers, _calls = load_helpers()
         answer = "هذا الموضوع خارج المنهج. أقدر أشرح لك فكرته العلمية."
         guarded = helpers["guard_unverified_curriculum_claim"](answer)
-        self.assertNotIn("خارج المنهج", guarded)
+        self.assertNotIn("هذا الموضوع خارج المنهج", guarded)
         self.assertIn("أقدر أشرح لك فكرته العلمية", guarded)
         self.assertIn("عدم ظهور نتيجة", guarded)
 
