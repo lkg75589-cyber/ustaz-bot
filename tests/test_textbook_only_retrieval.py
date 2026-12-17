@@ -88,7 +88,7 @@ def load_helpers(search_results=None, registered_sources=None):
         "search_chunks": fake_search_chunks,
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات", "physics": "الفيزياء"}.get(subject, "عام"),
-        "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v6",
+        "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v7",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
@@ -319,9 +319,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
-        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v6"}
+        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v7"}
         legacy_book = {"kind": "book"}
-        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v6"}
+        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v7"}
         self.assertTrue(helpers["textbook_cache_is_safe"]([current_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([legacy_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([worksheet]))
@@ -329,7 +329,7 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_curriculum_profile_invalidates_legacy_answer_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v6"', source)
+        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v7"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
         self.assertIn("def textbook_source_note", source)
         self.assertNotIn("def textbook_fallback_instruction", source)
