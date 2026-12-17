@@ -62,7 +62,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 "decision": "answered",
                 "stage_status": {"retrieval": "ok", "answer": "ok"},
                 "provider_status": {"groq": "error", "gemini": "ok"},
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             result = build_metrics(events)
             self.assertEqual(result["answered"], 1)
             self.assertEqual(result["stages"]["error"], 0)
@@ -75,7 +75,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 "decision": "review_required",
                 "stage_status": {"retrieval": "timeout"},
                 "provider_status": {"groq": "error"},
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             result = build_metrics(events)
             self.assertEqual(result["stages"]["error"], 1)
             self.assertEqual(result["stages"]["provider_errors"], 1)
