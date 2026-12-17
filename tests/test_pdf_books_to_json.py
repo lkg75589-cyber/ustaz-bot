@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import fitz
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from tools.pdf_books_to_json import (
     clean_text,
@@ -14,17 +15,38 @@ from tools.pdf_books_to_json import (
 )
 
 
+def create_test_pdf(path: Path, text: str | None = None) -> None:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    if text:
+        font = DictionaryObject()
+        font.update({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        })
+        font_ref = writer._add_object(font)
+        resources = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_ref})
+        })
+        page[NameObject("/Resources")] = resources
+        escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET".encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+
 class PdfBooksToJsonTests(unittest.TestCase):
     def test_converts_text_pdf_and_preserves_page_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "book.pdf"
-            doc = fitz.open()
-            page = doc.new_page()
-            page.insert_text((72, 72), "12\nThis is a sufficiently long textbook passage for extraction.")
-            doc.save(source)
-            doc.close()
-
+            create_test_pdf(
+                source,
+                "12\nThis is a sufficiently long textbook passage for extraction.",
+            )
             result = convert_book("physics", "الفيزياء", "الفيزياء", source, root / "out")
             payload = json.loads((root / "out" / "physics.json").read_text(encoding="utf-8"))
             self.assertEqual(result["pdf_pages"], 1)
@@ -43,11 +65,7 @@ class PdfBooksToJsonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "scan.pdf"
-            doc = fitz.open()
-            doc.new_page()
-            doc.save(source)
-            doc.close()
-
+            create_test_pdf(source)
             convert_book("biology", "الأحياء", "الأحياء", source, root / "out")
             payload = json.loads((root / "out" / "biology.json").read_text(encoding="utf-8"))
             self.assertTrue(payload["pages"][0]["requires_ocr"])
@@ -66,12 +84,7 @@ class PdfBooksToJsonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "book.pdf"
-            doc = fitz.open()
-            page = doc.new_page()
-            page.insert_text((72, 72), "A sufficiently long page of textbook content for testing.")
-            doc.save(source)
-            doc.close()
-
+            create_test_pdf(source, "A sufficiently long page of textbook content for testing.")
             convert_book("physics", "الفيزياء", "الفيزياء", source, root / "out", force_ocr=True)
             payload = json.loads((root / "out" / "physics.json").read_text(encoding="utf-8"))
             self.assertTrue(payload["pages"][0]["requires_ocr"])
