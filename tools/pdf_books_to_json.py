@@ -99,6 +99,8 @@ def convert_book(
             extraction_method = "pypdf_text" if len(text) >= 35 else "none"
             if extraction_method == "none":
                 warnings.append("no_extractable_text")
+            if force_ocr and extraction_method != "none":
+                warnings.append("force_ocr_requested")
             requires_ocr = extraction_method == "none" or bool(warnings) or force_ocr
 
             if use_ocr and requires_ocr:
