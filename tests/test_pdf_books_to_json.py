@@ -2,8 +2,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+
 import fitz
-from tools.pdf_books_to_json import convert_book, printed_page_number
+
+from tools.pdf_books_to_json import (
+    clean_text,
+    convert_book,
+    extraction_warnings,
+    printed_page_number,
+)
 
 
 class PdfBooksToJsonTests(unittest.TestCase):
@@ -16,13 +23,20 @@ class PdfBooksToJsonTests(unittest.TestCase):
             page.insert_text((72, 72), "12\nThis is a sufficiently long textbook passage for extraction.")
             doc.save(source)
             doc.close()
+
             result = convert_book("physics", "الفيزياء", "الفيزياء", source, root / "out")
             payload = json.loads((root / "out" / "physics.json").read_text(encoding="utf-8"))
             self.assertEqual(result["pdf_pages"], 1)
             self.assertEqual(payload["pages"][0]["pdf_page"], 1)
             self.assertIn("textbook passage", payload["pages"][0]["text"])
-            self.assertEqual(payload["pages"][0]["extraction_method"], "pdf_text")
+            self.assertEqual(payload["pages"][0]["extraction_method"], "pypdf_text")
             self.assertFalse(payload["pages"][0]["requires_ocr"])
+            self.assertFalse(payload["pages"][0]["approved"])
+            self.assertTrue(payload["pages"][0]["needs_review"])
+            self.assertEqual(
+                payload["extraction_summary"]["extracted_characters"],
+                len(payload["pages"][0]["text"]),
+            )
 
     def test_image_only_page_is_explicitly_marked_for_ocr(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -32,14 +46,23 @@ class PdfBooksToJsonTests(unittest.TestCase):
             doc.new_page()
             doc.save(source)
             doc.close()
+
             convert_book("biology", "الأحياء", "الأحياء", source, root / "out")
             payload = json.loads((root / "out" / "biology.json").read_text(encoding="utf-8"))
             self.assertTrue(payload["pages"][0]["requires_ocr"])
+            self.assertIn("no_extractable_text", payload["pages"][0]["quality_flags"])
             self.assertEqual(payload["pages"][0]["text"], "")
 
-    def test_printed_page_number(self):
-        self.assertEqual(printed_page_number("16\nعنوان الدرس"), 16)
-        self.assertEqual(printed_page_number("عنوان الدرس\n16"), 16)
+    def test_arabic_presentation_forms_are_normalized(self):
+        self.assertEqual(clean_text("ﺟﻤﻬﻮرﻳﺔ"), "جمهورية")
+
+    def test_private_use_glyphs_and_replacement_chars_are_flagged(self):
+        warnings = extraction_warnings("نص تجريبي \uf8ff مع رمز \ufffd")
+        self.assertIn("private_use_font_glyphs", warnings)
+        self.assertIn("replacement_characters", warnings)
+
+    def test_printed_page_number_can_be_at_bottom(self):
+        self.assertEqual(printed_page_number("عنوان الدرس\nنص الكتاب\n١٦"), 16)
 
 
 if __name__ == "__main__":
