@@ -103,6 +103,11 @@ def convert_book(
     dpi: int = 180,
     force_ocr: bool = False,
 ) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", book_id or ""):
+        raise ValueError("book_id must contain only ASCII letters, digits, '_' or '-' and start with a letter or digit")
+    destination = output_dir / f"{book_id}.json"
+    if destination.exists():
+        raise FileExistsError(f"Refusing to overwrite existing JSON: {destination}")
     if not source.is_file():
         raise FileNotFoundError(source)
     if use_ocr and fitz is None:
@@ -185,7 +190,6 @@ def convert_book(
         "pages": pages,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    destination = output_dir / f"{book_id}.json"
     destination.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "book_id": book_id,
