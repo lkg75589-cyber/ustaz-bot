@@ -91,6 +91,33 @@ def load_helpers(search_results=None, registered_sources=None):
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
+
+    # Use the real Arabic normalization and subject-keyword table here. The
+    # other retrieval tests may inject a narrow subject stub, but this case
+    # must exercise the exact question-to-subject path from the live bot.
+    subject_nodes = [
+        node for node in tree.body
+        if (
+            isinstance(node, ast.FunctionDef)
+            and node.name in {"ar_norm", "guess_subject"}
+        ) or (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name)
+                and target.id in {"_TASHKEEL", "_AR_DIGITS", "_SUBJ_KW"}
+                for target in node.targets
+            )
+        )
+    ]
+    subject_namespace = {
+        "re": re,
+        "unicodedata": __import__("unicodedata"),
+    }
+    exec(
+        compile(ast.Module(body=subject_nodes, type_ignores=[]), str(SOURCE), "exec"),
+        subject_namespace,
+    )
+    namespace["guess_subject"] = subject_namespace["guess_subject"]
     return namespace, calls
 
 
@@ -131,6 +158,56 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         result = helpers["search_textbook_chunks"]("احسب المسألة", "math")
         self.assertEqual(result, [])
         self.assertEqual(calls[0][1], {"kinds": ("book",), "source_ids": [1]})
+
+    def test_golgi_question_without_selected_subject_searches_biology_book(self):
+        source = {
+            "id": 7,
+            "kind": "book",
+            "subject": "biology",
+            "title": "كتاب الاحياء 2027",
+            "year": 2027,
+            "pages": 228,
+            "chunks": 1,
+        }
+        hit = {
+            "kind": "book",
+            "subject": "biology",
+            "title": "كتاب الاحياء 2027",
+            "source_id": 7,
+            "page": 24,
+            "raw": "جهاز كولجي",
+        }
+        helpers, calls = load_helpers([hit], registered_sources=[source])
+
+        result = helpers["search_textbook_chunks"](
+            "عرف جهاز كولجي", subject="", limit=5, qtype="definition"
+        )
+
+        self.assertEqual(result, [hit])
+        self.assertEqual(calls[0][0], ("عرف جهاز كولجي", "biology", 5))
+        self.assertEqual(calls[0][1]["kinds"], ("book",))
+        self.assertEqual(calls[0][1]["source_ids"], [7])
+
+    def test_ambiguous_question_without_subject_does_not_search_any_book(self):
+        source = {
+            "id": 7,
+            "kind": "book",
+            "subject": "biology",
+            "title": "كتاب الاحياء 2027",
+            "year": 2027,
+            "pages": 228,
+            "chunks": 1,
+        }
+        helpers, calls = load_helpers(
+            registered_sources=[source]
+        )
+
+        result = helpers["search_textbook_chunks"](
+            "اشرح هذا الموضوع", subject="", limit=5, qtype="definition"
+        )
+
+        self.assertEqual(result, [])
+        self.assertEqual(calls, [])
 
     def test_fallback_results_from_other_subject_are_removed(self):
         helpers, _calls = load_helpers([
