@@ -13,6 +13,7 @@ def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted = {
         "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe",
+        "has_unverified_curriculum_scope_claim", "remove_unverified_curriculum_scope_claims",
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
@@ -333,6 +334,68 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("def textbook_source_note", source)
         self.assertNotIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_search_error_answer", source)
+
+
+class CurriculumScopeClaimGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.helpers, _calls = load_helpers()
+
+    def test_rejects_direct_arabic_out_of_curriculum_claims(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        for answer in (
+            "هذا السؤال خارج المنهج.",
+            "هذا الموضوع ليس ضمن المنهج.",
+            "المعلومة غير موجودة في منهج السادس العلمي.",
+            "هذا غير وارد بالمنهج.",
+            "هذا الموضوع لا يدخل ضمن المنهج.",
+            "هذا مو موجود بالمنهج.",
+        ):
+            with self.subTest(answer=answer):
+                self.assertTrue(detect(answer))
+
+    def test_rejects_direct_english_out_of_curriculum_claims(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        for answer in (
+            "This question is outside the curriculum.",
+            "This topic is not in the syllabus.",
+            "This is not covered by the curriculum.",
+        ):
+            with self.subTest(answer=answer):
+                self.assertTrue(detect(answer))
+
+    def test_does_not_mislabel_absence_of_search_results_as_scope_proof(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        self.assertFalse(detect("عدم العثور على مقطع لا يثبت أن السؤال خارج المنهج."))
+        self.assertFalse(detect("لا يمكن الجزم بأنه خارج المنهج من نتيجة البحث وحدها."))
+
+    def test_removes_only_unsupported_scope_sentence_and_keeps_explanation(self):
+        clean = self.helpers["remove_unverified_curriculum_scope_claims"]
+        answer = "هذا السؤال خارج المنهج. جهاز كولجي عضية مسؤولة عن تعديل البروتينات وتغليفها."
+        self.assertEqual(clean(answer), "جهاز كولجي عضية مسؤولة عن تعديل البروتينات وتغليفها.")
+
+    def test_removes_standalone_unsupported_scope_claim(self):
+        clean = self.helpers["remove_unverified_curriculum_scope_claims"]
+        self.assertEqual(clean("هذا السؤال غير موجود في المنهج."), "")
+
+    def test_policy_prohibits_scope_decisions_without_explicit_exclusion_source(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        policy = source.split('TEXTBOOK_POLICY = """', 1)[1].split('"""', 1)[0]
+        self.assertIn("هذه الحالات تعني أن الدليل غير متاح، لا أن الموضوع مستبعد", policy)
+        self.assertIn("مصدر رسمي موثّق يثبت الاستبعاد صراحةً", policy)
+
+    def test_scope_guard_is_called_after_model_generation_and_before_answer_is_sent(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        body = ast.get_source_segment(source, node)
+        self.assertIn("if has_unverified_curriculum_scope_claim(ans):", body)
+        self.assertIn("corrected = llm(", body)
+        self.assertIn("remove_unverified_curriculum_scope_claims(corrected or ans)", body)
+        self.assertIn("on_delta(ans)", body)
+        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v7"', source)
 
 
 class CapacitorChargingRetrievalTests(unittest.TestCase):
