@@ -986,7 +986,17 @@ def clean_title(t):
 # ── أنواع المقاطع والفصول ──
 _BIDI = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _OPT_LINE = re.compile(r"^\s*[\(\[]?\s*([أابجدهـ]|[abcd])\s*[\)\]\-–.ـ:]\s*\S", re.I)
-_EX_CUE = re.compile(r"اختر(ي)?\s*(الجواب|الاجابه|الإجابة|الاجابة|الإجابه|العبارة)|اكمل\s+الفراغ|أكمل\s+الفراغ|املأ\s+الفراغ|صح\s+أم\s+خطأ|ضع\s+(علامة|دائرة)|(^|\n)\s*(أسئلة|اسئلة|أسئله|اسئله)\s+الفصل|(^|\n)\s*(التمارين|تمارين)|(^|\n)\s*س\s*\d+\s*[:/\-.]")
+_EX_CUE = re.compile(
+    r"اختر(ي)?\s*(الجواب|الاجابه|الإجابة|الاجابة|الإجابه|العبارة)"
+    r"|[اأإآ]كمل\s+(?:ال)?(?:الفراغ|الفراغات|العبارات|العمودين|الجدول|الجمل)"
+    r"|املأ\s+(?:ال)?(?:الفراغ|الفراغات|الجدول)"
+    r"|اكتب\s+(?:داخل\s+)?القوسين\s+(?:الحرف|رقم)"
+    r"|قارن\s+بين|علل\s+ما\s+يأتي|رتب\s+(?:العناصر|العبارات|العلماء)"
+    r"|صح\s+أم\s+خطأ|ضع\s+(علامة|دائرة)"
+    r"|(^|\n)\s*(أسئلة|اسئلة|أسئله|اسئله)\s+الفصل"
+    r"|(^|\n)\s*(التمارين|تمارين)"
+    r"|(^|\n)\s*س\s*\d+\s*[:/\-.]"
+)
 _FRONT_CUE = re.compile(r"النواتج\s+التعليمية|المحتويات|(^|\n)\s*الفهرس|مقدمة\s+الكتاب|أهداف\s+الفصل|اهداف\s+الفصل|يتوقع\s+من\s+الطالب|بعد\s+دراسة\s+هذا")
 _OBJ_VERB = re.compile(r"^(يعرف|يبين|يوضح|يذكر|يقارن|يميز|يستنتج|يتعرف|يصف|يفسر|يحسب|يستخدم|يعلل)\b")
 _EXAMPLE = re.compile(r"(^|\n)\s*(مثال|مثــال)\s*\d*")
@@ -997,10 +1007,20 @@ def ctype_of(raw):
     t0 = _BIDI.sub("", unicodedata.normalize("NFKC", raw or ""))
     t = t0.replace("\u0640", "")                       # بلا تطويل: «الــــحل» = «الحل»
     lines0 = [l.strip() for l in t0.split("\n") if l.strip()]
-    if _EX_CUE.search(t0) or _EX_CUE.search(t) or sum(1 for l in lines0 if _OPT_LINE.match(l)) >= 3: return "exercise"   # خيارات «أ ـ ...» تعتمد التطويل فنفحصها على النص الأصلي
+    if _EX_CUE.search(t0) or _EX_CUE.search(t):
+        return "exercise"
+    option_lines = sum(1 for line in lines0 if _OPT_LINE.match(line))
+    numbered_questions = bool(re.search(r"(^|\n)\s*[0-9٠-٩]+\s*[-.)]", t))
+    answer_marks = bool(re.search(r"\(\s*\)\s*[0-9٠-٩]+|[.…_]{4,}", t))
+    # لا نصنّف فقرات الشرح المرقمة (أ، ب، ج) كتمارين لمجرد أنها قائمة.
+    # نطلب خيارات متعددة مع مؤشرات سؤال/إجابة واضحة.
+    if option_lines >= 4 and (numbered_questions or answer_marks):
+        return "exercise"
     lines = [l.strip() for l in t.split("\n") if l.strip()]
-    if _FRONT_CUE.search(t) or sum(1 for l in lines if _OBJ_VERB.match(l)) >= 3: return "front"
-    if _EXAMPLE.search(t) and _SOLUTION.search(t): return "example"
+    if _FRONT_CUE.search(t) or sum(1 for l in lines if _OBJ_VERB.match(l)) >= 3:
+        return "front"
+    if _EXAMPLE.search(t) and _SOLUTION.search(t):
+        return "example"
     return "theory"
 
 def chapter_of(raw):
@@ -1057,7 +1077,7 @@ def titles_fix():
                 if nt != r["title"]: con.execute("UPDATE sources SET title=? WHERE id=?", (nt, r["id"]))
     except Exception: log.exception("titles_fix")
 
-META_VER = "2"
+META_VER = "3"
 def brain_boot():
     try:
         meta_init(); titles_fix()
