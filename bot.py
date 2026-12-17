@@ -1489,8 +1489,9 @@ def _is_biology_golgi_question(question, subject=""):
     """يتعرف على أسئلة جهاز كولجي في الأحياء دون تحويل أسئلة المواد الأخرى."""
     if subject != "biology":
         return False
-    q = ar_norm(question or "")
-    return any(term in q for term in ("كولجي", "جولجي", "كوجي", "golgi"))
+    raw_question = str(question or "").casefold()
+    q = ar_norm(raw_question)
+    return "golgi" in raw_question or any(term in q for term in ("كولجي", "جولجي", "كوجي"))
 
 
 def _golgi_query_variants(question):
