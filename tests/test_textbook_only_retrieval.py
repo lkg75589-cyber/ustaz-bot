@@ -337,6 +337,13 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("أقدر أشرح لك فكرته العلمية", guarded)
         self.assertIn("عدم ظهور نتيجة", guarded)
 
+    def test_scope_guard_catches_the_reported_iraqi_wording(self):
+        helpers, _calls = load_helpers()
+        answer = "السؤال ما موجودة بمنهج السادس."
+        guarded = helpers["guard_unverified_curriculum_claim"](answer)
+        self.assertNotIn("السؤال ما موجودة بمنهج السادس", guarded)
+        self.assertIn("لا أستطيع الجزم", guarded)
+
     def test_scope_guard_leaves_normal_answers_unchanged(self):
         helpers, _calls = load_helpers()
         answer = "جهاز كولجي عضية خلوية تسهم في تعديل المواد وتعبئتها."
