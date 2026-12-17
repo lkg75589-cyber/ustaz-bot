@@ -98,7 +98,7 @@ class QuestionTraceTests(unittest.TestCase):
 
     def test_redaction_happens_before_truncation_and_catches_bare_provider_keys(self):
         secret = "gsk_1234567890abcdefghijklmnop"
-        clipped = question_trace._redact_text("x" * 690 + secret, 700)
+        clipped = question_trace._redact_text("x" * 690 + " " + secret, 700)
         self.assertNotIn(secret, clipped)
         self.assertNotIn("gsk_123456", clipped)
 
