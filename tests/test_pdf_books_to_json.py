@@ -9,6 +9,7 @@ from tools.pdf_books_to_json import (
     clean_text,
     convert_book,
     extraction_warnings,
+    normalize_printed_page_numbers,
     printed_page_number,
 )
 
@@ -78,6 +79,17 @@ class PdfBooksToJsonTests(unittest.TestCase):
 
     def test_printed_page_number_can_be_at_bottom(self):
         self.assertEqual(printed_page_number("عنوان الدرس\nنص الكتاب\n١٦"), 16)
+
+    def test_outlier_printed_page_numbers_are_not_kept(self):
+        pages = [
+            {"pdf_page": 10, "printed_page": 10, "quality_flags": []},
+            {"pdf_page": 11, "printed_page": 11, "quality_flags": []},
+            {"pdf_page": 12, "printed_page": 1, "quality_flags": []},
+        ]
+        rejected = normalize_printed_page_numbers(pages)
+        self.assertEqual(rejected, 1)
+        self.assertIsNone(pages[2]["printed_page"])
+        self.assertIn("printed_page_outlier_ignored", pages[2]["quality_flags"])
 
 
 if __name__ == "__main__":
