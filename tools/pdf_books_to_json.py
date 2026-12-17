@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,26 @@ def printed_page_number(text: str) -> int | None:
         if match:
             return int(match.group(1).translate(digit_map))
     return None
+
+
+def normalize_printed_page_numbers(pages: list[dict[str, Any]]) -> int:
+    """Null out isolated page-number guesses that conflict with the book sequence."""
+    offsets = [
+        page["printed_page"] - page["pdf_page"]
+        for page in pages
+        if page.get("printed_page") is not None
+    ]
+    if not offsets:
+        return 0
+    common_offset, _ = Counter(offsets).most_common(1)[0]
+    rejected = 0
+    for page in pages:
+        printed = page.get("printed_page")
+        if printed is not None and printed - page["pdf_page"] != common_offset:
+            page["printed_page"] = None
+            page["quality_flags"].append("printed_page_outlier_ignored")
+            rejected += 1
+    return rejected
 
 
 def run_ocr(page: Any, language: str, dpi: int) -> str:
@@ -141,6 +162,7 @@ def convert_book(
         if rendered_doc is not None:
             rendered_doc.close()
 
+    rejected_page_numbers = normalize_printed_page_numbers(pages)
     payload = {
         "schema_version": "1.1",
         "book_id": book_id,
@@ -158,6 +180,7 @@ def convert_book(
             "pages_requiring_ocr": counts["requires_ocr"],
             "extracted_characters": sum(page["char_count"] for page in pages),
             "approved_pages": 0,
+            "printed_page_outliers_ignored": rejected_page_numbers,
         },
         "pages": pages,
     }
