@@ -27,6 +27,9 @@ STAGE_ALIASES = {
 def build_metrics(events_path: str | Path) -> dict:
     path = Path(events_path)
     stages = {key: 0 for key in STAGE_ALIASES}
+    # A provider may fail and a later fallback may still answer successfully.
+    # Keep those retries separate from request-level stage failures.
+    stages["provider_errors"] = 0
     totals = {"total_questions": 0, "with_sources": 0, "answered": 0,
               "abstained": 0, "candidate_for_review": 0,
               "conflict_review": 0, "review_required": 0}
@@ -59,10 +62,16 @@ def build_metrics(events_path: str | Path) -> dict:
             providers = row.get("provider_status")
             if not isinstance(providers, dict):
                 providers = {}
-            normalized = {str(name).lower(): str(status).lower()
-                          for name, status in statuses.items()}
-            normalized.update({str(name).lower(): str(status).lower()
-                               for name, status in providers.items()})
+            stage_normalized = {
+                str(name).lower(): str(status).lower()
+                for name, status in statuses.items()
+            }
+            provider_normalized = {
+                str(name).lower(): str(status).lower()
+                for name, status in providers.items()
+            }
+            normalized = dict(stage_normalized)
+            normalized.update(provider_normalized)
             successful = set()
             for key, aliases in STAGE_ALIASES.items():
                 if key == "received":
@@ -73,8 +82,14 @@ def build_metrics(events_path: str | Path) -> dict:
                 if matched and any(status == "ok" for status in matched):
                     stages[key] += 1
                     successful.add(key)
-                elif key == "error" and any(status in {"error", "timeout"} for status in normalized.values()):
+                elif key == "error" and any(
+                    status in {"error", "timeout"} for status in stage_normalized.values()
+                ):
+                    # Only failed reasoning/retrieval stages count as request-processing errors.
+                    # Provider retries are counted separately below.
                     stages[key] += 1
+            if any(status in {"error", "timeout"} for status in provider_normalized.values()):
+                stages["provider_errors"] += 1
             if "retrieval" in successful or "evidence" in successful:
                 totals["with_sources"] += 1
 
