@@ -8,13 +8,23 @@ from pathlib import Path
 
 
 def load_records(path, split):
+    if not isinstance(split, str) or split not in {"train", "validation", "test"}:
+        raise ValueError("split must be train, validation, or test")
     records = []
     with Path(path).open(encoding="utf-8") as stream:
         for line_no, line in enumerate(stream, 1):
             if not line.strip():
                 continue
-            row = json.loads(line)
-            if row.get("split") == split:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON at line {line_no}: {exc.msg}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"dataset line {line_no} must be a JSON object")
+            row_split = row.get("split")
+            if not isinstance(row_split, str) or row_split not in {"train", "validation", "test"}:
+                raise ValueError(f"invalid split at line {line_no}")
+            if row_split == split:
                 text = row.get("text")
                 if not isinstance(text, str) or len(text.strip()) < 20:
                     raise ValueError(f"invalid training text at line {line_no}")
@@ -40,6 +50,16 @@ def main():
     parser.add_argument("--min-validation-examples", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.epochs <= 0:
+        parser.error("--epochs must be greater than zero")
+    if args.max_length < 16:
+        parser.error("--max-length must be at least 16 tokens")
+    if args.batch_size < 1 or args.gradient_accumulation < 1:
+        parser.error("--batch-size and --gradient-accumulation must be positive")
+    if args.learning_rate <= 0:
+        parser.error("--learning-rate must be greater than zero")
+    if args.min_train_examples < 1 or args.min_validation_examples < 1:
+        parser.error("minimum example counts must be positive")
 
     train_texts = load_records(args.dataset, "train")
     validation_texts = load_records(args.dataset, "validation")

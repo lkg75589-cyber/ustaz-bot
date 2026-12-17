@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 
@@ -26,32 +27,65 @@ def load_jsonl(path: str | Path) -> list[dict]:
 
 
 def validate_cases(cases: list[dict]) -> None:
+    if not isinstance(cases, list):
+        raise ValueError("cases must be a list of objects")
     seen: dict[str, str] = {}
     required = ("id", "split", "subject", "grade", "track", "question",
                 "expected_points", "source", "review")
     for index, case in enumerate(cases, 1):
+        if not isinstance(case, dict):
+            raise ValueError(f"case #{index}: each case must be an object")
         missing = [key for key in required if key not in case]
         if missing:
             raise ValueError(f"case #{index}: missing fields: {', '.join(missing)}")
-        case_id = str(case["id"]).strip()
-        if not case_id:
-            raise ValueError(f"case #{index}: id cannot be empty")
-        if case["split"] not in {"train", "validation", "test"}:
+        case_id = case["id"]
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError(f"case #{index}: id must be a non-empty string")
+        split = case["split"]
+        if not isinstance(split, str) or split not in {"train", "validation", "test"}:
             raise ValueError(f"{case_id}: invalid split")
         if case_id in seen:
             raise ValueError(f"duplicate case id: {case_id}")
-        seen[case_id] = case["split"]
-        if not isinstance(case["expected_points"], list) or not case["expected_points"]:
-            raise ValueError(f"{case_id}: expected_points must be a non-empty list")
-        if not isinstance(case["source"], dict) or not all(
-            str(case["source"].get(k, "")).strip() for k in ("type", "title", "edition")
-        ) or "page" not in case["source"]:
-            raise ValueError(f"{case_id}: source type/title/edition/page provenance is required")
-        if not isinstance(case["review"], dict) or not all(
-            str(case["review"].get(k, "")).strip() for k in ("reviewer", "reviewed_on")
-        ):
-            raise ValueError(f"{case_id}: human reviewer and review date are required")
+        seen[case_id] = split
 
+        for field in ("subject", "grade", "track", "question"):
+            if not isinstance(case[field], str) or not case[field].strip():
+                raise ValueError(f"{case_id}: {field} must be a non-empty string")
+        points = case["expected_points"]
+        if (not isinstance(points, list) or not points
+                or any(not isinstance(point, str) or not point.strip() for point in points)):
+            raise ValueError(f"{case_id}: expected_points must be a non-empty list of strings")
+        if "acceptable_phrases" in case and (
+            not isinstance(case["acceptable_phrases"], list)
+            or any(not isinstance(item, str) for item in case["acceptable_phrases"])
+        ):
+            raise ValueError(f"{case_id}: acceptable_phrases must be a list of strings")
+        if "expected_abstention" in case and not isinstance(case["expected_abstention"], bool):
+            raise ValueError(f"{case_id}: expected_abstention must be a boolean")
+
+        source = case["source"]
+        source_types = {"student_textbook", "official_curriculum", "catalogue_metadata", "teacher_reviewed"}
+        if not isinstance(source, dict):
+            raise ValueError(f"{case_id}: source must be an object")
+        if source.get("type") not in source_types:
+            raise ValueError(f"{case_id}: invalid source type")
+        if any(not isinstance(source.get(key), str) or not source[key].strip()
+               for key in ("title", "edition")):
+            raise ValueError(f"{case_id}: source title and edition are required")
+        page = source.get("page")
+        if isinstance(page, bool) or not isinstance(page, (str, int)) or not str(page).strip():
+            raise ValueError(f"{case_id}: source page is required")
+
+        review = case["review"]
+        if not isinstance(review, dict):
+            raise ValueError(f"{case_id}: review must be an object")
+        if any(not isinstance(review.get(key), str) or not review[key].strip()
+               for key in ("reviewer", "reviewed_on")):
+            raise ValueError(f"{case_id}: human reviewer and review date are required")
+        try:
+            date.fromisoformat(review["reviewed_on"])
+        except ValueError as exc:
+            raise ValueError(f"{case_id}: reviewed_on must be an ISO date") from exc
 
 def normalize(text: str) -> str:
     text = str(text or "").lower()
@@ -61,10 +95,31 @@ def normalize(text: str) -> str:
 
 
 def evaluate(cases: list[dict], predictions: list[dict]) -> dict:
-    by_id = {str(row.get("case_id", "")): row for row in predictions}
-    if len(by_id) != len(predictions):
-        raise ValueError("duplicate case_id in predictions")
-    unknown = sorted(set(by_id) - {str(c["id"]) for c in cases})
+    validate_cases(cases)
+    if not isinstance(predictions, list):
+        raise ValueError("predictions must be a list of objects")
+
+    by_id = {}
+    for index, row in enumerate(predictions, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"prediction #{index}: each prediction must be an object")
+        case_id = row.get("case_id")
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError(f"prediction #{index}: case_id must be a non-empty string")
+        if case_id in by_id:
+            raise ValueError("duplicate case_id in predictions")
+        answer = row.get("answer", "")
+        if not isinstance(answer, str):
+            raise ValueError(f"{case_id}: answer must be a string")
+        if "abstained" in row and not isinstance(row["abstained"], bool):
+            raise ValueError(f"{case_id}: abstained must be a boolean")
+        citations = row.get("citations", [])
+        if not isinstance(citations, list) or any(not isinstance(item, dict) for item in citations):
+            raise ValueError(f"{case_id}: citations must be a list of objects")
+        by_id[case_id] = row
+
+    known_ids = {case["id"] for case in cases}
+    unknown = sorted(set(by_id) - known_ids)
     if unknown:
         raise ValueError("predictions contain unknown case IDs: " + ", ".join(unknown))
 
@@ -72,9 +127,9 @@ def evaluate(cases: list[dict], predictions: list[dict]) -> dict:
     citation_total = citation_hit = answered = 0
     missing = []
     for case in cases:
-        pred = by_id.get(str(case["id"]))
+        pred = by_id.get(case["id"])
         if pred is None:
-            missing.append(str(case["id"]))
+            missing.append(case["id"])
             continue
         answer = normalize(pred.get("answer", ""))
         for point in case["expected_points"]:
@@ -82,20 +137,20 @@ def evaluate(cases: list[dict], predictions: list[dict]) -> dict:
             phrase = normalize(point)
             if phrase and phrase in answer:
                 point_hit += 1
-        expected_abstention = bool(case.get("expected_abstention", False))
+        expected_abstention = case.get("expected_abstention", False)
+        got_abstention = pred.get("abstained", False)
         abstain_total += 1
-        got_abstention = bool(pred.get("abstained", False))
         abstain_hit += int(expected_abstention == got_abstention)
         if not got_abstention:
             answered += 1
         source = case["source"]
-        citations = pred.get("citations") or []
+        citations = pred.get("citations", [])
         citation_total += 1
         citation_hit += int(any(
-            str(c.get("title", "")).strip() == str(source["title"]).strip()
-            and str(c.get("edition", "")).strip() == str(source["edition"]).strip()
+            str(c.get("title", "")).strip() == source["title"].strip()
+            and str(c.get("edition", "")).strip() == source["edition"].strip()
             and str(c.get("page", "")).strip() == str(source["page"]).strip()
-            for c in citations if isinstance(c, dict)
+            for c in citations
         ))
     evaluated = len(cases) - len(missing)
     return {
@@ -109,7 +164,6 @@ def evaluate(cases: list[dict], predictions: list[dict]) -> dict:
         "answered_cases": answered,
         "warning": "Screening metrics only; semantic correctness and teaching quality require human review."
     }
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)

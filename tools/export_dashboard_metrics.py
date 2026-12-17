@@ -44,12 +44,14 @@ def build_metrics(events_path: str | Path) -> dict:
                 continue
             totals["total_questions"] += 1
             decision = row.get("decision")
-            if decision in {"candidate_for_review", "conflict_review", "review_required"}:
-                totals[decision] += 1
-            if decision in {"answered", "approved"}:
-                totals["answered"] += 1
-            if decision in {"abstain", "abstained"}:
-                totals["abstained"] += 1
+            # JSON values may be lists or objects; only known string decisions are countable.
+            if isinstance(decision, str):
+                if decision in {"candidate_for_review", "conflict_review", "review_required"}:
+                    totals[decision] += 1
+                if decision in {"answered", "approved"}:
+                    totals["answered"] += 1
+                if decision in {"abstain", "abstained"}:
+                    totals["abstained"] += 1
 
             statuses = row.get("stage_status")
             if not isinstance(statuses, dict):
