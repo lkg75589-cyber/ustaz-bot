@@ -1,3 +1,16 @@
+## 2026-12-17 — Re-audit after owner updates and merged follow-up repairs
+
+- Repository main advanced to 13aee82e936305e31dceeb5b89b086cff7ac3418. The latest tree has 95 Git tree entries (85 file blobs); bot.py remains a 12,115-line monolith.
+- Later fixes already on main include PR #79 (daily challenge initialization changed to POST), PR #85 (restore model answer generation when textbook retrieval misses, with an explicit general-knowledge/unverified-source notice), and Arabic subject normalization for invisible format marks and Persian keyboard letters.
+- Merged during this review: PR #80 (benchmark/evaluation/training input validation and robust aggregate export) as c947682d63ef0a5f86421a954e11908d0816a6bb; PR #89 (separate provider retry failures from request-stage errors) as 8c17aa52e4df149581c1b3fb6243911f66de92fe; PR #88 (redact credentials in traces and sanitize legacy stored trace rows) as 13aee82e936305e31dceeb5b89b086cff7ac3418.
+- CI: PR #89 passed all checks with 297 unit tests. PR #88 passed all checks with 298 unit tests. A post-merge main run was triggered after PR #88 and was still in progress when this log entry was prepared.
+- Security note: trace redaction now covers common OpenAI/OpenRouter, Groq, Google, GitHub, AWS, JWT and Telegram token patterns, sanitizes existing trace rows when normal read paths load and rewrite them, and tests the behavior. This cannot revoke credentials exposed before the fix; rotate any real credential discovered in old logs.
+- Dashboard semantics: the older published aggregate (generated 2026-12-15 07:57:27 UTC) showed 19 questions, 3 with sources and 19 completed answers. Its old error counter included any provider retry failure, even if another provider later succeeded. PR #89 separates provider errors from request-stage errors; the public metrics JSON must be regenerated/published before interpreting the new counters.
+- Architecture gap: the parallel educational AI package remains isolated; the live bot.py path does not call it and still uses sequential provider fallback. Integration needs an explicit decision on costs, privacy, timeout budgets and evidence arbitration.
+- Remaining production verification: GitHub and CI were available; Wispbyte, its production SQLite index, runtime .env, Telegram bot and private live traces were not. No live server deployment or textbook-index completeness is claimed.
+- Open work: historical PRs #52 and #6 need separate review; #82 and #86 contain useful tests to port; #84 is a cosmetic CI step-label change. PRs #83/#87 were closed as superseded by PR #88.
+- Follow-up: obtain a fresh private trace for “كيفية شحن المتسعة” and “عرف جهاز كولجي” after the server updates. Check the source edition, candidate counts, accepted passage/page, provider used and final student-visible source note.
+
 ## 2026-12-12 — Restore AI answer generation when textbook retrieval misses
 
 - **Reported symptom:** The student-facing bot was not answering questions. Repository review found that `_ask_one()` returned a textbook-missing message before reaching `llm()` whenever a typed question had no matching indexed-book passage or the book search failed.
