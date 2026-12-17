@@ -90,8 +90,30 @@ class PdfBooksToJsonTests(unittest.TestCase):
             self.assertTrue(payload["pages"][0]["requires_ocr"])
             self.assertIn("force_ocr_requested", payload["pages"][0]["quality_flags"])
 
+    def test_rejects_path_like_book_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "book.pdf"
+            create_test_pdf(source, "A sufficiently long textbook passage for extraction.")
+            with self.assertRaisesRegex(ValueError, "book_id"):
+                convert_book("../outside", "Title", "physics", source, root / "out")
+            self.assertFalse((root / "outside.json").exists())
+
+    def test_refuses_to_overwrite_existing_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "book.pdf"
+            output = root / "out"
+            create_test_pdf(source, "A sufficiently long textbook passage for extraction.")
+            output.mkdir()
+            existing = output / "physics.json"
+            existing.write_text('{"approved": true}\\n', encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                convert_book("physics", "Title", "physics", source, output)
+            self.assertEqual(existing.read_text(encoding="utf-8"), '{"approved": true}\\n')
+
     def test_printed_page_number_can_be_at_bottom(self):
-        self.assertEqual(printed_page_number("عنوان الدرس\nنص الكتاب\n١٦"), 16)
+        self.assertEqual(printed_page_number("عنوان الدرس\\nنص الكتاب\\n١٦"), 16)
 
     def test_outlier_printed_page_numbers_are_not_kept(self):
         pages = [
