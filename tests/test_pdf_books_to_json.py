@@ -61,6 +61,21 @@ class PdfBooksToJsonTests(unittest.TestCase):
         self.assertIn("private_use_font_glyphs", warnings)
         self.assertIn("replacement_characters", warnings)
 
+    def test_force_ocr_marks_text_pages_for_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "book.pdf"
+            doc = fitz.open()
+            page = doc.new_page()
+            page.insert_text((72, 72), "A sufficiently long page of textbook content for testing.")
+            doc.save(source)
+            doc.close()
+
+            convert_book("physics", "الفيزياء", "الفيزياء", source, root / "out", force_ocr=True)
+            payload = json.loads((root / "out" / "physics.json").read_text(encoding="utf-8"))
+            self.assertTrue(payload["pages"][0]["requires_ocr"])
+            self.assertIn("force_ocr_requested", payload["pages"][0]["quality_flags"])
+
     def test_printed_page_number_can_be_at_bottom(self):
         self.assertEqual(printed_page_number("عنوان الدرس\nنص الكتاب\n١٦"), 16)
 
