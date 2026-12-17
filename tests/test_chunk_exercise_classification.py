@@ -12,7 +12,7 @@ def load_classifier():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     names = {
         "_BIDI", "_OPT_LINE", "_EX_CUE", "_FRONT_CUE",
-        "_OBJ_VERB", "_EXAMPLE", "_SOLUTION", "ctype_of",
+        "_EXAMPLE", "_SOLUTION", "ctype_of", "page_level_ctype",
     }
     nodes = []
     for node in tree.body:
@@ -27,13 +27,13 @@ def load_classifier():
                 nodes.append(node)
     namespace = {"re": re, "unicodedata": unicodedata}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
-    return namespace["ctype_of"]
+    return namespace["ctype_of"], namespace["page_level_ctype"]
 
 
 class ChunkExerciseClassificationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.classify = staticmethod(load_classifier())
+        cls.classify, cls.classify_page = load_classifier()
 
     def test_lettered_explanatory_points_remain_theory(self):
         page = (
@@ -68,6 +68,22 @@ class ChunkExerciseClassificationTests(unittest.TestCase):
         )
         self.assertEqual(self.classify(page_46), "exercise")
         self.assertEqual(self.classify(page_47), "exercise")
+
+    def test_page_context_classifies_split_objectives_and_exercises_consistently(self):
+        objectives = (
+            "النواتج التعليمية\\nبعد الانتهاء من دراسة الفصل الاول نأمل من الطالب أن يكون قادراً على أن:\\n"
+            ".1 يعرف الخلية ويقارن بين الخلية بدائية النواة وحقيقية النواة.\\n"
+            ".16 يعدد أجزاء النواة ويعرف كل منها.\\n"
+            ".17 يعدد أنواع المحاليل تبعاً لتركيزها التناضحي.\\n"
+            ".18 يوضح مفهوم عبور المواد عبر الأغشية الخلوية."
+        )
+        split_exercise = (
+            "السؤال الرابع:\\nأكمل العبارات التالية:\\n"
+            "1 - يعزى التغير في شكل بعض الخلايا الى ..............................\\n"
+            "2 - تتحدد المكونات الرئيسية للخلية حقيقية النواة."
+        )
+        self.assertEqual(self.classify_page(objectives), "front")
+        self.assertEqual(self.classify_page(split_exercise), "exercise")
 
     def test_question_with_answer_options_is_an_exercise(self):
         page = (
