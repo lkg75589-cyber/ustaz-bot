@@ -42,11 +42,9 @@ This ledger separates confirmed defects from architectural risks and runtime fac
 
 - PR #52: textbook-edition safeguards from an old branch; do not merge directly without comparing and porting only still-valid changes.
 - PR #6: older chat-workspace redesign; substantially out of date and requires a deliberate product/UI review.
-- PR #82: additional subject-detection regression cases; test-only follow-up that can be ported to the current test file.
 - PR #84: CI step-label wording only; cosmetic, not a functional fix.
-- PR #86: regression cases for the two real question-trace examples; useful tests to port onto current main.
 
-PRs #80, #88 and #89 are merged. PRs #83 and #87 were closed as superseded by the broader PR #88. Do not merge a stale branch solely because its historical CI run passed.
+PRs #80, #88, #89, #90 and #92 are merged. PRs #83 and #87 were closed as superseded by PR #88; PRs #82, #86 and #91 were closed after their useful tests were ported into PR #92. Do not merge a stale branch solely because its historical CI run passed.
 
 ## Current published dashboard snapshot
 
