@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted = {
-        "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe",
+        "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe", "guard_unverified_curriculum_claim",
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
@@ -88,7 +88,7 @@ def load_helpers(search_results=None, registered_sources=None):
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات", "physics": "الفيزياء"}.get(subject, "عام"),
         "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v6",
-        "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic"}),
+        "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"}),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
     }
@@ -217,15 +217,54 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
             "kind": "book", "title": "كتاب الفرنسي المنهج الجديد للسادس العلمي 2025", "year": 2025
         }))
 
-    def test_unknown_subject_does_not_search_across_all_books(self):
-        helpers, calls = load_helpers([
-            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
-            {"kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
-            {"kind": "book", "subject": "general", "title": "كتاب عام 2027"},
-        ])
-        hits = helpers["search_textbook_chunks"]("اشرح")
+    def test_unknown_subject_searches_each_supported_student_book_not_other_sources(self):
+        books = [
+            {"id": 1, "kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"id": 2, "kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+            {"id": 3, "kind": "book", "subject": "chemistry", "title": "كتاب الكيمياء 2027"},
+            {"id": 4, "kind": "book", "subject": "history", "title": "كتاب التاريخ 2027"},
+            {"id": 5, "kind": "book", "subject": "general", "title": "كتاب عام 2027"},
+            {"id": 6, "kind": "mulzama", "subject": "biology", "title": "ملزمة الاحياء 2027"},
+        ]
+        helpers, calls = load_helpers([], registered_sources=books)
+        hits = helpers["search_textbook_chunks"]("اشرح البناء الضوئي")
         self.assertEqual(hits, [])
-        self.assertEqual(calls, [])
+        self.assertEqual(
+            [call[1]["source_ids"] for call in calls],
+            [[1], [3], [2]],
+        )
+        self.assertTrue(all(call[1]["kinds"] == ("book",) for call in calls))
+
+    def test_unknown_subject_selects_only_the_unique_strongest_book_match(self):
+        books = [
+            {"id": 1, "kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"id": 2, "kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+        ]
+        hits = [
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "source_id": 1,
+             "cov": 3, "qn": 3, "raw": "شرح البناء الضوئي"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027", "source_id": 2,
+             "cov": 2, "qn": 3, "raw": "شرح موضوع فيزياء"},
+        ]
+        helpers, calls = load_helpers(hits, registered_sources=books)
+        found = helpers["search_textbook_chunks"]("اشرح البناء الضوئي")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["subject"], "biology")
+        self.assertEqual(len(calls), 2)
+
+    def test_unknown_subject_does_not_guess_when_two_books_match_equally(self):
+        books = [
+            {"id": 1, "kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027"},
+            {"id": 2, "kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027"},
+        ]
+        hits = [
+            {"kind": "book", "subject": "biology", "title": "كتاب الاحياء 2027", "source_id": 1,
+             "cov": 2, "qn": 3, "raw": "نص مشترك"},
+            {"kind": "book", "subject": "physics", "title": "كتاب الفيزياء 2027", "source_id": 2,
+             "cov": 2, "qn": 3, "raw": "نص مشترك"},
+        ]
+        helpers, _calls = load_helpers(hits, registered_sources=books)
+        self.assertEqual(helpers["search_textbook_chunks"]("اشرح مفهوم معين"), [])
 
     def test_subject_can_be_inferred_from_question_text(self):
         helpers, calls = load_helpers([
@@ -273,6 +312,8 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), node)
         self.assertIn("fallback_note = textbook_source_note(subject, search_failed, indexed_year) if not hits else \"\"", source)
         self.assertIn("ans = llm(system, history, user_msg", source)
+        self.assertIn("guard_unverified_curriculum_claim(ans)", source)
+        self.assertIn("غياب النتيجة لا يثبت غياب الموضوع", source)
         self.assertIn("متابعة توليد الجواب", source)
         self.assertNotIn("textbook_miss_answer", source)
         self.assertNotIn('"prov": "textbook-miss"', source)
@@ -286,6 +327,40 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         ]
         self.assertEqual(len(no_hit_branches), 1)
         self.assertFalse(any(isinstance(child, ast.Return) for child in no_hit_branches[0].body))
+
+
+    def test_unverified_out_of_curriculum_claim_is_removed_from_answer(self):
+        helpers, _calls = load_helpers()
+        answer = "هذا الموضوع خارج المنهج. أقدر أشرح لك فكرته العلمية."
+        guarded = helpers["guard_unverified_curriculum_claim"](answer)
+        self.assertNotIn("هذا الموضوع خارج المنهج", guarded)
+        self.assertIn("أقدر أشرح لك فكرته العلمية", guarded)
+        self.assertIn("عدم ظهور نتيجة", guarded)
+
+    def test_scope_guard_catches_the_reported_iraqi_wording(self):
+        helpers, _calls = load_helpers()
+        answer = "السؤال ما موجودة بمنهج السادس."
+        guarded = helpers["guard_unverified_curriculum_claim"](answer)
+        self.assertNotIn("السؤال ما موجودة بمنهج السادس", guarded)
+        self.assertIn("لا أستطيع الجزم", guarded)
+
+    def test_scope_guard_leaves_normal_answers_unchanged(self):
+        helpers, _calls = load_helpers()
+        answer = "جهاز كولجي عضية خلوية تسهم في تعديل المواد وتعبئتها."
+        self.assertEqual(helpers["guard_unverified_curriculum_claim"](answer), answer)
+
+    def test_scope_guard_catches_colloquial_claim_without_the_word_outside(self):
+        helpers, _calls = load_helpers()
+        answer = "هذا الموضوع مو ضمن المنهج."
+        guarded = helpers["guard_unverified_curriculum_claim"](answer)
+        self.assertNotIn("مو ضمن المنهج", guarded)
+        self.assertIn("لا أستطيع الجزم", guarded)
+
+    def test_curriculum_policy_forbids_claiming_absence_from_empty_search(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        policy = source.split('TEXTBOOK_POLICY = """', 1)[1].split('"""', 1)[0]
+        self.assertIn("يُمنع الحكم بأن السؤال أو الموضوع", policy)
+        self.assertIn("لا تثبت غياب الموضوع", policy)
 
     def test_textbook_policy_allows_reliable_fallback_without_fake_citations(self):
         source = SOURCE.read_text(encoding="utf-8")

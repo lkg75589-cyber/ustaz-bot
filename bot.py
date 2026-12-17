@@ -1605,7 +1605,49 @@ def search_textbook_chunks(question, subject="", limit=5, qtype="general"):
     """بحث إجابات الطالب في أحدث كتاب مفهرس لكل مادة، مع منع خلط المواد والطبعات."""
     requested_subject = subject if subject in SIXTH_SCIENTIFIC_SUBJECTS else (guess_subject(question) or "")
     if requested_subject not in SIXTH_SCIENTIFIC_SUBJECTS:
-        return []  # بلا مادة مؤكدة، لا نبحث عشوائياً في كتب جميع المواد.
+        # تعذّر استنتاج المادة لا يعني أن السؤال خارج المنهج. نبحث في أحدث
+        # كتاب طالب مؤهل لكل مادة على حدة، ثم نعتمد المادة ذات الدليل الأقوى فقط.
+        subject_results = []
+        for candidate_subject in sorted(SIXTH_SCIENTIFIC_SUBJECTS):
+            candidate_hits = search_textbook_chunks(
+                question, candidate_subject, limit, qtype
+            )
+            if not candidate_hits:
+                continue
+            ratios = [
+                float(hit.get("cov", 0) or 0) / max(1, int(hit.get("qn", 1) or 1))
+                for hit in candidate_hits
+            ]
+            best_ratio = max(ratios, default=0.0)
+            strongest_count = sum(1 for ratio in ratios if ratio == best_ratio)
+            subject_results.append((
+                candidate_subject,
+                candidate_hits,
+                (round(best_ratio, 6), strongest_count),
+            ))
+        if not subject_results:
+            _trace_event(
+                "textbook_subject_search", "البحث في كتب جميع المواد",
+                "empty", "لم يظهر مقطع كافٍ في الكتب المؤهلة؛ هذا لا يثبت أن السؤال خارج المنهج."
+            )
+            return []
+        subject_results.sort(key=lambda item: item[2], reverse=True)
+        if len(subject_results) > 1 and subject_results[0][2] == subject_results[1][2]:
+            _trace_event(
+                "textbook_subject_search", "نتيجة البحث عبر المواد",
+                "partial",
+                "ظهرت نتائج متقاربة من أكثر من مادة؛ لم يتم اختيار مادة بالتخمين.",
+                meta={"subjects": [item[0] for item in subject_results[:4]]},
+            )
+            return []
+        chosen_subject, chosen_hits, score = subject_results[0]
+        _trace_event(
+            "textbook_subject_search", "تحديد المادة من أدلة الكتب",
+            "success",
+            f"المادة الأرجح: {chosen_subject}؛ درجة التغطية {score[0]:.2f}.",
+            meta={"subject": chosen_subject, "source_count": len(chosen_hits)},
+        )
+        return chosen_hits[:limit]
     # اقرأ مجموعة المصادر مرة واحدة حتى تكون سنة الطبعة ومعرّفاتها من
     # لقطة قاعدة البيانات نفسها، ثم قيّد FTS5/LIKE قبل تطبيق حدود النتائج.
     with db() as con:
@@ -3219,6 +3261,8 @@ TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - لا تنسب للكتاب قانوناً أو خطوة أو صفحة غير موجودة في المقطع، ولا تخترع أرقام صفحات.
 - عند استخدام مقطع مسترجع، ضع رقم المقطع بين أقواس مربعة مثل [1] في نهاية الجملة التي يثبتها؛ لا تضع إحالة لمقطع لا يدعم الجملة.
 - إذا لم يظهر مقطع مناسب في نتائج البحث، أو تعطل فهرس الكتب، لا توقف الإجابة تلقائياً: أجب من المعرفة العلمية الموثوقة متى كان السؤال مفهوماً ويمكن حله، واذكر بوضوح أن الجواب غير موثق من كتاب الطالب المفهرس. لا تخترع إحالة أو صفحة أو تنسب معلومة إلى الكتاب.
+- يُمنع الحكم بأن السؤال أو الموضوع «خارج المنهج» أو «غير مقرر» أو «غير موجود في السادس» اعتماداً على خلو نتائج البحث، أو عدم تحديد المادة، أو نقص الفهرسة، أو تعطل قاعدة البيانات. هذه الحالات تعني أن التحقق لم يكتمل، ولا تثبت غياب الموضوع. لا يُسمح بهذا الحكم إلا بدليل رسمي صريح ومكتمل يغطي جميع مفردات المادة والطبعة المعنية؛ ولا تفترض وجود هذا الدليل إذا لم يُقدَّم لك.
+- إذا لم تتحدد المادة، ابحث أولاً في أحدث كتب الطالب المؤهلة للمواد المدعومة كلٌّ على حدة. إذا بقيت المادة ملتبسة، صرّح بأن التحقق لم يكتمل واطلب تحديد المادة؛ لا تصف السؤال بأنه خارج المنهج.
 - إذا أرسل الطالب صورة تحتوي نص المسألة ومعطياتها، حلّ ما يظهر فيها فقط. لا تنسب خطوات أو قوانين إلى الكتاب ما لم تكن موجودة في المقطع المسترجع، واطلب صورة أوضح إذا كانت المعطيات غير مقروءة.
 - إذا كان المقطع المسترجع لا يتضمن المعلومة المطلوبة أو لا يكفي لإثبات خطوة من الحل، لا تقدّم المعلومة على أنها من الكتاب؛ أكمل من المعرفة العلمية مع توضيح ذلك إذا أمكن، وإلا اسأل عن الصفحة أو المعطيات الناقصة.
 - إذا كانت المسألة تحتمل أكثر من معنى، اذكر الافتراض الذي بنيت عليه الحل أو اسأل سؤالاً توضيحياً واحداً. وإذا لم تعرف، صرّح بذلك بدلاً من التخمين.
@@ -3231,7 +3275,7 @@ def textbook_source_note(subject="", search_failed=False, indexed_year=0):
     if search_failed:
         reason = "تعذّر الوصول إلى فهرس الكتب في هذه المحاولة"
     elif not subject:
-        reason = "لم تتحدد مادة السؤال أو لم يظهر مقطع كتابي مناسب"
+        reason = "لم تتحدد مادة السؤال بما يكفي للتحقق من كتابها"
     elif indexed_year:
         reason = f"لم أعثر على مقطع مطابق في كتاب {subject_name} للطبعة {indexed_year}"
     else:
@@ -3242,6 +3286,45 @@ def textbook_source_note(subject="", search_failed=False, indexed_year=0):
     )
 
 
+def guard_unverified_curriculum_claim(answer):
+    """يحذف ادعاء الخروج من المنهج إذا لم يكن مدعوماً بسجل رسمي شامل."""
+    text = str(answer or "")
+    if not text.strip():
+        return text
+    patterns = (
+        r"خارج\s+(?:نطاق\s+)?(?:ال)?منهج",
+        r"خارج\s+(?:مقرر|مفردات)\s+(?:ال)?منهج",
+        r"(?:مو|مش|غير)\s+(?:موجود|مدرج|مقرر|مشمول|وارد|داخل)(?:ه)?\s+(?:ب(?:ال)?منهج|ب\s+(?:ال)?منهج|في\s+(?:ال)?منهج|ضمن\s+(?:ال)?منهج|ضمن\s+مفردات\s+(?:ال)?منهج|(?:ال)?منهج)",
+        r"ما\s+(?:موجود|مدرج|مقرر|داخل)(?:ه)?\s+(?:ب(?:ال)?منهج|ب\s+(?:ال)?منهج|في\s+(?:ال)?منهج|ضمن\s+(?:ال)?منهج|(?:ال)?منهج)",
+        r"(?:مو|مش|غير)\s+(?:بال(?:ال)?منهج|ضمن\s+(?:ال)?منهج|من\s+(?:ال)?منهج|من\s+منهج\s+(?:ال)?سادس)",
+        r"لا\s+(?:يوجد|توجد)\s+(?:في\s+)?(?:ال)?منهج",
+        r"لا\s+يندرج\s+ضمن\s+(?:ال)?منهج",
+        r"ما\s+يندرج\s+ضمن\s+(?:ال)?منهج",
+        r"ليس(?:ت)?\s+(?:ضمن|من)\s+(?:مفردات\s+)?(?:ال)?منهج",
+        r"ليس\s+من\s+ضمن\s+(?:ال)?منهج",
+        r"(?:مو|مش|غير)\s+(?:وارد|داخل)\s+(?:في\s+)?(?:ال)?منهج",
+        r"(?:مو|مش|ما)\s+(?:من\s+)?(?:مفردات|محتويات)\s+(?:ال)?منهج",
+        r"غير\s+مقرر(?:ه)?",
+        r"مو\s+من\s+منهج\s+(?:ال)?سادس",
+        r"ليس\s+من\s+منهج\s+(?:ال)?سادس",
+        r"ما\s+يدخل\s+(?:ب|في)\s+منهج\s+(?:ال)?سادس",
+    )
+    def is_claim(sentence):
+        normalized = ar_norm(sentence)
+        # لا نحذف النفي الذي يؤكد أن الموضوع ليس خارج المنهج.
+        if re.search(r"(?:مو|مش|ليس|ليست)\s+خارج\s+(?:نطاق\s+)?(?:ال)?منهج", normalized):
+            return False
+        return any(re.search(pattern, normalized) for pattern in patterns)
+    parts = re.split(r"(?<=[.!؟?])\s+|\n+", text)
+    removed = [part for part in parts if part.strip() and is_claim(part)]
+    if not removed:
+        return text
+    kept = [part.strip() for part in parts if part.strip() and not is_claim(part)]
+    notice = (
+        "تنبيه منهجي: لا أستطيع الجزم بأن الموضوع خارج المنهج اعتماداً على عدم ظهور نتيجة في البحث؛ "
+        "هذا يحتاج تحققاً موثقاً من فهرس ونسخة رسمية مكتملة للمادة."
+    )
+    return "\n".join(kept + [notice])
 
 
 def textbook_cache_is_safe(hits):
@@ -3510,6 +3593,11 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                 got = None
             if got:
                 ans, hits = got
+                guarded = guard_unverified_curriculum_claim(ans)
+                if guarded != ans:
+                    _trace_event("curriculum_scope_guard", "منع حكم غير موثق بخروج السؤال من المنهج", "warning",
+                                 "أزيل ادعاء غير مسند؛ عدم ظهور نتيجة بحث لا يثبت غياب الموضوع.")
+                    ans = guarded
                 source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
                 _trace_event("cache_lookup", "العثور على جواب محفوظ", "success", "تم اختيار الجواب من " + source_name + "؛ لذلك لن نرسل السؤال إلى المزوّدين.", meta={"cache": source_name})
                 _META.v = {"kind": kind, "q": question, "prov": "fixed" if fx else "cache", "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in hits]}
@@ -3555,6 +3643,19 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
         log.warning("textbook search failed: %s", e)
         hits = []
         search_failed = True
+    if hits and subject not in SIXTH_SCIENTIFIC_SUBJECTS:
+        matched_subjects = {
+            str(hit.get("subject") or "")
+            for hit in hits
+            if hit.get("subject") in SIXTH_SCIENTIFIC_SUBJECTS
+        }
+        if len(matched_subjects) == 1:
+            subject = next(iter(matched_subjects))
+            _trace_event(
+                "subject_from_evidence", "تحديد المادة من نتيجة الكتاب", "success",
+                "تم تحديد المادة من كتاب طالب اجتاز البحث وفلتر الصلة.",
+                meta={"subject": subject, "source_count": len(hits)},
+            )
     search_ms = int((time.time() - search_started) * 1000)
     indexed_year = 0
     if subject and not search_failed:
@@ -3622,8 +3723,9 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     else:
         user_msg += (
             "\n[لم يُعثر على مقطع مطابق من كتاب الطالب. أجب من المعرفة العلمية الموثوقة وبطريقة واضحة. "
-            "لا تدّعِ أن الجواب من الكتاب، ولا تختلق إحالة أو رقم صفحة. إذا كانت المعلومة تعتمد على تفاصيل "
-            "طبعة المنهج الحالية وغير متأكد منها، صرّح بذلك بدلاً من التخمين.]"
+            "لا تدّعِ أن الجواب من الكتاب، ولا تختلق إحالة أو رقم صفحة. لا تستنتج أن السؤال خارج المنهج "
+            "أو غير مقرر لمجرد أن البحث لم يعثر على مقطع؛ غياب النتيجة لا يثبت غياب الموضوع. إذا كانت المعلومة "
+            "تعتمد على تفاصيل طبعة المنهج الحالية وغير متأكد منها، صرّح بذلك بدلاً من التخمين.]"
         )
     if multi: user_msg += f"\n(هذا السؤال رقم {multi[0]} من {multi[1]} أسئلة أرسلها الطالب؛ جاوب عليه وحده وباختصار منظم)"
     _trace_event("context_build", "اكتمال تجهيز السياق", "ok",
@@ -3647,9 +3749,19 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             raise
         log.warning("llm failed, served similar cached answer: %s", str(e)[:120])
         ans, hits = sim; ans = "⏳ الخدمة مزدحمة هسه، وهذا جواب لسؤال مشابه سبق:\n\n" + ans
+        guarded = guard_unverified_curriculum_claim(ans)
+        if guarded != ans:
+            _trace_event("curriculum_scope_guard", "منع حكم غير موثق بخروج السؤال من المنهج", "warning",
+                         "أزيل ادعاء غير مسند من جواب مشابه محفوظ.")
+            ans = guarded
         _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
         _trace_event("similar_cache_fallback", "استخدام جواب مشابه محفوظ", "success", "تم اختيار جواب مشابه بعد فشل المزوّدين.")
         return ans, hits
+    guarded = guard_unverified_curriculum_claim(ans)
+    if guarded != ans:
+        _trace_event("curriculum_scope_guard", "منع حكم غير موثق بخروج السؤال من المنهج", "warning",
+                     "أزيل ادعاء غير مسند من جواب النموذج؛ لا يوجد سجل رسمي شامل يثبت الغياب.")
+        ans = guarded
     if fallback_note:
         ans = fallback_note + "\n\n" + ans
     prov = getattr(_LAST, "v", ""); dt = time.time() - t0
