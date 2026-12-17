@@ -46,6 +46,16 @@ class ChunkExerciseClassificationTests(unittest.TestCase):
         )
         self.assertEqual(self.classify(page), "theory")
 
+    def test_prokaryotic_cell_explanatory_list_is_not_mislabeled_as_exercise(self):
+        page = (
+            ".4-1 الخلية بدائية النواة (Prokaryotic Cell)\\n"
+            "تعد الخلية بدائية النواة اقل الخلايا تطوراً وتتميز بالآتي:\\n"
+            "أ. لهذه الخلية نواة بدون غشاء نووي وتدعى بمنطقة النواة.\\n"
+            "ب. لا يحوي سايتوبلازم الخلية بدائية النواة عضيات غشائية كاجسام كولجي والمايتوكوندريا.\\n"
+            "جـ. تتمثل الخلية بدائية النواة بالطحالب الخضر المزرقة والبكتيريا والمايكوبلازما."
+        )
+        self.assertEqual(self.classify(page), "theory")
+
     def test_definition_and_structure_passages_remain_theory(self):
         definition = (
             "جهاز كولجي (Golgi Apparatus).\n"
