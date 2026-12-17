@@ -1551,9 +1551,15 @@ def _golgi_relevance(hit):
         "تعديل", "تركيز", "تعبئه", "secretory",
     )):
         score += 1
+    definition_priority = any(term in text for term in (
+        "يعد جهاز كوجي", "يعد جهاز كولجي", "يعد جهاز جولجي",
+        "يمثل جهاز كوجي", "يمثل جهاز كولجي", "جهازا افرازيا خلويا",
+    ))
+    if definition_priority:
+        score += 3
     if any(term in text for term in ("يتالف جهاز", "يتكون جهاز", "يتالف من", "وظائف جهاز", "وظيفه جهاز")):
         score += 2
-    return score, False
+    return score, definition_priority
 
 
 def _rank_biology_golgi_hits(hits):
@@ -1568,6 +1574,7 @@ def _rank_biology_golgi_hits(hits):
         row["topic_score"] = score
         ranked.append(row)
     ranked.sort(key=lambda row: (
+        -int(bool(row.get("definition_priority"))),
         -int(row.get("topic_score", 0) or 0),
         -int(row.get("cov", 0) or 0),
         int(row.get("page", 10**9) or 10**9),
