@@ -1526,7 +1526,7 @@ def _golgi_relevance(hit):
     exercise_context = any(term in text for term in (
         "اكمل العبارات", "اكمل العمودين", "اسئله الفصل", "اسئلة الفصل",
         "السؤال الرابع", "اختيار من متعدد", "اختر الاجابه", "قارن بين",
-    )) or bool(re.search(r"\\.{5,}|…{3,}", text))
+    )) or bool(re.search(r"\.{5,}|…{3,}", text))
     if exercise_context:
         return -100, True, False
 
