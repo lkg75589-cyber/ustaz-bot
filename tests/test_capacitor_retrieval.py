@@ -100,6 +100,26 @@ class CapacitorTextbookRetrievalTests(unittest.TestCase):
         self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
         self.assertGreaterEqual(ranked[0]["topic_score"], 4)
 
+    def test_real_physics_2027_page_31_ocr_passage_is_retrieved_as_charging_evidence(self):
+        # Verbatim OCR excerpt from the supplied Physics PDF, physical PDF page 31.
+        # Keep the OCR imperfections: the production index stores this extracted text.
+        passage = {
+            "title": "أولاً: كيفية شحن المتسعة",
+            "page": 31,
+            "raw": (
+                "بعد اكتمال عدلية شحن المتسعة يتساوى جهد كل صفيحة مع قطب البطارية "
+                "المتصل بها. فرق الجهد بين صفيحتي المتسعة يساوي فرق الجهد بين قطبي "
+                "البطارية، وفي هذه الحالة لا يتوافر فرق الجهد على طرفي المقاومة "
+                "في الدائرة مما يجعل التيار في الدائرة يساوي صفراً."
+            ),
+            "cov": 4,
+            "qn": 8,
+        }
+        ranked = self.helpers["_rank_capacitor_charging_hits"]([passage])
+        self.assertEqual(len(ranked), 1)
+        self.assertEqual(ranked[0]["page"], 31)
+        self.assertEqual(ranked[0]["topic_key"], "capacitor_charging")
+
     def test_accepts_plate_connection_to_battery_without_charging_verb(self):
         passage = {
             "title": "المتسعة ذات الصفيحتين",
