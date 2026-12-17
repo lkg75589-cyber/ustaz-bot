@@ -10,11 +10,11 @@ DASHBOARD = ROOT / "dashboard" / "index.html"
 class DashboardSafeRenderingTests(unittest.TestCase):
     def test_dashboard_does_not_insert_metric_data_as_html(self):
         source = DASHBOARD.read_text(encoding="utf-8")
-        match = re.search(r"<script>([\\s\\S]*?)</script>", source)
+        match = re.search(r"<script>([\s\S]*?)</script>", source)
         self.assertIsNotNone(match, "dashboard script was not found")
         script = match.group(1)
 
-        self.assertNotRegex(script, r"\\.innerHTML\\s*=")
+        self.assertNotRegex(script, r"\.innerHTML\s*=")
         self.assertIn("document.createElement", script)
         self.assertIn(".textContent", script)
 
