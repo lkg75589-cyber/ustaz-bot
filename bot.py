@@ -1520,7 +1520,7 @@ def _golgi_relevance(hit):
     )
     has_entity = any(term in text for term in entity_terms)
     if not has_entity and "golgi" not in text and "كولجي" not in text and "جولجي" not in text and "كوجي" not in text:
-        return 0, True
+        return 0, True, False
 
     prokaryotic_context = any(term in text for term in (
         "بدائيه النواه", "الخليه بدائيه النواه", "الخلايا بدائيه النواه",
@@ -1533,7 +1533,7 @@ def _golgi_relevance(hit):
         "عضيات غشائيه", "العضيات الغشائيه", "عضيات غشائيه مثل",
     ))
     if prokaryotic_context and (negation or absent_membrane_organelles):
-        return -100, True
+        return -100, True, False
 
     score = 5 if has_entity else 2
     structure_groups = (
@@ -1559,19 +1559,20 @@ def _golgi_relevance(hit):
         score += 3
     if any(term in text for term in ("يتالف جهاز", "يتكون جهاز", "يتالف من", "وظائف جهاز", "وظيفه جهاز")):
         score += 2
-    return score, definition_priority
+    return score, False, definition_priority
 
 
 def _rank_biology_golgi_hits(hits):
     """يرتب المقاطع التي تشرح كولجي ويستبعد ذكر غيابه في الخلايا بدائية النواة."""
     ranked = []
     for hit in hits or []:
-        score, rejected = _golgi_relevance(hit)
+        score, rejected, definition_priority = _golgi_relevance(hit)
         if rejected or score < 5:
             continue
         row = dict(hit)
         row["topic_key"] = "golgi_definition"
         row["topic_score"] = score
+        row["definition_priority"] = bool(definition_priority)
         ranked.append(row)
     ranked.sort(key=lambda row: (
         -int(bool(row.get("definition_priority"))),
