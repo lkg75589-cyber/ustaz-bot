@@ -121,6 +121,22 @@ class BiologyGolgiRetrievalTests(unittest.TestCase):
                 "والفجوات (Vacuoles)، ويسهم في افراز السكريات والبروتينات."
             ),
         }
+        self.incidental = {
+            "rid": 14,
+            "sid": 2,
+            "page": 14,
+            "cov": 4,
+            "qn": 5,
+            "raw": "شكل تخطيطي للخلية الحيوانية يتضمن جهاز كولجي وحويصلة كولجي في السايتوبلازم.",
+        }
+        self.exercise = {
+            "rid": 46,
+            "sid": 2,
+            "page": 46,
+            "cov": 4,
+            "qn": 5,
+            "raw": "السؤال الرابع: اكمل العبارات التالية: يتكون جهاز كولجي من ثلاث ردهات هي ........................",
+        }
 
     def test_question_detection_is_scoped_to_biology(self):
         helpers, _calls, _events = load_helpers()
@@ -141,7 +157,7 @@ class BiologyGolgiRetrievalTests(unittest.TestCase):
     def test_ranker_rejects_negative_prokaryote_mention_and_prefers_definition(self):
         helpers, _calls, _events = load_helpers()
         rank = helpers["_rank_biology_golgi_hits"]
-        ranked = rank([self.negative, self.structure, self.definition])
+        ranked = rank([self.negative, self.incidental, self.exercise, self.structure, self.definition])
         self.assertEqual([item["page"] for item in ranked], [16, 17])
         self.assertEqual(ranked[0]["topic_key"], "golgi_definition")
         self.assertTrue(ranked[0]["definition_priority"])
@@ -161,7 +177,7 @@ class BiologyGolgiRetrievalTests(unittest.TestCase):
         ]
         helpers, calls, events = load_helpers(
             source_rows=sources,
-            search_rows=[self.negative, self.structure, self.definition],
+            search_rows=[self.negative, self.incidental, self.exercise, self.structure, self.definition],
         )
         hits = helpers["search_textbook_chunks"]("عرف جهاز كولجي", "biology", 5, "define")
         self.assertEqual([item["page"] for item in hits], [16, 17])
