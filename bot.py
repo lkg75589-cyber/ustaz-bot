@@ -1523,6 +1523,13 @@ def _golgi_relevance(hit):
     if not has_entity and "golgi" not in text and "كولجي" not in text and "جولجي" not in text and "كوجي" not in text:
         return 0, True, False
 
+    exercise_context = any(term in text for term in (
+        "اكمل العبارات", "اكمل العمودين", "اسئله الفصل", "اسئلة الفصل",
+        "السؤال الرابع", "اختيار من متعدد", "اختر الاجابه", "قارن بين",
+    )) or bool(re.search(r"\\.{5,}|…{3,}", text))
+    if exercise_context:
+        return -100, True, False
+
     prokaryotic_context = any(term in text for term in (
         "بدائيه النواه", "الخليه بدائيه النواه", "الخلايا بدائيه النواه",
     ))
@@ -1556,6 +1563,16 @@ def _golgi_relevance(hit):
         "يعد جهاز كوجي", "يعد جهاز كولجي", "يعد جهاز جولجي",
         "يمثل جهاز كوجي", "يمثل جهاز كولجي", "جهازا افرازيا خلويا",
     ))
+    has_structural_detail = any(
+        any(term in text for term in group)
+        for group in structure_groups
+    )
+    has_function_detail = any(term in text for term in (
+        "افراز", "السكريات", "البروتينات", "نقل المواد", "تعديل",
+        "تركيز", "تعبئه", "secretory",
+    ))
+    if not (definition_priority or has_structural_detail or has_function_detail):
+        return score, True, False
     if definition_priority:
         score += 3
     if any(term in text for term in ("يتالف جهاز", "يتكون جهاز", "يتالف من", "وظائف جهاز", "وظيفه جهاز")):
