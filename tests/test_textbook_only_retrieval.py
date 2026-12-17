@@ -337,6 +337,18 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
         self.assertIn("أقدر أشرح لك فكرته العلمية", guarded)
         self.assertIn("عدم ظهور نتيجة", guarded)
 
+    def test_scope_guard_leaves_normal_answers_unchanged(self):
+        helpers, _calls = load_helpers()
+        answer = "جهاز كولجي عضية خلوية تسهم في تعديل المواد وتعبئتها."
+        self.assertEqual(helpers["guard_unverified_curriculum_claim"](answer), answer)
+
+    def test_scope_guard_catches_colloquial_claim_without_the_word_outside(self):
+        helpers, _calls = load_helpers()
+        answer = "هذا الموضوع مو ضمن المنهج."
+        guarded = helpers["guard_unverified_curriculum_claim"](answer)
+        self.assertNotIn("مو ضمن المنهج", guarded)
+        self.assertIn("لا أستطيع الجزم", guarded)
+
     def test_curriculum_policy_forbids_claiming_absence_from_empty_search(self):
         source = SOURCE.read_text(encoding="utf-8")
         policy = source.split('TEXTBOOK_POLICY = """', 1)[1].split('"""', 1)[0]
