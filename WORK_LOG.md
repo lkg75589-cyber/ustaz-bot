@@ -1,3 +1,13 @@
+## 2026-12-17 — Add read-only textbook library diagnostics
+
+- **Owner goal:** Stop repeating code-only fixes without verifying the live textbook library that the student-facing retrieval path depends on.
+- **Gap:** GitHub tests can verify subject routing and SQLite search behavior with fixtures, but the Wispbyte production database is not accessible through this session. Therefore the actual book coverage, page indexing and source metadata remain unverified.
+- **Tool added:** `tools/audit_textbook_library.py` opens the configured SQLite database in read-only URI mode and enables `PRAGMA query_only`. It reports book counts, chunk/page coverage, empty chunks, books with no chunks, orphan chunks, missing edition/page metadata and subject mismatches. It does not emit chunk contents, student questions, answers or student IDs.
+- **Tests:** Added synthetic SQLite tests for missing books, empty chunks, orphan chunks, subject mismatch, JSON output, missing database behavior and unchanged database contents.
+- **Usage:** `python tools/audit_textbook_library.py --database teacher_bot.sqlite3` (add `--json` for machine-readable output).
+- **CI:** PR #97 run #? passed Python compilation, full unit-test discovery, JavaScript syntax, extracted PWA JavaScript syntax and JSON asset validation.
+- **Boundary:** The audit tool is not yet in `main` or deployed. It must be merged and then run against a backup or the live database in read-only mode before we can state which subjects/books are actually indexed. No production database or hosting settings were accessed or modified.
+
 ## 2026-12-17 — Re-audit after owner updates and merged follow-up repairs
 
 - Repository main advanced to 13aee82e936305e31dceeb5b89b086cff7ac3418. The latest tree has 95 Git tree entries (85 file blobs); bot.py remains a 12,115-line monolith.
