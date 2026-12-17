@@ -1,3 +1,12 @@
+## 2026-12-17 — Port and merge current subject/trace regressions
+
+- Ported useful test-only coverage from stale PR #82 and #86 branches into PR #92, based on the current main after the audit-ledger merge.
+- Added subject-detection tests for chemistry, mathematics, Arabic, English, Islamic education, history and geography, plus ambiguous wording that must not force a subject.
+- Added trace regression cases for the exact prior student questions “عرف جهاز كولجي” and “كيفية شحن المتسعة”, asserting that private trace fields retain the question, subject, final status and expected source/event shape without inventing a source.
+- PR #92 merged as a06cf9015bdabddec035382e7c471bb760efba46 after CI passed all 304 unit tests, Python compilation, JavaScript syntax, PWA inline JavaScript and JSON validation.
+- Closed stale PR #82, #86 and the earlier PR #91 test branch as superseded by PR #92. PR #84 remains a cosmetic CI label change; #52 and #6 remain historical branches that require separate review rather than direct merging.
+- Main tree now contains 96 Git tree entries (86 file blobs). The post-merge main CI run #49950918381 was still in progress when this note was prepared.
+
 ## 2026-12-17 — Re-audit after owner updates and merged follow-up repairs
 
 - Repository main advanced to 13aee82e936305e31dceeb5b89b086cff7ac3418. The latest tree has 95 Git tree entries (85 file blobs); bot.py remains a 12,115-line monolith.
