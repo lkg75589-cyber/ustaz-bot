@@ -3252,7 +3252,7 @@ MODE_TEXT = {
     "flex": "وضع الإجابة «مرن»: الكتاب المدرسي هو المرجع الأول متى توفّر مقطع مناسب، وعند غيابه أجب من المعرفة الموثوقة مع توضيح ذلك.",
     "strict": "وضع الإجابة «صارم»: عند توفر مقطع من الكتاب التزم حرفياً بمصطلحاته وقوانينه وطريقة الحل؛ وإذا لم يتوفر، لا تنسب جوابك للكتاب وصرّح أن الحل من المعرفة العلمية.",
 }
-CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v6"
+CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v7"
 TEXTBOOK_POLICY = """سياسة المصادر والمنهج:
 - نطاق المناهج الموثق في هذا الإصدار هو السادس العلمي العراقي؛ لا تخلط منهج العلمي بالأدبي، وإذا لم يُذكر الفرع فصرّح عندما تفترض العلمي.
 - الأولوية لأحدث طبعة رسمية موثوقة ومتاحة من كتاب الطالب لكل مادة على حدة؛ قد تختلف سنة الطبعة بين المواد والأجزاء، ولا تُفرض سنة موحدة على المنهج كله.
@@ -3325,6 +3325,40 @@ def guard_unverified_curriculum_claim(answer):
         "هذا يحتاج تحققاً موثقاً من فهرس ونسخة رسمية مكتملة للمادة."
     )
     return "\n".join(kept + [notice])
+
+
+
+def has_unverified_curriculum_scope_claim(answer):
+    """يرصد ادعاء استبعاد صريحاً غير مسند من النموذج قبل اعتماد إجابته."""
+    text = ar_norm(str(answer or ""))
+    if re.search(
+        r"(?:لا يثبت|لا يعني|لا يمكن الجزم|لم يثبت|ليس دليلاً على|مو دليل على).{0,70}"
+        r"(?:خارج\\s+(?:نطاق\\s+)?(?:ال)?منهج|غير موجود|غير وارد|غير مشمول)",
+        text,
+    ):
+        return False
+    patterns = (
+        r"(?<!ليس )(?<!ليست )(?<!مو )(?<!ما )خارج\\s+(?:نطاق\\s+)?(?:ال)?منهج",
+        r"(?:ليس|ليست)\\s+(?:من|ضمن)\\s+(?:ال)?منهج",
+        r"(?:مو|ما)\\s+(?:من|ضمن)\\s+(?:ال)?منهج",
+        r"(?:غير)\\s+(?:موجود|موجوده|وارد|وارده|مشمول|مشموله|مقرر|مقرره)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
+        r"(?:مو|ما)\\s+(?:موجود|موجوده|وارد|وارده)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
+        r"(?:لا|لم)\\s+(?:يدخل|تدخل|يندرج|تندرج|يشمل|تشمل|يرد|ترد|يذكر|تذكر)\\s+(?:في|ضمن|ب)?\\s*(?:ال)?منهج",
+        r"not\\s+(?:in|part\\s+of|covered\\s+by)\\s+(?:the\\s+)?(?:curriculum|syllabus)",
+        r"outside\\s+(?:the\\s+)?(?:curriculum|syllabus)",
+        r"not\\s+(?:included|present)\\s+in\\s+(?:the\\s+)?(?:curriculum|syllabus)",
+    )
+    return any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns)
+
+
+def remove_unverified_curriculum_scope_claims(answer):
+    """يحذف جمل الاستبعاد غير الموثقة مع إبقاء بقية الإجابة."""
+    parts = re.split(r"(?<=[.!؟?])\\s+|[\\n]+|[،؛;]\\s*", str(answer or ""))
+    kept = [
+        part.strip() for part in parts
+        if part.strip() and not has_unverified_curriculum_scope_claim(part)
+    ]
+    return "\\n".join(kept).strip()
 
 
 def textbook_cache_is_safe(hits):
@@ -3735,8 +3769,54 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     _trace_event("answer_generation", "إرسال السؤال إلى الذكاء الاصطناعي", "running",
                  "تبدأ تجربة المزوّدين بالتتابع، ويتوقف المسار عند أول جواب صالح.")
     try:
-        ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=on_delta if (on_delta and stream_on()) else None,
+        # احتفظ بمسودة النموذج داخلياً حتى نفحص أي ادعاء غير موثق حول نطاق المنهج.
+        ans = llm(system, history, user_msg, max_tokens=max_tokens, order=answer_order(), on_delta=None,
                   think="low" if kind == "problem" else "none", budget=IMAGE_ANSWER_BUDGET if from_image else None)
+        if has_unverified_curriculum_scope_claim(ans):
+            _trace_event(
+                "scope_claim_guard", "منع حكم غير موثق على نطاق المنهج", "warning",
+                "أنتج النموذج حكماً بأن السؤال مستبعد دون دليل رسمي؛ أُعيد طلب الإجابة دون هذا الاستنتاج.",
+                meta={"subject": subject, "source_count": len(hits)}
+            )
+            retry_msg = user_msg + (
+                "\\n\\n[تصحيح إلزامي: لا يوجد في السياق مصدر رسمي يثبت أن السؤال مستبعد من المنهج. "
+                "عدم العثور على مقطع أو عدم تحديد المادة أو فشل الفهرس لا يثبت أن السؤال خارج المنهج. "
+                "أجب عن السؤال نفسه مباشرة من المعرفة العلمية الموثوقة، ولا تصدر حكماً على دخوله أو خروجه من المنهج، "
+                "ولا تطلب صفحة لمجرد أن البحث لم يعثر على نتيجة.]"
+            )
+            try:
+                corrected = llm(
+                    system, history, retry_msg, max_tokens=max_tokens, order=answer_order(),
+                    on_delta=None, think="low" if kind == "problem" else "none",
+                    budget=IMAGE_ANSWER_BUDGET if from_image else None
+                )
+            except Exception as retry_error:
+                log.warning("scope-claim correction failed: %s", str(retry_error)[:160])
+                corrected = ""
+            if corrected and not has_unverified_curriculum_scope_claim(corrected):
+                ans = corrected
+                _trace_event("scope_claim_guard", "نجح تصحيح حكم نطاق المنهج", "ok",
+                             "أُعيد توليد الإجابة دون ادعاء استبعاد غير موثق.")
+            else:
+                cleaned = remove_unverified_curriculum_scope_claims(corrected or ans)
+                ans = cleaned or (
+                    "ما أگدر أحكم إن السؤال خارج المنهج من عدم ظهور نتيجة البحث وحده؛ "
+                    "هذا يحتاج مصدراً رسمياً يثبت الاستبعاد. أگدر أشرح المعلومة علمياً، "
+                    "أو نتحقق من فهرس الكتاب والطبعة حتى نثبت موضعها."
+                )
+                _trace_event("scope_claim_guard", "حُذف حكم نطاق منهج غير موثق", "warning",
+                             "لم ينجح التصحيح؛ أزيلت جمل الاستبعاد غير المدعومة.")
+        guarded = guard_unverified_curriculum_claim(ans)
+        if guarded != ans:
+            _trace_event("curriculum_scope_guard", "منع ادعاء متبقٍ عن نطاق المنهج", "warning",
+                         "أزيل ادعاء استبعاد غير مسند من الإجابة النهائية.")
+            ans = guarded
+        # لا تُرسل أجزاء إجابة قبل اكتمال فحص النطاق.
+        if on_delta and stream_on():
+            try:
+                on_delta(ans)
+            except Exception:
+                log.debug("final answer stream callback failed", exc_info=True)
     except Exception as e:
         _trace_event("similar_cache_fallback", "محاولة جواب بديل من سؤال مشابه", "running",
                      "فشل مسار المزوّدين: " + str(e)[:220])
