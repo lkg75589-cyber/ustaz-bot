@@ -13,6 +13,7 @@ def load_helpers(search_results=None, registered_sources=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     wanted = {
         "search_textbook_chunks", "textbook_source_note", "textbook_cache_is_safe", "guard_unverified_curriculum_claim",
+        "has_unverified_curriculum_scope_claim", "remove_unverified_curriculum_scope_claims",
         "is_student_book_title", "book_edition_year", "is_student_textbook_source",
         "_latest_student_book_year", "latest_student_book_year",
         "is_latest_student_textbook_source",
@@ -87,7 +88,7 @@ def load_helpers(search_results=None, registered_sources=None):
         "search_chunks": fake_search_chunks,
         "route_args": lambda qtype: {"exclude_ct": ("front", "exercise")} if qtype == "definition" else {},
         "subj_name": lambda subject: {"biology": "الأحياء", "math": "الرياضيات", "physics": "الفيزياء"}.get(subject, "عام"),
-        "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v6",
+        "CURRICULUM_PROFILE": "iq-sixth-scientific-latest-official-textbook-first-v7",
         "SIXTH_SCIENTIFIC_SUBJECTS": frozenset({"math", "physics", "chemistry", "biology", "english", "arabic", "islamic", "french"}),
         "guess_subject": lambda value: "biology" if "وراثة" in (value or "") else None,
         "ar_norm": lambda value: (value or "").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").lower(),
@@ -393,9 +394,9 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_similar_cache_requires_current_profile_and_book_sources(self):
         helpers, _calls = load_helpers()
-        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v6"}
+        current_book = {"kind": "book", "profile": "iq-sixth-scientific-latest-official-textbook-first-v7"}
         legacy_book = {"kind": "book"}
-        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v6"}
+        worksheet = {"kind": "mulzama", "profile": "iq-sixth-scientific-latest-official-textbook-first-v7"}
         self.assertTrue(helpers["textbook_cache_is_safe"]([current_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([legacy_book]))
         self.assertFalse(helpers["textbook_cache_is_safe"]([worksheet]))
@@ -403,11 +404,87 @@ class TextbookOnlyRetrievalTests(unittest.TestCase):
 
     def test_curriculum_profile_invalidates_legacy_answer_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v6"', source)
+        self.assertIn('CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v7"', source)
         self.assertIn("CURRICULUM_PROFILE +", source)
         self.assertIn("def textbook_source_note", source)
         self.assertNotIn("def textbook_fallback_instruction", source)
         self.assertNotIn("def textbook_search_error_answer", source)
+
+
+class CurriculumScopeClaimRetryGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.helpers, _calls = load_helpers()
+
+    def test_detects_direct_arabic_out_of_curriculum_claims(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        examples = (
+            "هذا السؤال خارج المنهج.",
+            "هذا الموضوع ليس ضمن المنهج.",
+            "المعلومة غير موجودة في منهج السادس العلمي.",
+            "هذا غير وارد بالمنهج.",
+            "هذا الموضوع لا يدخل ضمن المنهج.",
+            "هذا مو موجود بالمنهج.",
+            "السؤال ما موجودة بمنهج السادس.",
+        )
+        for answer in examples:
+            with self.subTest(answer=answer):
+                self.assertTrue(detect(answer))
+
+    def test_detects_direct_english_out_of_curriculum_claims(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        for answer in (
+            "This question is outside the curriculum.",
+            "This topic is not in the syllabus.",
+            "This is not covered by the curriculum.",
+        ):
+            with self.subTest(answer=answer):
+                self.assertTrue(detect(answer))
+
+    def test_does_not_flag_explanations_that_reject_the_false_inference(self):
+        detect = self.helpers["has_unverified_curriculum_scope_claim"]
+        self.assertFalse(detect("عدم العثور على مقطع لا يثبت أن السؤال خارج المنهج."))
+        self.assertFalse(detect("لا يمكن الجزم بأنه خارج المنهج من نتيجة البحث وحدها."))
+        self.assertFalse(detect("المعلومة موجودة ضمن منهج السادس العلمي."))
+
+    def test_removes_only_the_unsupported_scope_sentence(self):
+        clean = self.helpers["remove_unverified_curriculum_scope_claims"]
+        answer = "هذا السؤال خارج المنهج. جهاز كولجي عضية تسهم في تعديل المواد وتغليفها."
+        self.assertEqual(
+            clean(answer),
+            "جهاز كولجي عضية تسهم في تعديل المواد وتغليفها."
+        )
+
+    def test_scope_retry_is_buffered_and_final_text_is_checked_before_streaming(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        body = ast.get_source_segment(source, node)
+        self.assertIn("if has_unverified_curriculum_scope_claim(ans):", body)
+        self.assertIn("corrected = llm(", body)
+        self.assertIn("on_delta=None", body)
+        self.assertIn("on_delta(ans)", body)
+        self.assertIn("guard_unverified_curriculum_claim(ans)", body)
+
+    def test_scope_guard_is_applied_to_cache_and_similar_fallback_answers(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        body = ast.get_source_segment(source, node)
+        self.assertGreaterEqual(body.count("guard_unverified_curriculum_claim(ans)"), 3)
+        self.assertIn("حُذف ادعاء غير مسند من جواب مشابه محفوظ", body)
+
+    def test_profile_v7_invalidates_old_curriculum_cache(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn(
+            'CURRICULUM_PROFILE = "iq-sixth-scientific-latest-official-textbook-first-v7"',
+            source
+        )
 
 
 class CapacitorChargingRetrievalTests(unittest.TestCase):
