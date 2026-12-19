@@ -53,7 +53,7 @@
 python tools/evaluate_retrieval.py \
   --cases ai_eval/retrieval_cases.jsonl \
   --predictions ai_eval/retrieval_predictions.jsonl \
-  --k 5 --output ai_eval/retrieval_report.json
+  --split test --k 5 --output ai_eval/retrieval_report.json
 ```
 
 ## المقاييس
@@ -62,5 +62,7 @@ python tools/evaluate_retrieval.py \
 - `recall_at_5`: نسبة الأسئلة التي ظهرت صفحتها الصحيحة ضمن أول خمس نتائج.
 - `mrr`: متوسط مقلوب ترتيب أول نتيجة صحيحة؛ يعاقب النتائج الصحيحة التي تظهر متأخرة.
 - `per_subject`: نفس المقاييس لكل مادة.
+
+يقيس الأمر مجموعة `test` فقط افتراضياً. يمكن اختيار `--split validation` أو `--split train` للمراجعة، أو `--split all` عند الحاجة؛ لا تستخدم `all` للإبلاغ عن الأداء النهائي حتى لا تختلط أسئلة التطوير بمجموعة الاختبار.
 
 تدخل الحالات التي لا يوجد لها prediction في المقام وتُحسب صفراً. راجع أولاً تغطية الكتب في قاعدة الاستضافة، ثم اجمع 60–100 حالة موسومة بشرياً، واحفظ مجموعة الاختبار منفصلة عن أمثلة التطوير. لا تغيّر عتبات الاسترجاع قبل تسجيل خط الأساس.
