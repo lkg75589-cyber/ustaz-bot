@@ -88,7 +88,7 @@ def validate_cases(cases: list[dict]) -> None:
 def normalize_edition(value: object) -> str:
     """Compare edition ranges with the ending year stored by the live source index."""
     text = normalize(value)
-    years = [int(year) for year in re.findall(r"(?<!\\d)(20\\d{2})(?!\\d)", text)]
+    years = [int(year) for year in re.findall(r"(?<!\d)(20\d{2})(?!\d)", text)]
     return f"year:{max(years)}" if years else text
 
 
