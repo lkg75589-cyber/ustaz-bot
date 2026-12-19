@@ -502,7 +502,7 @@ class OfficialSixthBookSyncResourceTests(unittest.TestCase):
 
     def test_normal_arabic_paragraph_with_newlines_is_not_control_corrupt(self):
         helpers = load_page_quality()
-        text = "هذا نص عربي سليم يشرح الفكرة العلمية بصورة واضحة.\\n\\nوهذا سطر ثانٍ من الشرح."
+        text = "هذا نص عربي سليم يشرح الفكرة العلمية بصورة واضحة.\n\nوهذا سطر ثانٍ من الشرح."
         self.assertNotIn("control_characters", helpers["page_quality_flags"](text))
         self.assertFalse(helpers["page_corrupt"](text))
 
