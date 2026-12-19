@@ -477,7 +477,7 @@ class CurriculumScopeClaimRetryGuardTests(unittest.TestCase):
         )
         body = ast.get_source_segment(source, node)
         self.assertGreaterEqual(body.count("guard_unverified_curriculum_claim(ans)"), 3)
-        self.assertIn("حُذف ادعاء غير مسند من جواب مشابه محفوظ", body)
+        self.assertIn("أزيل ادعاء غير مسند من جواب مشابه محفوظ", body)
 
     def test_profile_v7_invalidates_old_curriculum_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
