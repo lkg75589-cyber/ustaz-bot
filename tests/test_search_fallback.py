@@ -21,7 +21,12 @@ def load_search_chunks(connection, use_fts=False):
         if isinstance(item, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == "_HIT_COLS" for target in item.targets)
     )
-    module = ast.Module(body=[hit_cols, fn], type_ignores=[])
+    fuzzy_helpers = [
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef)
+        and item.name in {"_token_edit_close", "_fuzzy_book_candidates"}
+    ]
+    module = ast.Module(body=[hit_cols] + fuzzy_helpers + [fn], type_ignores=[])
 
     @contextlib.contextmanager
     def db():
@@ -40,7 +45,7 @@ def load_search_chunks(connection, use_fts=False):
         "HAS_FTS": use_fts,
         "HIDDEN_KINDS": set(),
         "_CM": {"ok": False},
-        "SUBJECTS": {"biology": {}},
+        "SUBJECTS": {"biology": {}, "chemistry": {}},
     }
     exec(compile(module, str(SOURCE), "exec"), namespace)
     return namespace["search_chunks"]
@@ -155,6 +160,46 @@ class SearchFallbackRankingTests(unittest.TestCase):
         hits = search("shared topic", limit=10, kinds=("book",))
         same_page = [hit for hit in hits if hit["page"] == 404]
         self.assertEqual(len(same_page), 2)
+
+    def test_fuzzy_fallback_recovers_one_adjacent_ocr_transposition_in_selected_book(self):
+        self.connection.execute(
+            "INSERT INTO sources(id,title,kind,year,pages,round) VALUES (2,'كتاب الكيمياء','book',2027,288,'')"
+        )
+        self.connection.execute(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            ("تعريف التركيز الموالرية", "تعريف التركيز موالريه", 12, "chemistry", 2),
+        )
+        hits = self.search(
+            "مولاريه", subject="chemistry", limit=5,
+            kinds=("book",), source_ids=[2]
+        )
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["page"], 12)
+        self.assertTrue(hits[0]["fuzzy_match"])
+
+    def test_fuzzy_fallback_never_reads_a_different_book_or_subject(self):
+        self.connection.execute(
+            "INSERT INTO sources(id,title,kind,year,pages,round) VALUES (2,'كتاب الكيمياء','book',2027,288,'')"
+        )
+        self.connection.execute(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            ("تركيز الموالرية", "تركيز موالريه", 12, "chemistry", 2),
+        )
+        # The matching passage is deliberately excluded from the requested source IDs.
+        hits = self.search(
+            "مولاريه", subject="chemistry", limit=5,
+            kinds=("book",), source_ids=[1]
+        )
+        self.assertEqual(hits, [])
+
+    def test_one_edit_match_supports_substitution_insertion_and_transposition(self):
+        from bot import _token_edit_close
+        self.assertTrue(_token_edit_close("موالريه", "مولاريه"))
+        self.assertTrue(_token_edit_close("الفيزياء", "الفيزياا"))
+        self.assertTrue(_token_edit_close("مغناطيسي", "مغناطي")
+        )
+        self.assertFalse(_token_edit_close("كهرباء", "مغناطيسي"))
+        self.assertFalse(_token_edit_close("ph", "pH"))
 
     def test_fallback_still_respects_requested_subject(self):
         self.connection.execute(
