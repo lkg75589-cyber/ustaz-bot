@@ -121,6 +121,28 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIsNone(detect(question))
 
+    def test_reaction_rate_is_chemistry_not_physics(self):
+        detect = self.helpers["guess_subject"]
+        for question in (
+            "ما سرعة التفاعل الكيميائي؟",
+            "اشرح تأثير الحرارة على سرعة التفاعل",
+            "احسب ثابت سرعة التفاعل",
+            "ما رتبة التفاعل الكيميائي؟",
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), "chemistry")
+
+    def test_physics_speed_terms_remain_specific(self):
+        detect = self.helpers["guess_subject"]
+        self.assertEqual(detect("احسب سرعة السيارة نحو الشمال"), "physics")
+        self.assertEqual(detect("ما المقصود بسرعة الضوء؟"), "physics")
+        self.assertIsNone(detect("ما معنى السرعة؟"))
+
+    def test_ph_is_matched_as_a_standalone_chemistry_symbol(self):
+        detect = self.helpers["guess_subject"]
+        self.assertEqual(detect("احسب قيمة pH للمحلول"), "chemistry")
+        self.assertIsNone(detect("اشرح physics"))
+
     def test_ambiguous_question_does_not_force_a_subject(self):
         self.assertIsNone(self.helpers["guess_subject"]("اشرح هذا الموضوع"))
 
