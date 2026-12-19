@@ -3519,7 +3519,7 @@ def _record_dashboard_event(result=None, failed=False):
             "error": "error" if failed else "ok",
         }
         decision = "error" if failed else ("answered" if stages["answer"] == "ok" else "review_required")
-        intent = "study" if from_image else classify_intent(question)
+        intent = meta.get("intent") or ("study" if from_image else classify_intent(question))
         if meta.get("kind") == "chat":
             intent = "chat"
         elif intent not in {"study", "follow"}:
@@ -3653,7 +3653,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                     ans = guarded
                 source_name = "تصحيح المالك" if fx else "ذاكرة الأسئلة"
                 _trace_event("cache_lookup", "العثور على جواب محفوظ", "success", "تم اختيار الجواب من " + source_name + "؛ لذلك لن نرسل السؤال إلى المزوّدين.", meta={"cache": source_name})
-                _META.v = {"kind": kind, "q": question, "prov": "fixed" if fx else "cache", "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in hits]}
+                _META.v = {"kind": kind, "q": question, "prov": "fixed" if fx else "cache", "ck": ck, "fk": fk, "subject": subject, "intent": intent, "hits": [_hit_ref(h) for h in hits]}
                 if save:
                     db_save_message(uid, "user", shown or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
                 touch_activity(uid, 1)
@@ -3682,7 +3682,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
                 db_save_message(uid, "user", shown or question, src, chat_id)
                 db_save_message(uid, "assistant", catalogue_answer, src, chat_id)
             _META.v = {"kind": "curriculum_index", "q": question, "prov": "curriculum-index",
-                       "ck": None, "fk": None, "subject": subject, "hits": []}
+                       "ck": None, "fk": None, "subject": subject, "intent": intent, "hits": []}
             touch_activity(uid, 1)
             return catalogue_answer, []
         _trace_event("curriculum_index", "فهرس المنهج لا يحسم السؤال", "empty", "لا توجد إجابة فهرسية مباشرة؛ نتابع إلى البحث في الكتاب.")
@@ -3853,7 +3853,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
             _trace_event("curriculum_scope_guard", "منع حكم غير موثق بخروج السؤال من المنهج", "warning",
                          "أزيل ادعاء غير مسند من جواب مشابه محفوظ.")
             ans = guarded
-        _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject}
+        _META.v = {"kind": kind, "q": question, "prov": "cache-fallback", "ck": None, "subject": subject, "intent": intent}
         _trace_event("similar_cache_fallback", "استخدام جواب مشابه محفوظ", "success", "تم اختيار جواب مشابه بعد فشل المزوّدين.")
         return ans, hits
     guarded = guard_unverified_curriculum_claim(ans)
@@ -3881,7 +3881,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
     if generic and ck and hits and len(ans) >= 80:
         _trace_event("cache_store", "حفظ جواب موثّق لإعادة الاستخدام", "ok", "تم حفظ الجواب بعد اجتياز شرط المصادر.")
-    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "indexed_year": indexed_year, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
+    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "intent": intent, "indexed_year": indexed_year, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
         db_save_message(uid, "assistant", ans, src, chat_id)
@@ -7903,7 +7903,7 @@ def ask_multi(uid, question, subject, chat_id, channel, name, group, **kw):
         db_save_message(uid, "user", kw.get("shown") or question, src, chat_id); db_save_message(uid, "assistant", ans, src, chat_id)
     touch_activity(uid, 1)
     _META.v = {"kind": None, "q": question, "prov": getattr(_LAST, "v", ""), "subject": subject,
-               "provider_attempts": all_attempts, "hits": [_hit_ref(h) for h in allhits[:6]]}
+               "intent": "study", "provider_attempts": all_attempts, "hits": [_hit_ref(h) for h in allhits[:6]]}
     return ans, allhits[:6]
 
 def show_mat_choices(m, rows, head):
