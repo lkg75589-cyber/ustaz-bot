@@ -125,6 +125,37 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.assertEqual(len(page_402), 1)
         self.assertEqual(len(page_403), 1)
 
+    def test_different_raw_passages_with_same_norm_are_not_discarded(self):
+        self.connection.executemany(
+            "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
+            [
+                ("شرح علمي أول", "shared topic", 404, "biology", 1),
+                ("شرح علمي ثانٍ", "shared topic", 404, "biology", 1),
+            ],
+        )
+        hits = self.search("shared topic", limit=10)
+        same_page = [hit for hit in hits if hit["page"] == 404]
+        self.assertEqual(len(same_page), 2)
+
+    def test_fts_dedup_keeps_distinct_raw_passages_with_same_norm(self):
+        self.connection.execute("DROP TABLE chunks")
+        self.connection.execute(
+            "CREATE VIRTUAL TABLE chunks USING fts5("
+            "raw UNINDEXED, norm, page UNINDEXED, subject UNINDEXED, source_id UNINDEXED)"
+        )
+        self.connection.executemany(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            [
+                ("شرح علمي أول", "shared topic", 404, "biology", 1),
+                ("شرح علمي أول", "shared topic", 404, "biology", 1),
+                ("شرح علمي ثانٍ", "shared topic", 404, "biology", 1),
+            ],
+        )
+        search = load_search_chunks(self.connection, use_fts=True)
+        hits = search("shared topic", limit=10, kinds=("book",))
+        same_page = [hit for hit in hits if hit["page"] == 404]
+        self.assertEqual(len(same_page), 2)
+
     def test_fallback_still_respects_requested_subject(self):
         self.connection.execute(
             "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
