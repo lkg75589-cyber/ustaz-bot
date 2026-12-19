@@ -1331,7 +1331,7 @@ def _token_edit_close(left, right):
 def _fuzzy_book_candidates(query_tokens, subject="", kinds=("book",), source_id=None,
                            source_ids=None, exclude_ct=None, only_ct=None, minimum_coverage=1):
     """بحث احتياطي تقاربي داخل كتب محددة فقط؛ لا يقرأ مصادر الدردشة أو سجلات الطلاب."""
-    if "book" not in kinds or (not subject and source_ids is None and not source_id):
+    if tuple(kinds) != ("book",) or (not subject and source_ids is None and not source_id):
         return []
     sql = (
         "SELECT c.rowid rid,c.raw raw,c.norm norm,c.page page,c.subject subject,"
