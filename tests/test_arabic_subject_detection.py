@@ -89,6 +89,38 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(detect(question), expected)
 
+    def test_physics_questions_are_not_misclassified_as_arabic_or_math(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "اشرح قواعد كيرشوف": "physics",
+            "احسب سرعة السيارة نحو الشمال": "physics",
+            "حساب المقاومة المكافئة": "physics",
+            "شنو قانون أوم": "physics",
+            "اشرح التيارات الدوامية": "physics",
+            "وضح قانون فاراداي وقانون لنز": "physics",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_chemistry_concepts_resolve_without_the_subject_name(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "ما هو الرقم الهيدروجيني": "chemistry",
+            "احسب المولارية": "chemistry",
+            "احسب تركيز المحلول": "chemistry",
+            "اشرح الجدول الدوري": "chemistry",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_ambiguous_generic_words_do_not_force_a_subject(self):
+        detect = self.helpers["guess_subject"]
+        for question in ("اشرح قواعد", "نحو الشمال", "احسب", "الحموض الأمينية"):
+            with self.subTest(question=question):
+                self.assertIsNone(detect(question))
+
     def test_ambiguous_question_does_not_force_a_subject(self):
         self.assertIsNone(self.helpers["guess_subject"]("اشرح هذا الموضوع"))
 
