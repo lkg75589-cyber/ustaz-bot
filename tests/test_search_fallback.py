@@ -94,8 +94,8 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.connection.executemany(
             "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
             [
-                (f"نسخة مكررة رقم {index}", "shared topic", 402, "biology", 1)
-                for index in range(12)
+                ("نسخة نصية مكررة", "shared topic", 402, "biology", 1)
+                for _index in range(12)
             ],
         )
         hits = self.search("shared topic", limit=5)
