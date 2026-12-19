@@ -10,6 +10,8 @@ _MAX_EVENTS = 160
 _LOCK = threading.RLock()
 _CTX = threading.local()
 _RUNNING = {}  # trace_id -> in-memory trace row; persisted once at finish
+_LAST_PRUNE_MONOTONIC = time.monotonic()
+_PRUNE_INTERVAL_SECONDS = 60 * 60
 
 
 def _now_iso(ts=None):
@@ -209,6 +211,22 @@ def _sanitize_trace_row(row):
     return row
 
 
+def _prune_history_if_due(now_monotonic=None):
+    """Compact expired history at most hourly, never once per event."""
+    global _LAST_PRUNE_MONOTONIC
+    now_monotonic = time.monotonic() if now_monotonic is None else float(now_monotonic)
+    with _LOCK:
+        if now_monotonic - _LAST_PRUNE_MONOTONIC < _PRUNE_INTERVAL_SECONDS:
+            return 0
+        rows = _read_rows()
+        kept = _trim_rows(rows)
+        removed = len(rows) - len(kept)
+        if removed:
+            _write_rows(kept)
+        _LAST_PRUNE_MONOTONIC = now_monotonic
+        return removed
+
+
 def _append_row(row):
     """Persist one completed trace as one JSONL append."""
     _PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -347,6 +365,7 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
                 "provider_attempts": meta["provider_attempts"][:40]
             }).get("provider_attempts", [])
         try:
+            _prune_history_if_due()
             _append_row(row)
         except OSError:
             return False
