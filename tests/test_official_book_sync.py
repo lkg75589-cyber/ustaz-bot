@@ -518,6 +518,33 @@ class OfficialSixthBookSyncResourceTests(unittest.TestCase):
         self.assertEqual(unresolved, [])
         self.assertIn("شرح علمي واضح", pages[0][1])
 
+    def test_existing_index_quality_audit_reuses_the_active_db_connection(self):
+        tree = module_tree()
+        audit = function_node(tree, "_existing_book_index_issues")
+        self.assertEqual(
+            [arg.arg for arg in audit.args.args],
+            ["source_id", "expected_pages", "con"],
+        )
+        called_db = any(
+            isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Name)
+            and item.func.id == "db"
+            for item in ast.walk(audit)
+        )
+        self.assertFalse(called_db)
+        prepare = function_node(tree, "_book_sync_prepare")
+        calls = [
+            item for item in ast.walk(prepare)
+            if isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Name)
+            and item.func.id == "_existing_book_index_issues"
+        ]
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(any(
+            isinstance(arg, ast.Name) and arg.id == "con"
+            for arg in calls[0].args
+        ))
+
     def test_existing_books_with_at_least_eighty_percent_coverage_are_skipped(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("indexed_pages >= max(20, int(expected_pages * 0.80))", source)
