@@ -93,13 +93,16 @@ def _is_correct_hit(hit: dict, source: dict) -> bool:
     )
 
 
-def evaluate(cases: list[dict], predictions: list[dict], k: int = 5) -> dict:
+def evaluate(cases: list[dict], predictions: list[dict], k: int = 5, split: str = "test") -> dict:
     validate_cases(cases)
+    if split not in {"train", "validation", "test", "all"}:
+        raise ValueError("split must be train, validation, test, or all")
     if not isinstance(k, int) or isinstance(k, bool) or k < 1 or k > 20:
         raise ValueError("k must be an integer between 1 and 20")
     if not isinstance(predictions, list):
         raise ValueError("predictions must be a list")
 
+    cases = [case for case in cases if split == "all" or case["split"] == split]
     by_id = {}
     known_ids = {case["id"] for case in cases}
     for index, prediction in enumerate(predictions, 1):
@@ -189,12 +192,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", required=True, help="Teacher-verified retrieval cases JSONL")
     parser.add_argument("--predictions", required=True, help="Retrieved hits JSONL")
     parser.add_argument("--k", type=int, default=5)
+    parser.add_argument(
+        "--split", choices=("train", "validation", "test", "all"), default="test",
+        help="Evaluate only this data split; defaults to the held-out test split",
+    )
     parser.add_argument("--output", help="Optional JSON report path")
     args = parser.parse_args(argv)
     try:
         cases = load_jsonl(args.cases)
         predictions = load_jsonl(args.predictions)
-        report = evaluate(cases, predictions, args.k)
+        report = evaluate(cases, predictions, args.k, args.split)
     except (OSError, ValueError) as exc:
         print(f"retrieval evaluation error: {exc}", file=sys.stderr)
         return 2
