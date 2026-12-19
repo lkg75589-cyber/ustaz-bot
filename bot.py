@@ -974,9 +974,51 @@ def ar_repair_pages(pages, path):
     return out, "🔧 أصلحت %d كلمة عربية مقلوبة الحروف من %d (%.0f%%) بقاموس الكتاب نفسه" % (fixed, tot, 100.0 * fixed / tot)
 
 _MOJI = re.compile(r"[áàâäãåéêëíîïóôöõúûüÿŸƒ]")
+_PAGE_PLACEHOLDER = re.compile(
+    r"(?:لا يوجد نص (?:معادلات|رياضي|قابل للاستخراج)|"
+    r"لم يتم استخراج نص|تعذر استخراج النص|no extractable text)",
+    re.I,
+)
+
+def page_quality_flags(text):
+    """علامات جودة عامة لطبقة نص PDF؛ لا تعتبر وجود رقم صفحة دليلاً على اكتمال المحتوى."""
+    value = unicodedata.normalize("NFKC", text or "")
+    flags = []
+    if not value.strip():
+        flags.append("no_extractable_text")
+    if _PAGE_PLACEHOLDER.search(value):
+        flags.append("extractor_placeholder")
+    private_use = sum(1 for ch in value if unicodedata.category(ch) == "Co")
+    if private_use >= 3 or private_use / max(1, len(value)) >= 0.01:
+        flags.append("private_use_font_glyphs")
+    if chr(0xFFFD) in value:
+        flags.append("replacement_characters")
+    controls = sum(
+        1 for ch in value
+        if (ord(ch) < 32 and ch not in "\\n\\r\\t") or 0x7f <= ord(ch) <= 0x9f
+    )
+    if controls >= 3:
+        flags.append("control_characters")
+    lines = [re.sub(r"\\s+", " ", line).strip() for line in value.splitlines()]
+    lines = [line for line in lines if len(line) >= 18]
+    if lines:
+        counts = collections.Counter(lines)
+        repeated = max(counts.values(), default=0)
+        if repeated >= 4 and repeated / max(1, len(lines)) >= 0.35:
+            flags.append("repeated_line_noise")
+    return tuple(flags)
+
+
 def page_corrupt(t):
-    """صفحة بخط قديم نصّها رموز لاتينية بدل العربي (تحتاج OCR بالرؤية)."""
-    return len(_MOJI.findall(t or "")) >= 4
+    """يكشف طبقات نص PDF غير صالحة حتى لو كان طول النص كبيراً."""
+    flags = set(page_quality_flags(t))
+    return bool(
+        flags.intersection({
+            "extractor_placeholder", "private_use_font_glyphs",
+            "replacement_characters", "control_characters", "repeated_line_noise",
+        })
+        or len(_MOJI.findall(t or "")) >= 4
+    )
 
 _TITLE_JUNK = re.compile(r"[━─—–•·\u200e\u200f\u202a-\u202e\u2066-\u2069]+|\bPDF\b|\.pdf\b", re.I)
 def clean_title(t):
@@ -1182,6 +1224,20 @@ def _source_add_raw(title, subject, kind, pages, added_by=0, year=None, rnd=None
         raise RuntimeError("لم أجد نصاً قابلاً للقراءة في الملف.")
     subject = subject if subject in SUBJECTS else "general"
     chars = sum(len(c) for _, c in chunks)
+    # Remove exact duplicate fragments created by repeated PDF text-layer objects.
+    # Keep different raw text even when normalization collapses both to the same token string.
+    unique_chunks = []
+    seen_chunks = set()
+    for page, raw_text in chunks:
+        norm_text = " ".join(tokens(raw_text))
+        key = (int(page or 0), norm_text, raw_text.strip())
+        if key in seen_chunks:
+            continue
+        seen_chunks.add(key)
+        unique_chunks.append((page, raw_text))
+    chunks = unique_chunks
+    if not chunks:
+        raise RuntimeError("كل المقاطع المستخرجة فارغة أو مكررة؛ لم أضف الكتاب.")
     rows_data = [(" ".join(tokens(c)), c, p) for p, c in chunks]        # الحساب خارج قفل القاعدة
     npages = len({p for p, _ in chunks if p}) or 0
     with db() as con:
@@ -1252,7 +1308,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
 
     def run(sub):
         if not HAS_FTS:
-            sql = f"SELECT c.rowid rid, {_HIT_COLS}, 0.0 sc FROM chunks c JOIN sources s ON s.id=c.source_id WHERE (" + " OR ".join(["c.norm LIKE ?"] * len(qt)) + ")"
+            sql = f"SELECT MIN(c.rowid) rid, MIN(c.raw) raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round, 0.0 sc FROM chunks c JOIN sources s ON s.id=c.source_id WHERE (" + " OR ".join(["c.norm LIKE ?"] * len(qt)) + ")"
             params = [f"%{t}%" for t in qt]
             if sub: sql += " AND c.subject=?"; params.append(sub)
             if kinds: sql += f" AND s.kind IN ({','.join('?' * len(kinds))})"; params += list(kinds)
@@ -1265,10 +1321,14 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
             rank_sql = " + ".join(["CASE WHEN c.norm LIKE ? THEN 1 ELSE 0 END"] * len(qt))
             # عند تساوي عدد الكلمات المطابقة، استخدم rowid لكسر التعادل بشكل ثابت.
-            sql += f" ORDER BY ({rank_sql}) DESC, c.rowid DESC LIMIT 400"
+            sql += f" GROUP BY c.source_id,c.page,c.norm ORDER BY ({rank_sql}) DESC, MIN(c.rowid) DESC LIMIT 400"
             params.extend(f"%{t}%" for t in qt)
         else:
-            inner = "SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc FROM chunks WHERE chunks MATCH ?"
+            inner = (
+                "SELECT MIN(rid) rid, MIN(raw) raw, norm, page, subject, source_id, MIN(sc) sc "
+                "FROM (SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc "
+                "FROM chunks WHERE chunks MATCH ?"
+            )
             params = [fts]
             if sub: inner += " AND subject=?"; params.append(sub)
             if kinds: inner += f" AND source_id IN (SELECT id FROM sources WHERE kind IN ({','.join('?' * len(kinds))}))"; params += list(kinds)
@@ -1278,7 +1338,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
                 inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
-            inner += " ORDER BY sc LIMIT 14"
+            inner += ") GROUP BY source_id,page,norm ORDER BY sc LIMIT 60"
             sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
             with db() as con: return [dict(r) for r in con.execute(sql, params)]
@@ -5973,22 +6033,62 @@ def _book_sync_job(item):
         return con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
 
 
+
+def _existing_book_index_issues(source_id, expected_pages):
+    """يفحص فهرس كتاب مكتمل قبل تخطي إعادة الاستيراد."""
+    with db() as con:
+        rows = con.execute(
+            "SELECT page,raw FROM chunks WHERE source_id=? ORDER BY CAST(page AS INTEGER),rowid",
+            (int(source_id),)
+        ).fetchall()
+    indexed_pages = set()
+    suspect_pages = set()
+    for row in rows:
+        try:
+            page_number = int(row["page"])
+        except (TypeError, ValueError):
+            continue
+        indexed_pages.add(page_number)
+        if page_corrupt(row["raw"] or ""):
+            suspect_pages.add(page_number)
+    expected = max(0, int(expected_pages or 0))
+    missing_pages = sorted(set(range(1, expected + 1)) - indexed_pages) if expected else []
+    # A few intentionally blank pages can be legitimate; several unaccounted pages cannot.
+    if len(missing_pages) > 2:
+        suspect_pages.update(missing_pages)
+    return {
+        "indexed_pages": len(indexed_pages),
+        "missing_pages": missing_pages,
+        "suspect_pages": sorted(suspect_pages),
+    }
+
 def _book_sync_prepare(item):
     """ينشئ مصدراً مؤقتاً غير قابل للاسترجاع للطلاب، أو يعيد استخدام نقطة التوقف."""
     drive_id = str(item["drive_id"])
     title = clean_title(item["title"])
     with db() as con:
+        expected_year = book_edition_year(item)
         ready = con.execute(
-            "SELECT id,pages,chunks,year FROM sources WHERE title=? AND subject=? AND kind='book'",
-            (title, item["subject"])
+            "SELECT id,pages,chunks,year FROM sources WHERE title=? AND subject=? AND kind='book' AND year=? ORDER BY id DESC LIMIT 1",
+            (title, item["subject"], expected_year)
         ).fetchone()
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
-            expected_year = book_edition_year(item)
-            if str(ready["year"] or "") == str(expected_year) and expected_year and int(ready["chunks"] or 0) > 0 and indexed_pages >= max(20, int(expected_pages * 0.80)):
+            quality = _existing_book_index_issues(int(ready["id"]), expected_pages)
+            if (
+                expected_year
+                and int(ready["chunks"] or 0) > 0
+                and indexed_pages >= max(20, int(expected_pages * 0.80))
+                and not quality["suspect_pages"]
+            ):
                 return {"done": True, "source_id": int(ready["id"]), "next_page": expected_pages + 1, "indexed_pages": indexed_pages}
-            raise RuntimeError("يوجد كتاب بالعنوان نفسه لكن سنة الطبعة أو تغطية الفهرسة لا تطابق بيانات المصدر؛ لم أستبدله تلقائياً.")
+            if quality["suspect_pages"]:
+                log.warning(
+                    "book index requires quality re-import title=%s suspect_pages=%s",
+                    title, quality["suspect_pages"][:30]
+                )
+            # Keep the old searchable source while a new hidden book_sync copy is rebuilt.
 
         job = con.execute("SELECT * FROM book_sync_jobs WHERE drive_id=?", (drive_id,)).fetchone()
         source_id = int(job["source_id"]) if job and job["source_id"] else 0
@@ -6050,41 +6150,68 @@ def _book_sync_reconcile(source_id, next_page):
 
 
 def _read_official_book_batch(path, start_page, end_page):
-    """يقرأ بضع صفحات فقط؛ الصور الضعيفة تُرسل للرؤية صفحة واحدة في كل مرة."""
+    """يقرأ دفعة صفحات ويعيد الصفحات غير القابلة للتحقق؛ لا يحوّل النص الوهمي إلى محتوى كتاب."""
     if fitz is None:
         raise RuntimeError("PyMuPDF غير مثبت؛ لا أبدأ فهرسة كتاب كامل على الذاكرة.")
     pages = []
     weak = []
+    visual_by_page = {}
     with fitz.open(str(path)) as doc:
         for zero_index in range(int(start_page) - 1, int(end_page)):
+            page_number = zero_index + 1
+            page = doc[zero_index]
             try:
-                txt = unicodedata.normalize("NFKC", doc[zero_index].get_text("text") or "")
+                txt = unicodedata.normalize("NFKC", page.get_text("text") or "")
             except Exception:
                 txt = ""
-            pages.append((zero_index + 1, txt))
+            try:
+                has_visual = bool(page.get_images(full=True)) or bool(page.get_drawings())
+            except Exception:
+                has_visual = not bool(txt.strip())
+            visual_by_page[page_number] = has_visual
+            # A truly blank page with no text, images or vector drawings is not a failed OCR page.
+            if not txt.strip() and not has_visual:
+                continue
+            pages.append((page_number, txt))
             if len(txt.strip()) < 120 or page_corrupt(txt):
                 weak.append(zero_index)
+
     ocr_available = bool(GEMINI_KEYS or MISTRAL_KEYS or OPENROUTER_KEYS or OCR_KEY)
+    fixed = {}
     if weak and ocr_available:
         got, _total = ocr_pdf_pages(
-            str(path), only=weak, batch_size=1, max_workers=1, dpi=100, checkpoint=_book_sync_checkpoint
+            str(path), only=weak, batch_size=1, max_workers=1, dpi=100,
+            checkpoint=_book_sync_checkpoint
         )
-        fixed = {int(page): text for page, text in got if text and len(text.strip()) >= 20}
-        pages = [
-            (page, fixed.get(page, txt) if len(fixed.get(page, "")) > len(txt) else txt)
-            for page, txt in pages
-        ]
-    elif weak:
-        # No vision key: keep the extractable text and report missing OCR coverage;
-        # do not fail the whole textbook because a page is an image-only diagram.
-        pass
-    cleaned = []
-    for page, txt in pages:
-        txt, _flipped = _fix_reversed(txt)
-        if len((txt or "").strip()) >= 25:
-            cleaned.append((page, txt))
-    return cleaned, len(weak)
+        fixed = {
+            int(page): text for page, text in got
+            if text and len(text.strip()) >= 20
+        }
 
+    cleaned = []
+    unresolved = []
+    weak_pages = {index + 1 for index in weak}
+    for page_number, original in pages:
+        candidate = fixed.get(page_number, original)
+        candidate, _flipped = _fix_reversed(candidate)
+        flags = set(page_quality_flags(candidate))
+        enough_text = len((candidate or "").strip()) >= 25
+        if flags.intersection({
+            "extractor_placeholder", "private_use_font_glyphs",
+            "replacement_characters", "control_characters", "repeated_line_noise",
+        }):
+            unresolved.append(page_number)
+            continue
+        if not enough_text:
+            if visual_by_page.get(page_number) or page_number in weak_pages:
+                unresolved.append(page_number)
+            continue
+        if page_number in weak_pages and visual_by_page.get(page_number) and page_number not in fixed:
+            unresolved.append(page_number)
+            continue
+        cleaned.append((page_number, candidate))
+
+    return cleaned, len(weak), sorted(set(unresolved))
 
 def _book_sync_index_one(item, path, chat_id):
     actual, _has_text = _validate_official_book_pdf(path, item)
@@ -6106,8 +6233,20 @@ def _book_sync_index_one(item, path, chat_id):
     while next_page <= actual:
         _book_sync_checkpoint()
         end_page = min(actual, next_page + _BOOK_SYNC_BATCH_PAGES - 1)
-        batch_pages, weak_count = _read_official_book_batch(path, next_page, end_page)
+        batch_pages, weak_count, unresolved_pages = _read_official_book_batch(path, next_page, end_page)
         total_weak += weak_count
+        if unresolved_pages:
+            page_list = ", ".join(str(page) for page in unresolved_pages[:20])
+            message = (
+                f"تحتاج الصفحات {page_list} إلى OCR صالح أو مراجعة؛ "
+                "لم أعتبرها مقاطع مفهرسة ولم أُكمل اعتماد الكتاب."
+            )
+            with db() as con:
+                con.execute(
+                    "UPDATE book_sync_jobs SET status='needs_ocr',next_page=?,last_error=?,updated_at=? WHERE drive_id=?",
+                    (next_page, message, now_iso(), str(item["drive_id"]))
+                )
+            raise RuntimeError(message)
         if batch_pages:
             # Add raw chunks without re-classifying the entire growing book after every small batch.
             _source_add_raw(
@@ -6150,7 +6289,23 @@ def _book_sync_index_one(item, path, chat_id):
     except Exception as e:
         log.warning("book sync meta_fill %s: %s", item["title"], str(e)[:120])
     with db() as con:
-        con.execute("UPDATE sources SET kind='book',year=? WHERE id=?", (book_edition_year(item), source_id))
+        # Atomically promote the new source and remove only an older copy of the same
+        # title/subject/edition. The old searchable source remains available until here.
+        edition_year = book_edition_year(item)
+        old_rows = con.execute(
+            "SELECT id FROM sources WHERE title=? AND subject=? AND kind='book' AND year=? AND id<>?",
+            (clean_title(item["title"]), item["subject"], edition_year, source_id)
+        ).fetchall()
+        old_ids = [int(row["id"]) for row in old_rows]
+        if old_ids:
+            placeholders = ",".join("?" for _ in old_ids)
+            try:
+                con.execute(f"DELETE FROM chunk_meta WHERE sid IN ({placeholders})", old_ids)
+            except sqlite3.OperationalError:
+                pass
+            con.execute(f"DELETE FROM chunks WHERE source_id IN ({placeholders})", old_ids)
+            con.execute(f"DELETE FROM sources WHERE id IN ({placeholders})", old_ids)
+        con.execute("UPDATE sources SET kind='book',year=? WHERE id=?", (edition_year, source_id))
         con.execute(
             "UPDATE book_sync_jobs SET status='complete',source_id=?,next_page=?,last_error='',updated_at=? WHERE drive_id=?",
             (source_id, actual + 1, now_iso(), str(item["drive_id"]))
