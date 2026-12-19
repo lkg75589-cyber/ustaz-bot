@@ -326,6 +326,10 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         self.assertIn("status='needs_ocr'", source)
         self.assertIn("status NOT IN ('complete','needs_ocr')", body)
 
+    def test_status_command_explains_books_blocked_on_ocr_quality(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn('"needs_ocr": "صفحات تحتاج OCR صالحاً قبل إكمال الكتاب"', source)
+
     def test_owner_can_check_status_and_request_safe_stop(self):
         node = function_node(module_tree(), "cmd_syncbooks")
         comparisons = {
