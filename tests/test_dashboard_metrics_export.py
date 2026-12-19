@@ -18,6 +18,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 "stage_status": {"context": "ok", "textbook_retrieval": "ok",
                                  "evidence": "ok"},
                 "provider_status": {"ollama:model": "ok"},
+                "intent": "study",
                 "raw_question": "لا يجب أن يظهر",
                 "raw_answer": "لا يجب أن يظهر",
             }, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -96,7 +97,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 "cache_hit": False,
                 "subject_resolved": True,
                 "indexed_year": 2027,
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             result = build_metrics(events)
             self.assertEqual(result["schema_version"], 2)
             self.assertEqual(result["total_questions"], 1)
@@ -131,7 +132,7 @@ class DashboardMetricsExportTests(unittest.TestCase):
                 },
             ]
             events.write_text(
-                "\\n".join(json.dumps(row) for row in rows) + "\\n",
+                "\n".join(json.dumps(row) for row in rows) + "\n",
                 encoding="utf-8",
             )
             result = build_metrics(events)
