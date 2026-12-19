@@ -383,15 +383,3 @@ def get_trace(trace_id):
         if row.get("id") == trace_id:
             return row
     return None
-
-def get_trace(trace_id):
-    trace_id = str(trace_id or "")[:64]
-    if not trace_id.startswith("Q-"):
-        return None
-    with _LOCK:
-        rows = _trim_rows(_read_rows())
-        _write_rows(rows)
-    for row in rows:
-        if row.get("id") == trace_id:
-            return row
-    return None
