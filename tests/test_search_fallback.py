@@ -9,7 +9,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "bot.py"
 
 
-def load_search_chunks(connection):
+def load_search_chunks(connection, use_fts=False):
     """Load the real search_chunks function against a tiny in-memory SQLite fixture."""
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     fn = next(
@@ -37,7 +37,7 @@ def load_search_chunks(connection):
         "log": Log(),
         "db": db,
         "tokens": lambda value: re.findall(r"\w+", (value or "").lower()),
-        "HAS_FTS": False,
+        "HAS_FTS": use_fts,
         "HIDDEN_KINDS": set(),
         "_CM": {"ok": False},
         "SUBJECTS": {"biology": {}},
@@ -102,6 +102,28 @@ class SearchFallbackRankingTests(unittest.TestCase):
         same_page = [hit for hit in hits if hit["page"] == 402]
         self.assertEqual(len(same_page), 1)
         self.assertEqual(same_page[0]["cov"], 2)
+
+    def test_fts_candidates_are_deduplicated_before_top_k(self):
+        self.connection.execute("DROP TABLE chunks")
+        self.connection.execute(
+            "CREATE VIRTUAL TABLE chunks USING fts5("
+            "raw UNINDEXED, norm, page UNINDEXED, subject UNINDEXED, source_id UNINDEXED)"
+        )
+        self.connection.executemany(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            [
+                (f"نسخة {index}", "shared topic", 402, "biology", 1)
+                for index in range(20)
+            ] + [
+                ("المقطع الأقوى", "shared topic special", 403, "biology", 1)
+            ],
+        )
+        search = load_search_chunks(self.connection, use_fts=True)
+        hits = search("shared topic", limit=5, kinds=("book",))
+        page_402 = [hit for hit in hits if hit["page"] == 402]
+        page_403 = [hit for hit in hits if hit["page"] == 403]
+        self.assertEqual(len(page_402), 1)
+        self.assertEqual(len(page_403), 1)
 
     def test_fallback_still_respects_requested_subject(self):
         self.connection.execute(
