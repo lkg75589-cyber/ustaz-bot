@@ -9,6 +9,7 @@ _RETENTION = 7 * 24 * 60 * 60
 _MAX_EVENTS = 160
 _LOCK = threading.RLock()
 _CTX = threading.local()
+_RUNNING = {}  # trace_id -> in-memory trace row; persisted once at finish
 
 
 def _now_iso(ts=None):
@@ -30,6 +31,7 @@ def _trim_rows(rows, now=None):
 
 
 def _read_rows():
+    """Read and sanitize persisted rows without rewriting the whole file."""
     if not _PATH.exists():
         return []
     rows = []
@@ -39,15 +41,12 @@ def _read_rows():
                 try:
                     row = json.loads(line)
                     if isinstance(row, dict):
-                        # Sanitize legacy traces as they are read so old stored values
-                        # are rewritten safely by the normal trace read/mutation paths.
                         rows.append(_sanitize_trace_row(row))
                 except (ValueError, TypeError):
                     continue
     except OSError:
         return []
     return rows
-
 
 def _write_rows(rows):
     _PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -202,19 +201,32 @@ def _sanitize_trace_row(row):
     return row
 
 
-def _mutate_trace(trace_id, callback):
-    if not trace_id:
-        return False
-    with _LOCK:
-        rows = _trim_rows(_read_rows())
-        for row in rows:
-            if row.get("id") == trace_id:
-                callback(row)
-                _write_rows(rows)
-                return True
-        _write_rows(rows)
-    return False
+def _append_row(row):
+    """Persist one completed trace as one JSONL append."""
+    _PATH.parent.mkdir(parents=True, exist_ok=True)
+    with _PATH.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\\n")
 
+
+def _new_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None, part=None, total=None, seq=0):
+    now = time.time()
+    event = {
+        "seq": seq,
+        "key": _redact_text(key or "step", 60),
+        "label": _redact_text(label or key or "خطوة", 120),
+        "status": _redact_text(status or "unknown", 20),
+        "detail": _redact_text(detail, 700),
+        "at": _now_iso(now),
+        "elapsed_ms": max(0, int(elapsed_ms)) if elapsed_ms is not None else None,
+    }
+    if part:
+        event["part"] = part
+        if total:
+            event["total"] = total
+    safe = _safe_meta(meta)
+    if safe:
+        event["meta"] = safe
+    return event, safe, now
 
 def begin_trace(question, channel="telegram", subject=""):
     now = time.time()
@@ -225,18 +237,15 @@ def begin_trace(question, channel="telegram", subject=""):
         "subject": _redact_text(subject, 100), "kind": "", "provider": "", "decision": "running",
         "status": "running", "current_stage": "استلام السؤال", "current_stage_key": "received",
         "elapsed_ms": 0, "events": [], "stages": [], "provider_attempts": [],
-        "sources": [], "source_count": 0,
+        "sources": [], "source_count": 0, "event_seq": 0,
     }
     with _LOCK:
-        rows = _trim_rows(_read_rows(), now)
-        rows.append(row)
-        _write_rows(rows)
+        _RUNNING[trace_id] = row
     _CTX.trace_id = trace_id
     _CTX.started_at = now
     _CTX.part = None
     _CTX.total = None
     return trace_id
-
 
 def set_trace_part(part=None, total=None):
     _CTX.part = int(part) if part else None
@@ -247,23 +256,16 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
     trace_id = getattr(_CTX, "trace_id", None)
     if not trace_id:
         return False
-    now = time.time()
-    event = {"seq": 0, "key": _redact_text(key or "step", 60), "label": _redact_text(label or key or "خطوة", 120),
-             "status": _redact_text(status or "unknown", 20), "detail": _redact_text(detail, 700),
-             "at": _now_iso(now), "elapsed_ms": max(0, int(elapsed_ms)) if elapsed_ms is not None else None}
     part, total = getattr(_CTX, "part", None), getattr(_CTX, "total", None)
-    if part:
-        event["part"] = part
-        if total:
-            event["total"] = total
-    safe = _safe_meta(meta)
-    if safe:
-        event["meta"] = safe
-
-    def apply(row):
+    with _LOCK:
+        row = _RUNNING.get(trace_id)
+        if row is None:
+            return False
+        row["event_seq"] = int(row.get("event_seq", 0) or 0) + 1
+        event, safe, now = _new_event(
+            key, label, status, detail, elapsed_ms, meta, part, total, row["event_seq"]
+        )
         events = row.setdefault("events", [])
-        row["event_seq"] = max(int(row.get("event_seq", 0) or 0), len(events)) + 1
-        event["seq"] = row["event_seq"]
         events.append(event)
         if len(events) > _MAX_EVENTS:
             del events[:-_MAX_EVENTS]
@@ -273,8 +275,10 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
         row["updated_at"] = _now_iso(now)
         row["elapsed_ms"] = max(0, int((now - float(row.get("ts", now) or now)) * 1000))
         stages = row.setdefault("stages", [])
-        stages.append({"key": event["key"], "label": event["label"], "status": event["status"],
-                       "elapsed_ms": event["elapsed_ms"], "provider": safe.get("provider", "")})
+        stages.append({
+            "key": event["key"], "label": event["label"], "status": event["status"],
+            "elapsed_ms": event["elapsed_ms"], "provider": safe.get("provider", ""),
+        })
         if len(stages) > _MAX_EVENTS:
             del stages[:-_MAX_EVENTS]
         if event["key"] in ("provider_attempt", "provider_model_attempt"):
@@ -283,11 +287,11 @@ def record_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None)
                 "provider": safe.get("provider", ""), "model": safe.get("model", ""),
                 "key_index": safe.get("key_index"), "status": event["status"],
                 "elapsed_ms": event["elapsed_ms"] or 0, "part": event.get("part") or 1,
-                "reason": _redact_text(event["detail"], 300)})
+                "reason": _redact_text(event["detail"], 300),
+            })
             if len(attempts) > 100:
                 del attempts[:-100]
-    return _mutate_trace(trace_id, apply)
-
+    return True
 
 def finish_trace(result=None, failed=False, channel="telegram", meta=None, started_at=None):
     trace_id = getattr(_CTX, "trace_id", None)
@@ -300,35 +304,49 @@ def finish_trace(result=None, failed=False, channel="telegram", meta=None, start
         answer = result[0] if isinstance(result[0], str) else ""
     elif isinstance(result, str):
         answer = result
-    hits = meta.get("hits") if isinstance(meta.get("hits"), list) else []
-    sources = _clean_sources(hits)
+    sources = _clean_sources(meta.get("hits") if isinstance(meta.get("hits"), list) else [])
     provider = _redact_text(str(meta.get("prov") or "").strip(), 160)
     subject = _redact_text(str(meta.get("subject") or "").strip(), 100)
     kind = _redact_text(str(meta.get("kind") or "").strip(), 80)
     status = "error" if failed else ("ok" if answer.strip() else "empty")
-    record_event("final_answer", "النتيجة النهائية", status,
-                 "اكتمل مسار الإجابة" if answer.strip() else "لم ينتج جواب نصّي",
-                 max(0, int((now - (started_at or now)) * 1000)),
-                 {"provider": provider, "source_count": len(sources), "subject": subject, "kind": kind})
 
-    def apply(row):
+    # Add the final event in memory; no read/modify/rewrite of historical JSONL rows.
+    record_event(
+        "final_answer", "النتيجة النهائية", status,
+        "اكتمل مسار الإجابة" if answer.strip() else "لم ينتج جواب نصّي",
+        max(0, int((now - (started_at or now)) * 1000)),
+        {"provider": provider, "source_count": len(sources), "subject": subject, "kind": kind},
+    )
+    with _LOCK:
+        row = _RUNNING.get(trace_id)
+        if row is None:
+            return False
         row.update({
-            "answer": _redact_text(answer, 20000), "channel": _redact_text(channel or row.get("channel") or "", 30),
-            "subject": subject or row.get("subject", ""), "kind": kind, "provider": provider,
+            "answer": _redact_text(answer, 20000),
+            "channel": _redact_text(channel or row.get("channel") or "", 30),
+            "subject": subject or row.get("subject", ""),
+            "kind": kind, "provider": provider,
             "decision": "error" if failed else ("answered" if answer.strip() else "review_required"),
             "status": "error" if failed else "complete",
             "current_stage": "اكتمل المسار" if not failed else "انتهى بخطأ",
-            "current_stage_key": "complete" if not failed else "error", "updated_at": _now_iso(now),
+            "current_stage_key": "complete" if not failed else "error",
+            "updated_at": _now_iso(now),
             "elapsed_ms": max(0, int((now - float(row.get("ts", now) or now)) * 1000)),
-            "sources": sources, "source_count": len(sources)})
+            "sources": sources, "source_count": len(sources),
+        })
         if not row.get("provider_attempts") and isinstance(meta.get("provider_attempts"), list):
-            row["provider_attempts"] = _sanitize_trace_row({"provider_attempts": meta["provider_attempts"][:40]}).get("provider_attempts", [])
-    ok = _mutate_trace(trace_id, apply)
+            row["provider_attempts"] = _sanitize_trace_row({
+                "provider_attempts": meta["provider_attempts"][:40]
+            }).get("provider_attempts", [])
+        try:
+            _append_row(row)
+        except OSError:
+            return False
+        _RUNNING.pop(trace_id, None)
     _CTX.trace_id = None
     _CTX.part = None
     _CTX.total = None
-    return ok
-
+    return True
 
 def append_trace(question, result=None, failed=False, channel="telegram", started_at=None, meta=None):
     begin_trace(question, channel, (meta or {}).get("subject", ""))
@@ -337,9 +355,10 @@ def append_trace(question, result=None, failed=False, channel="telegram", starte
 
 def list_traces(limit=100):
     limit = max(1, min(200, int(limit or 100)))
+    now = time.time()
     with _LOCK:
-        rows = _trim_rows(_read_rows())
-        _write_rows(rows)
+        rows = _trim_rows(_read_rows(), now)
+        rows.extend(dict(row) for row in _RUNNING.values() if now - float(row.get("ts", 0) or 0) < _RETENTION)
     rows.sort(key=lambda row: float(row.get("ts", 0) or 0), reverse=True)
     return [{
         "id": row.get("id"), "created_at": row.get("created_at"),
@@ -350,6 +369,20 @@ def list_traces(limit=100):
         "event_count": len(row.get("events") or []), "channel": row.get("channel", "")}
         for row in rows[:limit]]
 
+def get_trace(trace_id):
+    trace_id = str(trace_id or "")[:64]
+    if not trace_id.startswith("Q-"):
+        return None
+    now = time.time()
+    with _LOCK:
+        running = _RUNNING.get(trace_id)
+        if running is not None:
+            return dict(running)
+        rows = _trim_rows(_read_rows(), now)
+    for row in rows:
+        if row.get("id") == trace_id:
+            return row
+    return None
 
 def get_trace(trace_id):
     trace_id = str(trace_id or "")[:64]
