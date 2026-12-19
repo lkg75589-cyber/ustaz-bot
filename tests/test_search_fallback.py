@@ -186,7 +186,7 @@ class SearchFallbackRankingTests(unittest.TestCase):
         )
         # Subject-only search is not sufficient: old editions could still exist for that subject.
         hits = self.search(
-            "موالريه", subject="biology", limit=5, kinds=("book",)
+            "مولاريه", subject="biology", limit=5, kinds=("book",)
         )
         self.assertEqual(hits, [])
 
