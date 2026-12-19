@@ -55,6 +55,24 @@ class RetrievalEvaluationTests(unittest.TestCase):
         ])
         self.assertEqual(report["recall_at_1"], 1.0)
 
+    def test_live_search_result_year_matches_reviewed_edition_range(self):
+        report = evaluate([case("q1", page=62)], [
+            {"case_id": "q1", "hits": [
+                {"title": "كتاب الفيزياء", "year": 2027, "page": 62}
+            ]}
+        ])
+        self.assertEqual(report["recall_at_1"], 1.0)
+        self.assertEqual(report["mrr"], 1.0)
+
+    def test_live_search_result_wrong_year_does_not_match_edition(self):
+        report = evaluate([case("q1", page=62)], [
+            {"case_id": "q1", "hits": [
+                {"title": "كتاب الفيزياء", "year": 2024, "page": 62}
+            ]}
+        ])
+        self.assertEqual(report["recall_at_5"], 0.0)
+        self.assertEqual(report["mrr"], 0.0)
+
     def test_page_must_match_even_when_title_and_edition_match(self):
         report = evaluate([case("q1", page=62)], [
             {"case_id": "q1", "hits": [{"title": "كتاب الفيزياء", "edition": "2026-2027", "page": 63}]}
