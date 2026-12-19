@@ -16,6 +16,10 @@ class QuestionTraceAppendOnceTests(unittest.TestCase):
         self.patch.start()
         self.running_patch = mock.patch.dict(question_trace._RUNNING, {}, clear=True)
         self.running_patch.start()
+        self.prune_patch = mock.patch.object(
+            question_trace, "_LAST_PRUNE_MONOTONIC", time.monotonic()
+        )
+        self.prune_patch.start()
         question_trace._CTX.trace_id = None
         question_trace._CTX.part = None
         question_trace._CTX.total = None
@@ -24,6 +28,7 @@ class QuestionTraceAppendOnceTests(unittest.TestCase):
         question_trace._CTX.trace_id = None
         question_trace._CTX.part = None
         question_trace._CTX.total = None
+        self.prune_patch.stop()
         self.running_patch.stop()
         self.patch.stop()
         self.temp.cleanup()
@@ -47,6 +52,23 @@ class QuestionTraceAppendOnceTests(unittest.TestCase):
         self.assertEqual(saved["id"], trace_id)
         self.assertEqual(saved["status"], "complete")
         self.assertEqual(len(saved["events"]), 23)
+
+    def test_expired_history_is_compacted_only_on_hourly_prune(self):
+        path = question_trace._PATH
+        now = time.time()
+        path.write_text(
+            json.dumps({"id": "Q-expired", "ts": now - question_trace._RETENTION - 10}) + "\\n"
+            + json.dumps({"id": "Q-recent", "ts": now}) + "\\n",
+            encoding="utf-8",
+        )
+        question_trace._LAST_PRUNE_MONOTONIC = time.monotonic() - question_trace._PRUNE_INTERVAL_SECONDS - 1
+        trace_id = question_trace.begin_trace("سؤال جديد", "telegram", "physics")
+        self.assertTrue(question_trace.finish_trace("جواب", False, "telegram", {}))
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        ids = {row["id"] for row in rows}
+        self.assertNotIn("Q-expired", ids)
+        self.assertIn("Q-recent", ids)
+        self.assertIn(trace_id, ids)
 
     def test_running_trace_is_visible_without_disk_write(self):
         with mock.patch.object(question_trace, "_append_row", side_effect=AssertionError("early write")):
