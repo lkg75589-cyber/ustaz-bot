@@ -496,7 +496,7 @@ class OfficialSixthBookSyncResourceTests(unittest.TestCase):
     def test_repeated_extraction_noise_is_marked_corrupt(self):
         helpers = load_page_quality()
         line = "هذه عبارة مكررة من طبقة النص في ملف PDF"
-        text = "\\n".join([line] * 6)
+        text = "\n".join([line] * 6)
         self.assertIn("repeated_line_noise", helpers["page_quality_flags"](text))
         self.assertTrue(helpers["page_corrupt"](text))
 
