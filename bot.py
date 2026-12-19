@@ -415,9 +415,81 @@ def latex_to_unicode(s):
 _DB_LOCK = threading.RLock()
 HAS_FTS = True
 
+# Optional observation only: leave the existing lock semantics unchanged.
+_DB_LOCK_METRICS_ENABLED = _env("DB_LOCK_METRICS_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+_DB_LOCK_WARN_WAIT_MS = _int("DB_LOCK_WARN_WAIT_MS", 200, 1, 60000)
+_DB_LOCK_WARN_HOLD_MS = _int("DB_LOCK_WARN_HOLD_MS", 500, 1, 60000)
+_DB_LOCK_METRICS = deque(maxlen=512)
+_DB_LOCK_METRICS_GUARD = threading.Lock()
+
+
+def _record_db_lock_metrics(wait_ms, hold_ms, caller):
+    sample = {
+        "wait_ms": round(max(0.0, float(wait_ms)), 3),
+        "hold_ms": round(max(0.0, float(hold_ms)), 3),
+        "caller": str(caller or "unknown")[:100],
+    }
+    with _DB_LOCK_METRICS_GUARD:
+        _DB_LOCK_METRICS.append(sample)
+    if sample["wait_ms"] >= _DB_LOCK_WARN_WAIT_MS or sample["hold_ms"] >= _DB_LOCK_WARN_HOLD_MS:
+        log.warning(
+            "database lock contention caller=%s wait_ms=%.1f hold_ms=%.1f",
+            sample["caller"], sample["wait_ms"], sample["hold_ms"],
+        )
+
+
+def db_lock_metrics_snapshot():
+    """Return bounded in-memory lock latency percentiles without query contents."""
+    with _DB_LOCK_METRICS_GUARD:
+        samples = list(_DB_LOCK_METRICS)
+    if not samples:
+        return {
+            "samples": 0, "wait_p50_ms": 0.0, "wait_p95_ms": 0.0,
+            "hold_p50_ms": 0.0, "hold_p95_ms": 0.0,
+            "max_wait_ms": 0.0, "max_hold_ms": 0.0,
+        }
+
+    def percentile(values, fraction):
+        ordered = sorted(float(value) for value in values)
+        index = max(0, min(len(ordered) - 1, math.ceil(fraction * len(ordered)) - 1))
+        return round(ordered[index], 3)
+
+    waits = [item["wait_ms"] for item in samples]
+    holds = [item["hold_ms"] for item in samples]
+    return {
+        "samples": len(samples),
+        "wait_p50_ms": percentile(waits, 0.50),
+        "wait_p95_ms": percentile(waits, 0.95),
+        "hold_p50_ms": percentile(holds, 0.50),
+        "hold_p95_ms": percentile(holds, 0.95),
+        "max_wait_ms": round(max(waits), 3),
+        "max_hold_ms": round(max(holds), 3),
+    }
+
+
 @contextmanager
 def db():
-    with _DB_LOCK:
+    if not _DB_LOCK_METRICS_ENABLED:
+        with _DB_LOCK:
+            con = sqlite3.connect(DB_PATH, timeout=30)
+            con.row_factory = sqlite3.Row
+            try:
+                con.execute("PRAGMA busy_timeout=30000")
+                yield con
+                con.commit()
+            except Exception:
+                con.rollback()
+                raise
+            finally:
+                con.close()
+        return
+
+    wait_started = time.perf_counter()
+    _DB_LOCK.acquire()
+    acquired_at = time.perf_counter()
+    con = None
+    caller = sys._getframe(1).f_code.co_name
+    try:
         con = sqlite3.connect(DB_PATH, timeout=30)
         con.row_factory = sqlite3.Row
         try:
@@ -427,8 +499,21 @@ def db():
         except Exception:
             con.rollback()
             raise
+    finally:
+        try:
+            if con is not None:
+                con.close()
         finally:
-            con.close()
+            held_at = time.perf_counter()
+            _DB_LOCK.release()
+            try:
+                _record_db_lock_metrics(
+                    (acquired_at - wait_started) * 1000,
+                    (held_at - acquired_at) * 1000,
+                    caller,
+                )
+            except Exception:
+                log.debug("database lock metrics failed", exc_info=True)
 
 def now_iso():
     return datetime.utcnow().isoformat(timespec="seconds")
