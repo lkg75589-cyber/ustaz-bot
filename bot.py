@@ -1223,7 +1223,6 @@ def _source_add_raw(title, subject, kind, pages, added_by=0, year=None, rnd=None
     if not chunks:
         raise RuntimeError("لم أجد نصاً قابلاً للقراءة في الملف.")
     subject = subject if subject in SUBJECTS else "general"
-    chars = sum(len(c) for _, c in chunks)
     # Remove exact duplicate fragments created by repeated PDF text-layer objects.
     # Keep different raw text even when normalization collapses both to the same token string.
     unique_chunks = []
@@ -1238,6 +1237,7 @@ def _source_add_raw(title, subject, kind, pages, added_by=0, year=None, rnd=None
     chunks = unique_chunks
     if not chunks:
         raise RuntimeError("كل المقاطع المستخرجة فارغة أو مكررة؛ لم أضف الكتاب.")
+    chars = sum(len(c) for _, c in chunks)
     rows_data = [(" ".join(tokens(c)), c, p) for p, c in chunks]        # الحساب خارج قفل القاعدة
     npages = len({p for p, _ in chunks if p}) or 0
     with db() as con:
@@ -1321,7 +1321,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             # رتّب النتائج قبل الحدّ؛ وإلا قد تُقصى المقاطع الأشد صلة إذا امتلأت أول 400 نتيجة بمطابقات عامة.
             rank_sql = " + ".join(["CASE WHEN c.norm LIKE ? THEN 1 ELSE 0 END"] * len(qt))
             # عند تساوي عدد الكلمات المطابقة، استخدم rowid لكسر التعادل بشكل ثابت.
-            sql += f" GROUP BY c.source_id,c.page,c.norm ORDER BY ({rank_sql}) DESC, MIN(c.rowid) DESC LIMIT 400"
+            sql += f" GROUP BY c.source_id,c.page,c.norm,c.raw ORDER BY ({rank_sql}) DESC, MIN(c.rowid) DESC LIMIT 400"
             params.extend(f"%{t}%" for t in qt)
         else:
             inner = (
@@ -1338,7 +1338,7 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
                 inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
-            inner += ") GROUP BY source_id,page,norm ORDER BY sc LIMIT 60"
+            inner += ") GROUP BY source_id,page,norm,raw ORDER BY sc LIMIT 60"
             sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
             with db() as con: return [dict(r) for r in con.execute(sql, params)]
