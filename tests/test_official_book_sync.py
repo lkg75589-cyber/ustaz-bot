@@ -496,6 +496,16 @@ class OfficialSixthBookSyncResourceTests(unittest.TestCase):
         self.assertEqual([p for p, _ in pages], [2])
         self.assertEqual(unresolved, [1])
 
+    def test_production_module_imports_collections_used_by_page_quality_checks(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        imports = {
+            alias.name.split(".")[0]
+            for node in tree.body if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        self.assertIn("collections", imports)
+
     def test_placeholder_text_is_never_treated_as_readable_page_content(self):
         helpers = load_page_quality()
         text = "لا يوجد نص معادلات رياضية في الصورة."
