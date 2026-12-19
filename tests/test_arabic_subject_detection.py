@@ -121,6 +121,19 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIsNone(detect(question))
 
+    def test_attached_iraqi_clitics_do_not_break_subject_detection(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "سؤال بالكيميا": "chemistry",
+            "ما المقصود بالسيتوبلازم": "biology",
+            "ما المقصود بسرعة الضوء": "physics",
+            "سؤال بالفيزياء": "physics",
+            "ما معنى سورة قرآنية": "islamic",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
     def test_reaction_rate_is_chemistry_not_physics(self):
         detect = self.helpers["guess_subject"]
         for question in (
