@@ -1299,6 +1299,99 @@ def src_tag(h):
 
 _HIT_COLS = "c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round"
 
+def _token_edit_close(left, right):
+    """تطابق تقريبي محدود بتعديل حرف واحد أو تبديل حرفين متجاورين؛ يمنع المطابقة العامة للكلمات القصيرة."""
+    a, b = str(left or ""), str(right or "")
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        mismatches = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+        if len(mismatches) == 1:
+            return True
+        if len(mismatches) == 2:
+            i, j = mismatches
+            return j == i + 1 and a[i] == b[j] and a[j] == b[i]
+        return False
+    longer, shorter = (a, b) if len(a) > len(b) else (b, a)
+    i = j = edits = 0
+    while i < len(longer) and j < len(shorter):
+        if longer[i] == shorter[j]:
+            i += 1
+            j += 1
+        else:
+            edits += 1
+            if edits > 1:
+                return False
+            i += 1
+    return True
+
+
+def _fuzzy_book_candidates(query_tokens, subject="", kinds=("book",), source_id=None,
+                           source_ids=None, exclude_ct=None, only_ct=None, minimum_coverage=1):
+    """بحث احتياطي تقاربي داخل كتب محددة فقط؛ لا يقرأ مصادر الدردشة أو سجلات الطلاب."""
+    if "book" not in kinds or (not subject and source_ids is None and not source_id):
+        return []
+    sql = (
+        "SELECT c.rowid rid,c.raw raw,c.norm norm,c.page page,c.subject subject,"
+        "c.source_id sid,s.title title,s.kind kind,s.year year,"
+        "s.pages source_pages,s.round round,2.0 sc "
+        "FROM chunks c JOIN sources s ON s.id=c.source_id "
+        "WHERE s.kind IN (" + ",".join("?" * len(kinds)) + ")"
+    )
+    params = list(kinds)
+    if subject:
+        sql += " AND c.subject=?"
+        params.append(subject)
+    if source_id:
+        sql += " AND c.source_id=?"
+        params.append(int(source_id))
+    if source_ids is not None:
+        if not source_ids:
+            return []
+        sql += " AND c.source_id IN (" + ",".join("?" * len(source_ids)) + ")"
+        params.extend(int(value) for value in source_ids)
+    if _CM.get("ok") and only_ct:
+        sql += " AND c.rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN (" + ",".join("?" * len(only_ct)) + "))"
+        params.extend(only_ct)
+    if _CM.get("ok") and exclude_ct:
+        sql += " AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN (" + ",".join("?" * len(exclude_ct)) + "))"
+        params.extend(exclude_ct)
+    sql += " ORDER BY c.rowid DESC LIMIT 5000"
+    try:
+        with db() as con:
+            rows = [dict(row) for row in con.execute(sql, params)]
+    except sqlite3.OperationalError as exc:
+        log.warning("fuzzy textbook fallback failed: %s", exc)
+        return []
+
+    found = {}
+    for row in rows:
+        candidate_tokens = set((row.get("norm") or "").split())
+        coverage = 0
+        used_fuzzy = False
+        for query_token in query_tokens:
+            if query_token in candidate_tokens or any(
+                token.startswith(query_token) for token in candidate_tokens if len(query_token) >= 3
+            ):
+                coverage += 1
+                continue
+            if any(_token_edit_close(query_token, token) for token in candidate_tokens):
+                coverage += 1
+                used_fuzzy = True
+        if not used_fuzzy or coverage < minimum_coverage:
+            continue
+        row["cov"] = coverage
+        row["qn"] = len(query_tokens)
+        row["fuzzy_match"] = True
+        key = (row.get("sid"), row.get("page"), row.get("norm") or "", row.get("raw") or "")
+        previous = found.get(key)
+        if previous is None or coverage > previous["cov"]:
+            found[key] = row
+    return list(found.values())
+
+
 def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exclude_ct=None, only_ct=None, source_ids=None):
     qt = list(dict.fromkeys(tokens(question)))[:10]
     if not qt: return []
@@ -1370,7 +1463,23 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
         cov = sum(1 for q in qt if q in ctoks or any(c.startswith(q) for c in ctoks if len(q) >= 3))
         if cov >= need:
             r["cov"] = cov; r["qn"] = len(qt); good.append(r)
-    good.sort(key=lambda r: (-r["cov"], r["sc"]))
+    # If exact retrieval only partially covers the question, scan only the
+    # already-selected student book(s) for one-character OCR/spelling variants.
+    best_exact_coverage = max((int(hit.get("cov", 0) or 0) for hit in good), default=0)
+    if best_exact_coverage < len(qt) and "book" in kinds and (source_ids is not None or sub or source_id):
+        fuzzy_hits = _fuzzy_book_candidates(
+            qt, subject=sub, kinds=kinds, source_id=source_id,
+            source_ids=source_ids, exclude_ct=exclude_ct, only_ct=only_ct,
+            minimum_coverage=need,
+        )
+        by_rid = {hit.get("rid"): hit for hit in good}
+        for hit in fuzzy_hits:
+            rid = hit.get("rid")
+            previous = by_rid.get(rid)
+            if previous is None or int(hit.get("cov", 0) or 0) > int(previous.get("cov", 0) or 0):
+                by_rid[rid] = hit
+        good = list(by_rid.values())
+    good.sort(key=lambda r: (-r["cov"], float(r.get("sc", 0) or 0)))
     return good[:limit]
 
 SIXTH_SCIENTIFIC_SUBJECTS = frozenset((
