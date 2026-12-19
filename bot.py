@@ -986,7 +986,18 @@ def clean_title(t):
 # ── أنواع المقاطع والفصول ──
 _BIDI = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _OPT_LINE = re.compile(r"^\s*[\(\[]?\s*([أابجدهـ]|[abcd])\s*[\)\]\-–.ـ:]\s*\S", re.I)
-_EX_CUE = re.compile(r"اختر(ي)?\s*(الجواب|الاجابه|الإجابة|الاجابة|الإجابه|العبارة)|اكمل\s+الفراغ|أكمل\s+الفراغ|املأ\s+الفراغ|صح\s+أم\s+خطأ|ضع\s+(علامة|دائرة)|(^|\n)\s*(أسئلة|اسئلة|أسئله|اسئله)\s+الفصل|(^|\n)\s*(التمارين|تمارين)|(^|\n)\s*س\s*\d+\s*[:/\-.]")
+_EX_CUE = re.compile(
+    r"اختر(ي)?\s*(الجواب|الاجابه|الإجابة|الاجابة|الإجابه|العبارة)"
+    r"|[اأإآ]كمل\s+(?:ال)?(?:الفراغ|الفراغات|العبارات|العمودين|الجدول|الجمل)"
+    r"|املأ\s+(?:ال)?(?:الفراغ|الفراغات|الجدول)"
+    r"|اكتب\s+(?:داخل\s+)?القوسين\s+(?:الحرف|رقم)"
+    r"|اكتب\s+(?:ما\s+تعرفه|نبذة\s+مختصرة)\s+عن"
+    r"|قارن\s+بين|علل\s+ما\s+يأتي|رتب\s+(?:العناصر|العبارات|العلماء)"
+    r"|صح\s+أم\s+خطأ|ضع\s+(علامة|دائرة)"
+    r"|(^|\n)\s*(أسئلة|اسئلة|أسئله|اسئله)\s+الفصل"
+    r"|(^|\n)\s*(التمارين|تمارين)"
+    r"|(^|\n)\s*س\s*\d+\s*[:/\-.]"
+)
 _FRONT_CUE = re.compile(r"النواتج\s+التعليمية|المحتويات|(^|\n)\s*الفهرس|مقدمة\s+الكتاب|أهداف\s+الفصل|اهداف\s+الفصل|يتوقع\s+من\s+الطالب|بعد\s+دراسة\s+هذا")
 _OBJ_VERB = re.compile(r"^(يعرف|يبين|يوضح|يذكر|يقارن|يميز|يستنتج|يتعرف|يصف|يفسر|يحسب|يستخدم|يعلل)\b")
 _EXAMPLE = re.compile(r"(^|\n)\s*(مثال|مثــال)\s*\d*")
@@ -996,12 +1007,33 @@ _CHAP_LINE = re.compile(r"^(الفصل|الباب|الوحدة)\s+\S+(?:\s*[/:\-
 def ctype_of(raw):
     t0 = _BIDI.sub("", unicodedata.normalize("NFKC", raw or ""))
     t = t0.replace("\u0640", "")                       # بلا تطويل: «الــــحل» = «الحل»
-    lines0 = [l.strip() for l in t0.split("\n") if l.strip()]
-    if _EX_CUE.search(t0) or _EX_CUE.search(t) or sum(1 for l in lines0 if _OPT_LINE.match(l)) >= 3: return "exercise"   # خيارات «أ ـ ...» تعتمد التطويل فنفحصها على النص الأصلي
-    lines = [l.strip() for l in t.split("\n") if l.strip()]
-    if _FRONT_CUE.search(t) or sum(1 for l in lines if _OBJ_VERB.match(l)) >= 3: return "front"
-    if _EXAMPLE.search(t) and _SOLUTION.search(t): return "example"
+    lines0 = [line.strip() for line in t0.split("\n") if line.strip()]
+    if _FRONT_CUE.search(t):
+        return "front"
+    if _EXAMPLE.search(t) and _SOLUTION.search(t):
+        return "example"
+    if _EX_CUE.search(t0) or _EX_CUE.search(t):
+        return "exercise"
+    option_lines = sum(1 for line in lines0 if _OPT_LINE.match(line))
+    numbered_questions = bool(re.search(r"(^|\n)\s*[0-9٠-٩]+\s*[-.)]", t))
+    answer_marks = bool(re.search(r"\(\s*\)\s*[0-9٠-٩]+|[.…_]{4,}", t))
+    # القوائم التفسيرية (أ، ب، ج) ليست تمارين ما لم تظهر خيارات سؤال واضحة.
+    if option_lines >= 4 and (numbered_questions or answer_marks):
+        return "exercise"
     return "theory"
+
+
+def page_level_ctype(raw):
+    """يصنّف الصفحة كاملة عند وجود عنوان واضح، حتى ترثه بقية مقاطع الصفحة."""
+    t0 = _BIDI.sub("", unicodedata.normalize("NFKC", raw or ""))
+    t = t0.replace("\u0640", "")
+    if _FRONT_CUE.search(t):
+        return "front"
+    if _EX_CUE.search(t0) or _EX_CUE.search(t):
+        return "exercise"
+    if _EXAMPLE.search(t) and _SOLUTION.search(t):
+        return "example"
+    return None
 
 def chapter_of(raw):
     """آخر سطر عنوان فصل/باب/وحدة بالمقطع (مثل «الفصل الاول / الخلية»)، أو None."""
@@ -1013,6 +1045,43 @@ def chapter_of(raw):
     best = re.sub(r"[^\u0600-\u06FFA-Za-z0-9 /:\-–()]", "", best).translate(_AL_MAP)       # يوحّد الهمزات ويحذف الرموز الغريبة
     return re.sub(r"\s+", " ", best).strip() or None
 
+def meta_reclassify_biology_pages():
+    """إعادة تصنيف وسوم كتب الأحياء فقط، دون مسح وسوم بقية المواد."""
+    changed = 0
+    with db() as con:
+        sources = con.execute(
+            "SELECT id FROM sources WHERE subject='biology' AND kind='book' ORDER BY id"
+        ).fetchall()
+        for source in sources:
+            sid = int(source["id"])
+            rows = con.execute(
+                "SELECT c.rowid rid, c.page, c.raw, cm.ctype "
+                "FROM chunks c LEFT JOIN chunk_meta cm ON cm.rid=c.rowid "
+                "WHERE c.source_id=? ORDER BY c.page, c.rowid",
+                (sid,)
+            ).fetchall()
+            pages = {}
+            for row in rows:
+                pages.setdefault(row["page"], []).append(row)
+            updates = []
+            for _page, page_rows in pages.items():
+                page_text = "\n".join(str(row["raw"] or "") for row in page_rows)
+                page_type = page_level_ctype(page_text)
+                for row in page_rows:
+                    if row["ctype"] is None:
+                        continue  # meta_fill handles untagged rows after this migration
+                    target = page_type or ctype_of(row["raw"])
+                    if target != row["ctype"]:
+                        updates.append((target, int(row["rid"])))
+            if updates:
+                con.executemany(
+                    "UPDATE chunk_meta SET ctype=? WHERE rid=?",
+                    updates
+                )
+                changed += len(updates)
+    return changed
+
+
 def meta_init():
     try:
         with db() as con:
@@ -1022,27 +1091,44 @@ def meta_init():
     except Exception: log.exception("meta_init")
 
 def meta_fill(sid=None, batch=400):
-    """يوسم المقاطع التي ما لها وسم (نوعها وفصلها). يرجع عدد ما وسمه."""
+    """يوسم المقاطع التي ما لها وسم، مع الاستفادة من سياق بقية مقاطع الصفحة."""
     if not _CM["ok"]: return 0
     done = 0
-    with db() as con:                                   # وسوم قديمة لمقاطع لم تعد موجودة/تغيّر مصدرها
+    with db() as con:
         con.execute("DELETE FROM chunk_meta WHERE rid NOT IN (SELECT rowid FROM chunks) OR sid != (SELECT source_id FROM chunks WHERE rowid=chunk_meta.rid)")
     while True:
         with db() as con:
-            q = "SELECT rowid rid, source_id sid, raw FROM chunks WHERE rowid NOT IN (SELECT rid FROM chunk_meta)"
+            q = "SELECT rowid rid, source_id sid, page, raw FROM chunks WHERE rowid NOT IN (SELECT rid FROM chunk_meta)"
             args = []
             if sid is not None: q += " AND source_id=?"; args.append(int(sid))
             rows = con.execute(q + " ORDER BY source_id, rowid LIMIT ?", args + [batch]).fetchall()
             if not rows: break
             carry = {}
+            page_types = {}
             out = []
-            for r in rows:
-                s = r["sid"]
-                if s not in carry:
-                    pr = con.execute("SELECT chapter FROM chunk_meta WHERE sid=? AND rid<? AND chapter IS NOT NULL ORDER BY rid DESC LIMIT 1", (s, r["rid"])).fetchone()
-                    carry[s] = pr["chapter"] if pr else None
-                ch = chapter_of(r["raw"]) or carry[s]; carry[s] = ch
-                out.append((r["rid"], s, ctype_of(r["raw"]), ch))
+            for row in rows:
+                source_id = row["sid"]
+                if source_id not in carry:
+                    previous = con.execute(
+                        "SELECT chapter FROM chunk_meta WHERE sid=? AND rid<? AND chapter IS NOT NULL ORDER BY rid DESC LIMIT 1",
+                        (source_id, row["rid"])
+                    ).fetchone()
+                    carry[source_id] = previous["chapter"] if previous else None
+                page_key = (source_id, row["page"])
+                if page_key not in page_types:
+                    if row["page"] is None:
+                        page_text = row["raw"] or ""
+                    else:
+                        page_rows = con.execute(
+                            "SELECT raw FROM chunks WHERE source_id=? AND page=? ORDER BY rowid",
+                            page_key
+                        ).fetchall()
+                        page_text = "\n".join(str(item["raw"] or "") for item in page_rows)
+                    page_types[page_key] = page_level_ctype(page_text)
+                chunk_type = page_types[page_key] or ctype_of(row["raw"])
+                chapter = chapter_of(row["raw"]) or carry[source_id]
+                carry[source_id] = chapter
+                out.append((row["rid"], source_id, chunk_type, chapter))
             con.executemany("INSERT OR REPLACE INTO chunk_meta(rid,sid,ctype,chapter) VALUES(?,?,?,?)", out)
             done += len(out)
         if len(rows) < batch: break
@@ -1057,13 +1143,16 @@ def titles_fix():
                 if nt != r["title"]: con.execute("UPDATE sources SET title=? WHERE id=?", (nt, r["id"]))
     except Exception: log.exception("titles_fix")
 
-META_VER = "2"
+META_VER = "3"
 def brain_boot():
     try:
         meta_init(); titles_fix()
-        if qcfg("meta_ver", "") != META_VER:                   # منطق التصنيف تغيّر: نعيد وسم كل المقاطع
-            with db() as con: con.execute("DELETE FROM chunk_meta")
+        if qcfg("meta_ver", "") != META_VER:
+            # ترقية مستهدفة: نصلح وسوم كتب الأحياء فقط، ولا نمسح وسوم بقية المواد.
+            changed = meta_reclassify_biology_pages()
             qcfg_set("meta_ver", META_VER)
+            if changed:
+                log.info("🧠 صححتُ تصنيف %d مقطعاً من كتب الأحياء", changed)
         n = meta_fill()
         if n: log.info("🧠 وسمتُ %d مقطعاً (النوع والفصل)", n)
     except Exception: log.exception("brain_boot")
