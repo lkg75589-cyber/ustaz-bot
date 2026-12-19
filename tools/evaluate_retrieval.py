@@ -85,10 +85,20 @@ def validate_cases(cases: list[dict]) -> None:
             raise ValueError(f"{case_id}: review.reviewed_on must be an ISO date") from exc
 
 
+def normalize_edition(value: object) -> str:
+    """Compare edition ranges with the ending year stored by the live source index."""
+    text = normalize(value)
+    years = [int(year) for year in re.findall(r"(?<!\\d)(20\\d{2})(?!\\d)", text)]
+    return f"year:{max(years)}" if years else text
+
+
 def _is_correct_hit(hit: dict, source: dict) -> bool:
+    # search_chunks() returns sources.year, not an edition string. Accept that
+    # exact live result shape as well as offline fixtures using "edition".
+    hit_edition = hit.get("edition") or hit.get("year") or ""
     return (
         normalize(hit.get("title")) == normalize(source["title"])
-        and normalize(hit.get("edition")) == normalize(source["edition"])
+        and normalize_edition(hit_edition) == normalize_edition(source["edition"])
         and normalize_page(hit.get("page")) == normalize_page(source["page"])
     )
 
