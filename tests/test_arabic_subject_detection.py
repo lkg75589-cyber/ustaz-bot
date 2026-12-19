@@ -141,7 +141,7 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
     def test_ph_is_matched_as_a_standalone_chemistry_symbol(self):
         detect = self.helpers["guess_subject"]
         self.assertEqual(detect("احسب قيمة pH للمحلول"), "chemistry")
-        self.assertIsNone(detect("اشرح physics"))
+        self.assertIsNone(detect("ما معنى كلمة phone في اللغة؟"))
 
     def test_ambiguous_question_does_not_force_a_subject(self):
         self.assertIsNone(self.helpers["guess_subject"]("اشرح هذا الموضوع"))
