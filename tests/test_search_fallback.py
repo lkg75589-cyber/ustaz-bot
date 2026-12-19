@@ -90,6 +90,19 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.assertEqual(hits[0]["page"], 401)
         self.assertEqual(hits[0]["cov"], 2)
 
+    def test_identical_fragments_on_same_page_are_deduplicated_before_ranking(self):
+        self.connection.executemany(
+            "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
+            [
+                (f"نسخة مكررة رقم {index}", "shared topic", 402, "biology", 1)
+                for index in range(12)
+            ],
+        )
+        hits = self.search("shared topic", limit=5)
+        same_page = [hit for hit in hits if hit["page"] == 402]
+        self.assertEqual(len(same_page), 1)
+        self.assertEqual(same_page[0]["cov"], 2)
+
     def test_fallback_still_respects_requested_subject(self):
         self.connection.execute(
             "INSERT INTO chunks(raw, norm, page, subject, source_id) VALUES (?, ?, ?, ?, ?)",
