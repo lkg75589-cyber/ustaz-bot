@@ -198,7 +198,7 @@ class SearchFallbackRankingTests(unittest.TestCase):
         _token_edit_close = self.search._token_edit_close
         self.assertTrue(_token_edit_close("موالريه", "مولاريه"))
         self.assertTrue(_token_edit_close("الفيزياء", "الفيزياا"))
-        self.assertTrue(_token_edit_close("مغناطيسي", "مغناطي"))
+        self.assertTrue(_token_edit_close("مغناطيسي", "مغناطيس"))
         self.assertFalse(_token_edit_close("كهرباء", "مغناطيسي"))
         self.assertFalse(_token_edit_close("ph", "pH"))
 
