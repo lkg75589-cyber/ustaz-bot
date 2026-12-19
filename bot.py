@@ -995,11 +995,11 @@ def page_quality_flags(text):
         flags.append("replacement_characters")
     controls = sum(
         1 for ch in value
-        if (ord(ch) < 32 and ch not in "\\n\\r\\t") or 0x7f <= ord(ch) <= 0x9f
+        if (ord(ch) < 32 and ch not in "\n\r\t") or 0x7f <= ord(ch) <= 0x9f
     )
     if controls >= 3:
         flags.append("control_characters")
-    lines = [re.sub(r"\\s+", " ", line).strip() for line in value.splitlines()]
+    lines = [re.sub(r"\s+", " ", line).strip() for line in value.splitlines()]
     lines = [line for line in lines if len(line) >= 18]
     if lines:
         counts = collections.Counter(lines)
