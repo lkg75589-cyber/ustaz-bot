@@ -126,9 +126,8 @@ class QuestionTraceTests(unittest.TestCase):
         persisted = question_trace._PATH.read_text(encoding="utf-8")
 
         self.assertNotIn(secret, __import__("json").dumps(row, ensure_ascii=False))
-        # Reads are now side-effect free: legacy values are redacted in memory,
-        # while the one-time migration is handled separately from hot trace events.
-        self.assertIn(secret, persisted)
+        self.assertNotIn(secret, persisted)
+        self.assertIn("[REDACTED]", persisted)
 
     def test_user_biology_question_is_preserved_in_real_trace_shape(self):
         question = "عرف جهاز كولجي"
