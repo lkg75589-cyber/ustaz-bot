@@ -6429,7 +6429,7 @@ def sync_official_sixth_books(chat_id, import_books=False, only_subject=""):
                 log.exception("official book sync %s", item["title"])
                 with db() as con:
                     con.execute(
-                        "UPDATE book_sync_jobs SET status='error',last_error=?,updated_at=? WHERE drive_id=? AND status!='complete'",
+                        "UPDATE book_sync_jobs SET status='error',last_error=?,updated_at=? WHERE drive_id=? AND status NOT IN ('complete','needs_ocr')",
                         (msg, now_iso(), str(item["drive_id"]))
                     )
                 results.append("⚠️ " + item["title"] + ": " + msg)
