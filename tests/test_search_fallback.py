@@ -48,7 +48,9 @@ def load_search_chunks(connection, use_fts=False):
         "SUBJECTS": {"biology": {}, "chemistry": {}},
     }
     exec(compile(module, str(SOURCE), "exec"), namespace)
-    return namespace["search_chunks"]
+    search = namespace["search_chunks"]
+    search._token_edit_close = namespace["_token_edit_close"]
+    return search
 
 
 class SearchFallbackRankingTests(unittest.TestCase):
@@ -193,11 +195,10 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_one_edit_match_supports_substitution_insertion_and_transposition(self):
-        from bot import _token_edit_close
+        _token_edit_close = self.search._token_edit_close
         self.assertTrue(_token_edit_close("موالريه", "مولاريه"))
         self.assertTrue(_token_edit_close("الفيزياء", "الفيزياا"))
-        self.assertTrue(_token_edit_close("مغناطيسي", "مغناطي")
-        )
+        self.assertTrue(_token_edit_close("مغناطيسي", "مغناطي"))
         self.assertFalse(_token_edit_close("كهرباء", "مغناطيسي"))
         self.assertFalse(_token_edit_close("ph", "pH"))
 
