@@ -12013,53 +12013,85 @@ def tunnel_loop():
 # ═══════════════════════════════════════════════════════════════════
 
 # ── تحديث تلقائي من GitHub: يسحب main.py و index.html ويعيد التشغيل إذا تغيّرا ──
-GH_MAIN = _env("GITHUB_MAIN_FILE") or os.path.basename(os.path.abspath(__file__))     # اسم ملف البوت بالمستودع (افتراضياً نفس اسم الملف اللي يشتغل)
-GH_FILES = ((GH_MAIN, os.path.abspath(__file__)), ("index.html", os.path.join(APP_DIR, "index.html")),
-            # Keep the private trace helper in sync too; it is imported at startup and needs a restart after download.
-            ("tools/question_trace.py", os.path.join(APP_DIR, "tools", "question_trace.py")),
-            ("world.js", os.path.join(STATIC_DIR, "world.js")), ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")), ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")), ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")), ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")), ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")), ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")), ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")))
-GH_OPTIONAL = {"world.js", "atlas.png", "atlas.json", "stickers.webp", "stickers.json", "icon-192.png", "icon-512.png", "icon-maskable.png"}
+GH_MAIN = _env("GITHUB_MAIN_FILE") or os.path.basename(os.path.abspath(__file__))
+if os.path.basename(GH_MAIN) != GH_MAIN or not GH_MAIN.endswith(".py"):
+    raise RuntimeError("GITHUB_MAIN_FILE must be a repository-root Python filename")
+GH_FILES = (
+    (GH_MAIN, os.path.abspath(__file__)),
+    ("index.html", os.path.join(APP_DIR, "index.html")),
+    ("tools/question_trace.py", os.path.join(APP_DIR, "tools", "question_trace.py")),
+    ("tools/export_dashboard_metrics.py", os.path.join(APP_DIR, "tools", "export_dashboard_metrics.py")),
+    ("tools/publish_dashboard_metrics.py", os.path.join(APP_DIR, "tools", "publish_dashboard_metrics.py")),
+    ("tools/pdf_books_to_json.py", os.path.join(APP_DIR, "tools", "pdf_books_to_json.py")),
+    ("world.js", os.path.join(STATIC_DIR, "world.js")),
+    ("atlas.png", os.path.join(STATIC_DIR, "atlas.png")),
+    ("atlas.json", os.path.join(STATIC_DIR, "atlas.json")),
+    ("stickers.webp", os.path.join(STATIC_DIR, "stickers.webp")),
+    ("stickers.json", os.path.join(STATIC_DIR, "stickers.json")),
+    ("icon-192.png", os.path.join(STATIC_DIR, "icons", "icon-192.png")),
+    ("icon-512.png", os.path.join(STATIC_DIR, "icons", "icon-512.png")),
+    ("icon-maskable.png", os.path.join(STATIC_DIR, "icons", "icon-maskable.png")),
+)
+GH_OPTIONAL = {
+    "world.js", "atlas.png", "atlas.json", "stickers.webp", "stickers.json",
+    "icon-192.png", "icon-512.png", "icon-maskable.png",
+}
+
+
 def _gh_hdr():
     h = {"User-Agent": "teacher-bot-updater"}
-    if GH_TOKEN: h["Authorization"] = f"token {GH_TOKEN}"
+    if GH_TOKEN:
+        h["Authorization"] = f"token {GH_TOKEN}"
     return h
 
-def _gh_names():
-    r = requests.get(f"https://api.github.com/repos/{GH_REPO}/contents/", params={"ref": GH_BRANCH}, headers=_gh_hdr(), timeout=25)
-    if r.status_code != 200: raise RuntimeError(f"قائمة المستودع: HTTP {r.status_code}")
-    return [x["name"] for x in r.json() if x.get("type") == "file"]
 
-def _gh_find(name):
-    """إذا اسم الملف ما طابق ما بالمستودع (مثلاً main-23.py) نختار أقرب ملف من نفس النوع."""
-    names = _gh_names(); ext = os.path.splitext(name)[1]
-    if name in names: return name
-    same = [n for n in names if n.endswith(ext) and n not in ("requirements.txt",)]
-    stem = os.path.splitext(name)[0].lower()
-    pick = [n for n in same if n.lower().startswith(stem.split("-")[0])] or same
-    if len(pick) == 1: return pick[0]
-    pick.sort(key=lambda n: [int(x) if x.isdigit() else 0 for x in re.split(r"(\d+)", n)], reverse=True)   # أحدث رقم (main-24 قبل main-23)
-    if pick: return pick[0]
-    raise RuntimeError(f"ما لقيت ملف {ext} بالمستودع")
+def _gh_resolve_revision():
+    """Resolve a branch/tag to one immutable commit SHA for the whole update."""
+    ref = str(GH_BRANCH or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+        return ref.lower()
+    if not ref or ref.startswith("-"):
+        raise RuntimeError("GITHUB_BRANCH must be a branch, tag, or full commit SHA")
+    url = f"https://api.github.com/repos/{GH_REPO}/commits/{ref}"
+    response = requests.get(url, headers=_gh_hdr(), timeout=25)
+    if response.status_code != 200:
+        raise RuntimeError(f"تعذر تثبيت نسخة التحديث {ref}: HTTP {response.status_code}")
+    payload = response.json()
+    sha = payload.get("sha") if isinstance(payload, dict) else ""
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+        raise RuntimeError("GitHub لم يُرجع commit SHA صالحاً لمرجع التحديث")
+    return sha.lower()
 
-def _gh_get(name):
-    url = f"https://raw.githubusercontent.com/{GH_REPO}/{GH_BRANCH}/{name}"
-    r = requests.get(url, headers=_gh_hdr(), timeout=25)
-    if r.status_code == 404:
-        alt = _gh_find(name)
-        if alt != name: r = requests.get(f"https://raw.githubusercontent.com/{GH_REPO}/{GH_BRANCH}/{alt}", headers=_gh_hdr(), timeout=25); name = alt
-    if r.status_code != 200: raise RuntimeError(f"{name}: HTTP {r.status_code}")
-    return r.content
+
+def _gh_get(name, revision):
+    """Fetch only an explicitly allow-listed path from the pinned commit."""
+    allowed_paths = {repo_path for repo_path, _local_path in GH_FILES}
+    if name not in allowed_paths:
+        raise RuntimeError(f"ملف التحديث غير موجود في القائمة البيضاء: {name}")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(revision or "")):
+        raise RuntimeError("رفض تنزيل ملف تحديث دون commit SHA ثابت")
+    url = f"https://raw.githubusercontent.com/{GH_REPO}/{revision}/{name}"
+    response = requests.get(url, headers=_gh_hdr(), timeout=25)
+    if response.status_code != 200:
+        # Never substitute a different file when an exact path is missing.
+        raise RuntimeError(f"{name}@{revision[:12]}: HTTP {response.status_code}")
+    return response.content
+
 
 UPDATE_VALIDATION = []
-
+UPDATE_SOURCE_SHA = ""
 def selfupdate(force=False):
     """يرجع قائمة الملفات التي تغيّرت (وطبّقها) أو [] ."""
-    global UPDATE_VALIDATION
+    global UPDATE_VALIDATION, UPDATE_SOURCE_SHA
     UPDATE_VALIDATION = []
+    UPDATE_SOURCE_SHA = ""
     if not GH_REPO: return None
+    update_revision = _gh_resolve_revision()
+    UPDATE_SOURCE_SHA = update_revision
+    UPDATE_VALIDATION.append("تم تثبيت نسخة المصدر: " + update_revision)
     new = {}
     for name, path in GH_FILES:
-        try: data = _gh_get(name)
+        try: data = _gh_get(name, update_revision)
         except Exception:
             if name in GH_OPTIONAL: continue
             raise
