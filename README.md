@@ -43,6 +43,9 @@
 | `WEBAPP_URL` | رابط HTTPS للتطبيق المصغّر |
 | `PORT` | منفذ خادم الويب؛ الافتراضي `8080` |
 | `DATABASE_PATH` | مسار قاعدة البيانات؛ افتراضياً `teacher_bot.sqlite3` |
+| `DB_LOCK_METRICS_ENABLED` | تفعيل قياس انتظار/إمساك قفل SQLite فقط؛ افتراضياً `0` |
+| `DB_LOCK_WARN_WAIT_MS` | تحذير عند تجاوز انتظار القفل؛ الافتراضي 200ms |
+| `DB_LOCK_WARN_HOLD_MS` | تحذير عند تجاوز مدة إمساك القفل؛ الافتراضي 500ms |
 | `GITHUB_REPO` | المستودع بصيغة `owner/repo` لتفعيل التحديث الذاتي |
 | `GITHUB_BRANCH` | فرع التحديث؛ الافتراضي `main` |
 | `GITHUB_TOKEN` | مطلوب فقط للمستودع الخاص، وبصلاحية Contents: Read-only |
