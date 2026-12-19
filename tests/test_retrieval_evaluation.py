@@ -64,6 +64,11 @@ class RetrievalEvaluationTests(unittest.TestCase):
         self.assertEqual(report["recall_at_1"], 1.0)
         self.assertEqual(report["mrr"], 1.0)
 
+    def test_edition_year_range_uses_last_year(self):
+        from tools.evaluate_retrieval import normalize_edition
+        self.assertEqual(normalize_edition("2026-2027"), "year:2027")
+        self.assertEqual(normalize_edition(2027), "year:2027")
+
     def test_live_search_result_wrong_year_does_not_match_edition(self):
         report = evaluate([case("q1", page=62)], [
             {"case_id": "q1", "hits": [
