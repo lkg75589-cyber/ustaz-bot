@@ -335,9 +335,12 @@ _SUBJ_WORDS |= {t for v in SUBJECTS.values() for t in tokens(v["name"])}
 def guess_subject(text):
     t = ar_norm(text)
     # Match complete words/phrases, not arbitrary substrings (e.g. "ph" in "physics").
+    # Also accept the common Arabic definite article when a keyword is stored bare.
     for key, kws in _SUBJ_KW:
-        if any(re.search(r"(?<!\w)" + re.escape(kw) + r"(?!\w)", t) for kw in kws):
-            return key
+        for kw in kws:
+            article = "" if kw.startswith("ال") else r"(?:ال)?"
+            if re.search(r"(?<!\w)" + article + re.escape(kw) + r"(?!\w)", t):
+                return key
     return None
 
 def subject_key(s):
