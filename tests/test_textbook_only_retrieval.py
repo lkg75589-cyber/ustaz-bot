@@ -479,6 +479,26 @@ class CurriculumScopeClaimRetryGuardTests(unittest.TestCase):
         self.assertGreaterEqual(body.count("guard_unverified_curriculum_claim(ans)"), 3)
         self.assertIn("أزيل ادعاء غير مسند من جواب مشابه محفوظ", body)
 
+    def test_exact_cache_hit_is_sanitized_before_returning(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        node = next(
+            item for item in tree.body
+            if isinstance(item, ast.FunctionDef) and item.name == "_ask_one"
+        )
+        cache_hit = next(
+            item for item in ast.walk(node)
+            if isinstance(item, ast.If)
+            and isinstance(item.test, ast.Name)
+            and item.test.id == "got"
+        )
+        hit_body = ast.get_source_segment(source, cache_hit)
+        guard_at = hit_body.index("guard_unverified_curriculum_claim(ans)")
+        return_at = hit_body.index("return ans, hits")
+        self.assertIn("ans = guarded", hit_body)
+        self.assertLess(guard_at, return_at)
+
+
     def test_profile_v7_invalidates_old_curriculum_cache(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn(
