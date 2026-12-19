@@ -323,7 +323,7 @@ _SUBJ_KW = [
         "مبتدا وخبر", "اسم فاعل", "اسم مفعول",
     ]),
     ("english", ["انكليزي", "انجليزي", "english"]),
-    ("islamic", ["اسلاميه", "اسلامي", "فقه", "قران", "حديث"]),
+    ("islamic", ["اسلاميه", "اسلامي", "فقه", "قران", "قرآنية", "سورة قرآنية", "حديث"]),
     ("french", ["فرنسي", "فرنساوي", "french", "francais"]),
     ("history", ["تاريخ", "history"]),
     ("geography", ["جغرافيه", "جغرافية", "geography"]),
@@ -334,12 +334,13 @@ _SUBJ_WORDS |= {t for v in SUBJECTS.values() for t in tokens(v["name"])}
 
 def guess_subject(text):
     t = ar_norm(text)
-    # Match complete words/phrases, not arbitrary substrings (e.g. "ph" in "physics").
-    # Also accept the common Arabic definite article when a keyword is stored bare.
+    # Match complete words/phrases; tolerate common attached Arabic proclitics
+    # and the definite article without matching arbitrary substrings.
     for key, kws in _SUBJ_KW:
         for kw in kws:
             article = "" if kw.startswith("ال") else r"(?:ال)?"
-            if re.search(r"(?<!\w)" + article + re.escape(kw) + r"(?!\w)", t):
+            pattern = r"(?<!\w)(?:[وفبكل])?" + article + re.escape(kw) + r"(?!\w)"
+            if re.search(pattern, t):
                 return key
     return None
 
