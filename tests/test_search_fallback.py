@@ -179,6 +179,17 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.assertEqual(hits[0]["page"], 12)
         self.assertTrue(hits[0]["fuzzy_match"])
 
+    def test_fuzzy_fallback_requires_explicit_eligible_book_ids(self):
+        self.connection.execute(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            ("تركيز الموالرية", "تركيز موالريه", 12, "biology", 1),
+        )
+        # Subject-only search is not sufficient: old editions could still exist for that subject.
+        hits = self.search(
+            "موالريه", subject="biology", limit=5, kinds=("book",)
+        )
+        self.assertEqual(hits, [])
+
     def test_fuzzy_fallback_never_reads_a_different_book_or_subject(self):
         self.connection.execute(
             "INSERT INTO sources(id,title,kind,year,pages,round) VALUES (2,'كتاب الكيمياء','book',2027,288,'')"
