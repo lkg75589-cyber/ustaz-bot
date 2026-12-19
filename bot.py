@@ -3519,8 +3519,27 @@ def _record_dashboard_event(result=None, failed=False):
             "error": "error" if failed else "ok",
         }
         decision = "error" if failed else ("answered" if stages["answer"] == "ok" else "review_required")
-        row = {"decision": decision, "stage_status": stages,
-               "provider_status": {"model": stages["model"]}}
+        intent = "study" if from_image else classify_intent(question)
+        if meta.get("kind") == "chat":
+            intent = "chat"
+        elif intent not in {"study", "follow"}:
+            intent = "study"
+        resolved_subject = str(meta.get("subject") or subject or "").strip()
+        indexed_year = meta.get("indexed_year")
+        if not indexed_year:
+            indexed_year = next((
+                hit.get("year") for hit in hits
+                if isinstance(hit, dict) and hit.get("year")
+            ), 0)
+        row = {
+            "decision": decision,
+            "stage_status": stages,
+            "provider_status": {"model": stages["model"]},
+            "intent": intent,
+            "cache_hit": bool(cached),
+            "subject_resolved": bool(resolved_subject and resolved_subject != "general"),
+            "indexed_year": int(indexed_year) if str(indexed_year or "").isdigit() else 0,
+        }
         target = Path(_DASHBOARD_METRICS_PATH)
         target.parent.mkdir(parents=True, exist_ok=True)
         with _DASHBOARD_METRICS_LOCK:
@@ -3862,7 +3881,7 @@ def _ask_one(uid, question, subject="", chat_id=0, channel="telegram", name="", 
     if generic and ck and hits and len(ans) >= 80: cache_put(ck, subject, question, ans, hits)
     if generic and ck and hits and len(ans) >= 80:
         _trace_event("cache_store", "حفظ جواب موثّق لإعادة الاستخدام", "ok", "تم حفظ الجواب بعد اجتياز شرط المصادر.")
-    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
+    _META.v = {"kind": kind, "q": question, "prov": prov, "ck": ck, "fk": fk, "subject": subject, "indexed_year": indexed_year, "hits": [_hit_ref(h) for h in (hits or [])], "provider_attempts": list(getattr(_LAST, "trace_attempts", []) or [])}
     if save:
         db_save_message(uid, "user", shown or question, src, chat_id)
         db_save_message(uid, "assistant", ans, src, chat_id)
