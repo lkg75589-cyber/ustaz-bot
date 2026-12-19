@@ -57,8 +57,8 @@ class QuestionTraceAppendOnceTests(unittest.TestCase):
         path = question_trace._PATH
         now = time.time()
         path.write_text(
-            json.dumps({"id": "Q-expired", "ts": now - question_trace._RETENTION - 10}) + "\\n"
-            + json.dumps({"id": "Q-recent", "ts": now}) + "\\n",
+            json.dumps({"id": "Q-expired", "ts": now - question_trace._RETENTION - 10}) + "\n"
+            + json.dumps({"id": "Q-recent", "ts": now}) + "\n",
             encoding="utf-8",
         )
         question_trace._LAST_PRUNE_MONOTONIC = time.monotonic() - question_trace._PRUNE_INTERVAL_SECONDS - 1
