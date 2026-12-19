@@ -336,7 +336,7 @@ def guess_subject(text):
     t = ar_norm(text)
     # Match complete words/phrases, not arbitrary substrings (e.g. "ph" in "physics").
     for key, kws in _SUBJ_KW:
-        if any(re.search(r"(?<!\\w)" + re.escape(kw) + r"(?!\\w)", t) for kw in kws):
+        if any(re.search(r"(?<!\w)" + re.escape(kw) + r"(?!\w)", t) for kw in kws):
             return key
     return None
 
