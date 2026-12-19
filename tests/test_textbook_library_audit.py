@@ -32,7 +32,7 @@ class TextbookLibraryAuditTests(unittest.TestCase):
             );
             INSERT INTO sources VALUES
                 (1, 'كتاب الكيمياء 2027', 'book', 'chemistry', 2027, 200, 2),
-                (2, 'كتاب الفيزياء 2027', 'book', 'physics', 2027, 240, 2),
+                (2, 'كتاب الفيزياء 2027', 'book', 'physics', 2027, 240, 3),
                 (3, 'كتاب الأحياء 2027', 'book', 'biology', 2027, 300, 0),
                 (4, 'ملزمة فيزياء', 'mulzama', 'physics', 2027, 50, 1);
             INSERT INTO chunks VALUES
