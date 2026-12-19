@@ -1324,11 +1324,9 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
             sql += f" GROUP BY c.source_id,c.page,c.norm,c.raw ORDER BY ({rank_sql}) DESC, MIN(c.rowid) DESC LIMIT 400"
             params.extend(f"%{t}%" for t in qt)
         else:
-            inner = (
-                "SELECT MIN(rid) rid, MIN(raw) raw, norm, page, subject, source_id, MIN(sc) sc "
-                "FROM (SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc "
-                "FROM chunks WHERE chunks MATCH ?"
-            )
+            # BM25 must stay in the top-level FTS SELECT. Retrieve a wider ranked
+            # candidate pool, then remove exact duplicates in Python below.
+            inner = "SELECT rowid rid, raw, norm, page, subject, source_id, bm25(chunks) sc FROM chunks WHERE chunks MATCH ?"
             params = [fts]
             if sub: inner += " AND subject=?"; params.append(sub)
             if kinds: inner += f" AND source_id IN (SELECT id FROM sources WHERE kind IN ({','.join('?' * len(kinds))}))"; params += list(kinds)
@@ -1338,10 +1336,25 @@ def search_chunks(question, subject="", limit=5, kinds=None, source_id=None, exc
                 inner += f" AND source_id IN ({','.join('?' * len(source_ids))})"; params.extend(int(value) for value in source_ids)
             if _CM["ok"] and only_ct: inner += f" AND rowid IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(only_ct))}))"; params += list(only_ct)
             if _CM["ok"] and exclude_ct: inner += f" AND rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN ({','.join('?' * len(exclude_ct))}))"; params += list(exclude_ct)
-            inner += ") GROUP BY source_id,page,norm,raw ORDER BY sc LIMIT 60"
+            inner += " ORDER BY sc LIMIT 400"
             sql = f"SELECT c.rid rid, c.raw raw, c.norm norm, c.page page, c.subject subject, c.source_id sid, s.title title, s.kind kind, s.year year, s.pages source_pages, s.round round, c.sc sc FROM ({inner}) c JOIN sources s ON s.id=c.source_id ORDER BY c.sc"
         try:
-            with db() as con: return [dict(r) for r in con.execute(sql, params)]
+            with db() as con:
+                result = [dict(r) for r in con.execute(sql, params)]
+            if HAS_FTS and result:
+                # Collapse only byte-identical passages from the same source/page.
+                # Distinct raw passages with equal normalized tokens must remain.
+                unique = {}
+                for hit in result:
+                    key = (
+                        hit.get("sid"), hit.get("page"),
+                        hit.get("norm") or "", hit.get("raw") or "",
+                    )
+                    previous = unique.get(key)
+                    if previous is None or float(hit.get("sc", 0) or 0) < float(previous.get("sc", 0) or 0):
+                        unique[key] = hit
+                result = list(unique.values())
+            return result
         except sqlite3.OperationalError as e:
             log.warning("search query failed: %s", e); return []
 
