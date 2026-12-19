@@ -70,6 +70,16 @@ class RetrievalEvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown prediction"):
             evaluate([case("q1")], [{"case_id": "other", "hits": []}])
 
+    def test_defaults_to_held_out_test_split(self):
+        cases = [case("train-case"), case("test-case")]
+        report = evaluate(cases, [
+            {"case_id": "test-case", "hits": [
+                {"title": "كتاب الفيزياء", "edition": "2026-2027", "page": 62}
+            ]}
+        ])
+        self.assertEqual(report["cases"], 1)
+        self.assertEqual(report["recall_at_1"], 1.0)
+
     def test_bad_k_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "between 1 and 20"):
             evaluate([case("q1")], [], k=0)
