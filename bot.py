@@ -6047,13 +6047,12 @@ def _book_sync_job(item):
 
 
 
-def _existing_book_index_issues(source_id, expected_pages):
-    """يفحص فهرس كتاب مكتمل قبل تخطي إعادة الاستيراد."""
-    with db() as con:
-        rows = con.execute(
-            "SELECT page,raw FROM chunks WHERE source_id=? ORDER BY CAST(page AS INTEGER),rowid",
-            (int(source_id),)
-        ).fetchall()
+def _existing_book_index_issues(source_id, expected_pages, con):
+    """يفحص فهرس كتاب مكتمل على اتصال المزامنة الحالي لتجنب إعادة أخذ قفل قاعدة البيانات."""
+    rows = con.execute(
+        "SELECT page,raw FROM chunks WHERE source_id=? ORDER BY CAST(page AS INTEGER),rowid",
+        (int(source_id),)
+    ).fetchall()
     indexed_pages = set()
     suspect_pages = set()
     for row in rows:
@@ -6088,7 +6087,7 @@ def _book_sync_prepare(item):
         if ready:
             expected_pages = int(item["pages"])
             indexed_pages = int(ready["pages"] or 0)
-            quality = _existing_book_index_issues(int(ready["id"]), expected_pages)
+            quality = _existing_book_index_issues(int(ready["id"]), expected_pages, con)
             if (
                 expected_year
                 and int(ready["chunks"] or 0) > 0
