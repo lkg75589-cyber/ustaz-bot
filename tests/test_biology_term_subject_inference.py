@@ -1,4 +1,5 @@
 import ast
+import re
 import unittest
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def load_subject_guess():
             .replace("ة", "ه").replace("ى", "ي")
         )
 
-    namespace = {"ar_norm": ar_norm}
+    namespace = {"ar_norm": ar_norm, "re": re}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["guess_subject"]
 

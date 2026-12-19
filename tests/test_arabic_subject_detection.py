@@ -89,6 +89,73 @@ class ArabicSubjectDetectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(detect(question), expected)
 
+    def test_physics_questions_are_not_misclassified_as_arabic_or_math(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "اشرح قواعد كيرشوف": "physics",
+            "احسب سرعة السيارة نحو الشمال": "physics",
+            "حساب المقاومة المكافئة": "physics",
+            "شنو قانون أوم": "physics",
+            "اشرح التيارات الدوامية": "physics",
+            "وضح قانون فاراداي وقانون لنز": "physics",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_chemistry_concepts_resolve_without_the_subject_name(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "ما هو الرقم الهيدروجيني": "chemistry",
+            "احسب المولارية": "chemistry",
+            "احسب تركيز المحلول": "chemistry",
+            "اشرح الجدول الدوري": "chemistry",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_ambiguous_generic_words_do_not_force_a_subject(self):
+        detect = self.helpers["guess_subject"]
+        for question in ("اشرح قواعد", "نحو الشمال", "احسب", "الحموض الأمينية"):
+            with self.subTest(question=question):
+                self.assertIsNone(detect(question))
+
+    def test_attached_iraqi_clitics_do_not_break_subject_detection(self):
+        detect = self.helpers["guess_subject"]
+        cases = {
+            "سؤال بالكيميا": "chemistry",
+            "ما المقصود بالسيتوبلازم": "biology",
+            "ما المقصود بسرعة الضوء": "physics",
+            "سؤال بالفيزياء": "physics",
+            "ما معنى سورة قرآنية": "islamic",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), expected)
+
+    def test_reaction_rate_is_chemistry_not_physics(self):
+        detect = self.helpers["guess_subject"]
+        for question in (
+            "ما سرعة التفاعل الكيميائي؟",
+            "اشرح تأثير الحرارة على سرعة التفاعل",
+            "احسب ثابت سرعة التفاعل",
+            "ما رتبة التفاعل الكيميائي؟",
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(detect(question), "chemistry")
+
+    def test_physics_speed_terms_remain_specific(self):
+        detect = self.helpers["guess_subject"]
+        self.assertEqual(detect("احسب سرعة السيارة نحو الشمال"), "physics")
+        self.assertEqual(detect("ما المقصود بسرعة الضوء؟"), "physics")
+        self.assertIsNone(detect("ما معنى السرعة؟"))
+
+    def test_ph_is_matched_as_a_standalone_chemistry_symbol(self):
+        detect = self.helpers["guess_subject"]
+        self.assertEqual(detect("احسب قيمة pH للمحلول"), "chemistry")
+        self.assertIsNone(detect("ما معنى كلمة phone في اللغة؟"))
+
     def test_ambiguous_question_does_not_force_a_subject(self):
         self.assertIsNone(self.helpers["guess_subject"]("اشرح هذا الموضوع"))
 
