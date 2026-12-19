@@ -31,21 +31,27 @@ def _trim_rows(rows, now=None):
 
 
 def _read_rows():
-    """Read and sanitize persisted rows without rewriting the whole file."""
+    """Read rows; migrate legacy redactions at most once, never rewrite on normal reads."""
     if not _PATH.exists():
         return []
     rows = []
+    needs_legacy_rewrite = False
     try:
         with _PATH.open("r", encoding="utf-8") as stream:
             for line in stream:
                 try:
                     row = json.loads(line)
                     if isinstance(row, dict):
-                        rows.append(_sanitize_trace_row(row))
+                        clean = _sanitize_trace_row(row)
+                        if clean != row:
+                            needs_legacy_rewrite = True
+                        rows.append(clean)
                 except (ValueError, TypeError):
                     continue
     except OSError:
         return []
+    if needs_legacy_rewrite:
+        _write_rows(rows)
     return rows
 
 def _write_rows(rows):
