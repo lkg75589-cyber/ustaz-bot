@@ -3,10 +3,10 @@ import unittest
 from tools.evaluate_retrieval import evaluate, validate_cases
 
 
-def case(case_id, subject="physics", page=62):
+def case(case_id, subject="physics", page=62, split="test"):
     return {
         "id": case_id,
-        "split": "test",
+        "split": split,
         "subject": subject,
         "grade": "sixth",
         "track": "scientific",
@@ -71,7 +71,7 @@ class RetrievalEvaluationTests(unittest.TestCase):
             evaluate([case("q1")], [{"case_id": "other", "hits": []}])
 
     def test_defaults_to_held_out_test_split(self):
-        cases = [case("train-case"), case("test-case")]
+        cases = [case("train-case", split="train"), case("test-case", split="test")]
         report = evaluate(cases, [
             {"case_id": "test-case", "hits": [
                 {"title": "كتاب الفيزياء", "edition": "2026-2027", "page": 62}
