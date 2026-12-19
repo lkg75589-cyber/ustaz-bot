@@ -315,6 +315,17 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         self.assertIn("_source_add_raw", names)
         self.assertIn("_book_sync_reconcile", names)
 
+    def test_sync_wrapper_does_not_overwrite_needs_ocr_with_generic_error(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn(
+            "WHERE drive_id=? AND status NOT IN ('complete','needs_ocr')",
+            source
+        )
+        node = function_node(module_tree(), "sync_official_sixth_books")
+        body = ast.get_source_segment(source, node)
+        self.assertIn("status='needs_ocr'", source)
+        self.assertIn("status NOT IN ('complete','needs_ocr')", body)
+
     def test_owner_can_check_status_and_request_safe_stop(self):
         node = function_node(module_tree(), "cmd_syncbooks")
         comparisons = {
