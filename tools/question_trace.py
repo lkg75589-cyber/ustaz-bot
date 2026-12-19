@@ -31,7 +31,7 @@ def _trim_rows(rows, now=None):
 
 
 def _read_rows():
-    """Read rows; migrate legacy redactions at most once, never rewrite on normal reads."""
+    """Read and sanitize persisted rows; rewrite only when a legacy row changes."""
     if not _PATH.exists():
         return []
     rows = []
@@ -42,8 +42,10 @@ def _read_rows():
                 try:
                     row = json.loads(line)
                     if isinstance(row, dict):
+                        before = json.dumps(row, ensure_ascii=False, sort_keys=True)
                         clean = _sanitize_trace_row(row)
-                        if clean != row:
+                        after = json.dumps(clean, ensure_ascii=False, sort_keys=True)
+                        if before != after:
                             needs_legacy_rewrite = True
                         rows.append(clean)
                 except (ValueError, TypeError):
@@ -211,7 +213,7 @@ def _append_row(row):
     """Persist one completed trace as one JSONL append."""
     _PATH.parent.mkdir(parents=True, exist_ok=True)
     with _PATH.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\\n")
+        stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def _new_event(key, label, status="ok", detail="", elapsed_ms=None, meta=None, part=None, total=None, seq=0):
