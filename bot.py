@@ -6176,9 +6176,10 @@ def _existing_book_index_issues(source_id, expected_pages, con):
             suspect_pages.add(page_number)
     expected = max(0, int(expected_pages or 0))
     missing_pages = sorted(set(range(1, expected + 1)) - indexed_pages) if expected else []
-    # A few intentionally blank pages can be legitimate; several unaccounted pages cannot.
-    if len(missing_pages) > 2:
-        suspect_pages.update(missing_pages)
+    # Missing pages are not evidence of intentional blanks. Until the importer
+    # records explicitly verified blank pages, every unaccounted page must be
+    # rechecked; otherwise even one omitted content page can leave a stale index.
+    suspect_pages.update(missing_pages)
     return {
         "indexed_pages": len(indexed_pages),
         "missing_pages": missing_pages,
