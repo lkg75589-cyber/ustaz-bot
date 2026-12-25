@@ -1,4 +1,7 @@
 import ast
+import collections
+import re
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -312,6 +315,21 @@ class OfficialSixthBookSyncSafetyTests(unittest.TestCase):
         self.assertIn("_source_add_raw", names)
         self.assertIn("_book_sync_reconcile", names)
 
+    def test_sync_wrapper_does_not_overwrite_needs_ocr_with_generic_error(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn(
+            "WHERE drive_id=? AND status NOT IN ('complete','needs_ocr')",
+            source
+        )
+        node = function_node(module_tree(), "sync_official_sixth_books")
+        body = ast.get_source_segment(source, node)
+        self.assertIn("status='needs_ocr'", source)
+        self.assertIn("status NOT IN ('complete','needs_ocr')", body)
+
+    def test_status_command_explains_books_blocked_on_ocr_quality(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn('"needs_ocr": "صفحات تحتاج OCR صالحاً قبل إكمال الكتاب"', source)
+
     def test_owner_can_check_status_and_request_safe_stop(self):
         node = function_node(module_tree(), "cmd_syncbooks")
         comparisons = {
@@ -369,20 +387,41 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def load_batch_reader(page_texts, vision_keys=None):
+def load_batch_reader(page_texts, vision_keys=None, ocr_result=None, visual_pages=None):
     tree = module_tree()
     node = function_node(tree, "_read_official_book_batch")
+    quality_nodes = [
+        item for item in tree.body
+        if (
+            isinstance(item, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id in {"_MOJI", "_PAGE_PLACEHOLDER"}
+                for target in item.targets
+            )
+        ) or (
+            isinstance(item, ast.FunctionDef)
+            and item.name in {"page_quality_flags", "page_corrupt"}
+        )
+    ]
     calls = {"ocr": 0}
+    visual_pages = set(visual_pages or {
+        index + 1 for index, text in enumerate(page_texts) if not text.strip()
+    })
 
     class FakePage:
-        def __init__(self, text):
+        def __init__(self, text, number):
             self.text = text
+            self.number = number
         def get_text(self, _kind):
             return self.text
+        def get_images(self, full=False):
+            return [("image",)] if self.number in visual_pages else []
+        def get_drawings(self):
+            return []
 
     class FakeDocument:
         def __init__(self, texts):
-            self.pages = [FakePage(x) for x in texts]
+            self.pages = [FakePage(x, i + 1) for i, x in enumerate(texts)]
         def __enter__(self):
             return self
         def __exit__(self, *_args):
@@ -396,12 +435,14 @@ def load_batch_reader(page_texts, vision_keys=None):
 
     def fake_ocr(*_args, **_kwargs):
         calls["ocr"] += 1
-        return [], len(_args[1] if len(_args) > 1 else [])
+        total = len(_args[1]) if len(_args) > 1 else 0
+        return list(ocr_result or []), total
 
     namespace = {
+        "re": re,
+        "collections": collections,
+        "unicodedata": unicodedata,
         "fitz": FakeFitz(),
-        "unicodedata": __import__("unicodedata"),
-        "page_corrupt": lambda _text: False,
         "GEMINI_KEYS": list((vision_keys or {}).get("gemini", [])),
         "MISTRAL_KEYS": list((vision_keys or {}).get("mistral", [])),
         "OPENROUTER_KEYS": list((vision_keys or {}).get("openrouter", [])),
@@ -410,25 +451,124 @@ def load_batch_reader(page_texts, vision_keys=None):
         "_fix_reversed": lambda text: (text, False),
         "_book_sync_checkpoint": lambda: None,
     }
-    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    exec(compile(ast.Module(body=quality_nodes + [node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["_read_official_book_batch"], calls
+
+
+def load_page_quality():
+    tree = module_tree()
+    wanted = {"_MOJI", "_PAGE_PLACEHOLDER", "page_quality_flags", "page_corrupt"}
+    nodes = []
+    for item in tree.body:
+        if isinstance(item, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id in {"_MOJI", "_PAGE_PLACEHOLDER"}
+            for target in item.targets
+        ):
+            nodes.append(item)
+        elif isinstance(item, ast.FunctionDef) and item.name in {
+            "page_quality_flags", "page_corrupt"
+        }:
+            nodes.append(item)
+    namespace = {
+        "re": re,
+        "collections": collections,
+        "unicodedata": unicodedata,
+    }
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), namespace)
+    return namespace
 
 
 class OfficialSixthBookSyncResourceTests(unittest.TestCase):
     def test_image_only_pages_do_not_abort_when_no_vision_provider_is_configured(self):
         text = "هذا نص عربي مستخرج من الصفحة ويكفي لفحص المسار. " * 2
         reader, calls = load_batch_reader([text, ""])
-        pages, weak = reader("/tmp/book.pdf", 1, 2)
+        pages, weak, unresolved = reader("/tmp/book.pdf", 1, 2)
         self.assertEqual(weak, 2)
         self.assertEqual(calls["ocr"], 0)
         self.assertEqual([p for p, _ in pages], [1])
+        self.assertEqual(unresolved, [2])
 
     def test_weak_pages_use_single_page_ocr_only_when_provider_exists(self):
         reader, calls = load_batch_reader(["", "نص واضح " * 30], {"gemini": ["test-key"]})
-        pages, weak = reader("/tmp/book.pdf", 1, 2)
+        pages, weak, unresolved = reader("/tmp/book.pdf", 1, 2)
         self.assertEqual(weak, 1)
         self.assertEqual(calls["ocr"], 1)
         self.assertEqual([p for p, _ in pages], [2])
+        self.assertEqual(unresolved, [1])
+
+    def test_production_module_imports_collections_used_by_page_quality_checks(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(SOURCE))
+        imports = {
+            alias.name.split(".")[0]
+            for node in tree.body if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        self.assertIn("collections", imports)
+
+    def test_placeholder_text_is_never_treated_as_readable_page_content(self):
+        helpers = load_page_quality()
+        text = "لا يوجد نص معادلات رياضية في الصورة."
+        self.assertIn("extractor_placeholder", helpers["page_quality_flags"](text))
+        self.assertTrue(helpers["page_corrupt"](text))
+
+    def test_private_use_font_glyphs_are_marked_for_ocr(self):
+        helpers = load_page_quality()
+        text = "نص عربي " + chr(0xF8FF) * 5 + " نص إضافي صالح ظاهرياً"
+        self.assertIn("private_use_font_glyphs", helpers["page_quality_flags"](text))
+        self.assertTrue(helpers["page_corrupt"](text))
+
+    def test_repeated_extraction_noise_is_marked_corrupt(self):
+        helpers = load_page_quality()
+        line = "هذه عبارة مكررة من طبقة النص في ملف PDF"
+        text = "\n".join([line] * 6)
+        self.assertIn("repeated_line_noise", helpers["page_quality_flags"](text))
+        self.assertTrue(helpers["page_corrupt"](text))
+
+    def test_normal_arabic_paragraph_with_newlines_is_not_control_corrupt(self):
+        helpers = load_page_quality()
+        text = "هذا نص عربي سليم يشرح الفكرة العلمية بصورة واضحة.\n\nوهذا سطر ثانٍ من الشرح."
+        self.assertNotIn("control_characters", helpers["page_quality_flags"](text))
+        self.assertFalse(helpers["page_corrupt"](text))
+
+    def test_ocr_result_replaces_placeholder_before_page_is_accepted(self):
+        reader, _calls = load_batch_reader(
+            ["لا يوجد نص معادلات رياضية في الصورة."],
+            {"gemini": ["test-key"]},
+            ocr_result=[(1, "هذا نص عربي مستخرج من الصورة ويحتوي على شرح علمي واضح ومتكامل.")],
+            visual_pages={1},
+        )
+        pages, weak, unresolved = reader("/tmp/book.pdf", 1, 1)
+        self.assertEqual(weak, 1)
+        self.assertEqual(unresolved, [])
+        self.assertIn("شرح علمي واضح", pages[0][1])
+
+    def test_existing_index_quality_audit_reuses_the_active_db_connection(self):
+        tree = module_tree()
+        audit = function_node(tree, "_existing_book_index_issues")
+        self.assertEqual(
+            [arg.arg for arg in audit.args.args],
+            ["source_id", "expected_pages", "con"],
+        )
+        called_db = any(
+            isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Name)
+            and item.func.id == "db"
+            for item in ast.walk(audit)
+        )
+        self.assertFalse(called_db)
+        prepare = function_node(tree, "_book_sync_prepare")
+        calls = [
+            item for item in ast.walk(prepare)
+            if isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Name)
+            and item.func.id == "_existing_book_index_issues"
+        ]
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(any(
+            isinstance(arg, ast.Name) and arg.id == "con"
+            for arg in calls[0].args
+        ))
 
     def test_existing_books_with_at_least_eighty_percent_coverage_are_skipped(self):
         source = SOURCE.read_text(encoding="utf-8")
