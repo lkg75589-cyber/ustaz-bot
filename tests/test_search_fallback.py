@@ -222,5 +222,29 @@ class SearchFallbackRankingTests(unittest.TestCase):
         self.assertNotIn(999, [hit["page"] for hit in hits])
 
 
+    def test_fuzzy_fallback_finds_older_match_after_more_than_5000_newer_chunks(self):
+        # The correct OCR-near passage is deliberately oldest; newer unrelated
+        # chunks must not hide it behind an arbitrary rowid window.
+        self.connection.execute(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            ("تركيز الموالرية", "موالريه", 777, "biology", 1),
+        )
+        self.connection.executemany(
+            "INSERT INTO chunks(raw,norm,page,subject,source_id) VALUES(?,?,?,?,?)",
+            [
+                (f"نص غير مطابق {index}", f"unrelatedtoken{index:05d}", 1000 + index, "biology", 1)
+                for index in range(5001)
+            ],
+        )
+        hits = self.search(
+            "مولاريه", subject="biology", limit=5,
+            kinds=("book",), source_ids=[1]
+        )
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["page"], 777)
+        self.assertTrue(hits[0]["fuzzy_match"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
