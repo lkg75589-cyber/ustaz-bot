@@ -1360,37 +1360,42 @@ def _fuzzy_book_candidates(query_tokens, subject="", kinds=("book",), source_id=
     if _CM.get("ok") and exclude_ct:
         sql += " AND c.rowid NOT IN (SELECT rid FROM chunk_meta WHERE ctype IN (" + ",".join("?" * len(exclude_ct)) + "))"
         params.extend(exclude_ct)
-    sql += " ORDER BY c.rowid DESC LIMIT 5000"
+    # Stream the complete, already-authorized book candidate set. A rowid window
+    # silently excluded older textbook passages once a book exceeded 5,000 chunks.
+    found = {}
     try:
         with db() as con:
-            rows = [dict(row) for row in con.execute(sql, params)]
+            cursor = con.execute(sql, params)
+            while True:
+                batch = cursor.fetchmany(500)
+                if not batch:
+                    break
+                for item in batch:
+                    row = dict(item)
+                    candidate_tokens = set((row.get("norm") or "").split())
+                    coverage = 0
+                    used_fuzzy = False
+                    for query_token in query_tokens:
+                        if query_token in candidate_tokens or any(
+                            token.startswith(query_token) for token in candidate_tokens if len(query_token) >= 3
+                        ):
+                            coverage += 1
+                            continue
+                        if any(_token_edit_close(query_token, token) for token in candidate_tokens):
+                            coverage += 1
+                            used_fuzzy = True
+                    if not used_fuzzy or coverage < minimum_coverage:
+                        continue
+                    row["cov"] = coverage
+                    row["qn"] = len(query_tokens)
+                    row["fuzzy_match"] = True
+                    key = (row.get("sid"), row.get("page"), row.get("norm") or "", row.get("raw") or "")
+                    previous = found.get(key)
+                    if previous is None or coverage > previous["cov"]:
+                        found[key] = row
     except sqlite3.OperationalError as exc:
         log.warning("fuzzy textbook fallback failed: %s", exc)
         return []
-
-    found = {}
-    for row in rows:
-        candidate_tokens = set((row.get("norm") or "").split())
-        coverage = 0
-        used_fuzzy = False
-        for query_token in query_tokens:
-            if query_token in candidate_tokens or any(
-                token.startswith(query_token) for token in candidate_tokens if len(query_token) >= 3
-            ):
-                coverage += 1
-                continue
-            if any(_token_edit_close(query_token, token) for token in candidate_tokens):
-                coverage += 1
-                used_fuzzy = True
-        if not used_fuzzy or coverage < minimum_coverage:
-            continue
-        row["cov"] = coverage
-        row["qn"] = len(query_tokens)
-        row["fuzzy_match"] = True
-        key = (row.get("sid"), row.get("page"), row.get("norm") or "", row.get("raw") or "")
-        previous = found.get(key)
-        if previous is None or coverage > previous["cov"]:
-            found[key] = row
     return list(found.values())
 
 
