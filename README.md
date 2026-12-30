@@ -12,6 +12,22 @@
 - `.env.example`: قالب إعدادات بلا أسرار.
 - `.github/workflows/`: فحوصات CI وبناء APK.
 
+## فحص مكتبة الكتب دون تعديل قاعدة البيانات
+
+لفحص الكتب المفهرسة قبل اختبار إجابات الطلاب، شغّل الأداة التالية من مجلد المشروع:
+
+```bash
+python tools/audit_textbook_library.py --database teacher_bot.sqlite3
+```
+
+وللحصول على تقرير JSON:
+
+```bash
+python tools/audit_textbook_library.py --database teacher_bot.sqlite3 --json
+```
+
+الأداة تفتح SQLite بوضع القراءة فقط، وتعرض بيانات الكتب المجمّعة وصحة فهرسة المقاطع والصفحات فقط. لا تقرأ محادثات الطلاب ولا تغيّر قاعدة البيانات. يمكن تحديد المسار عبر `--database` أو متغير `DATABASE_PATH`.
+
 ## المتطلبات
 
 - Python 3.11 أو أحدث.
