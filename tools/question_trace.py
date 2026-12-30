@@ -190,7 +190,7 @@ def _sanitize_trace_row(row):
                 value = source.get(field)
                 if isinstance(value, str):
                     clean_source[field] = _redact_text(value, 300)
-            for field in ("page", "pages", "score"):
+            for field in ("page", "pages", "score", "chunk_rowid", "sid"):
                 value = source.get(field)
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     clean_source[field] = value
