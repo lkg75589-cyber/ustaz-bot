@@ -30,7 +30,109 @@ footer{margin-top:24px;color:var(--muted);font-size:12px}
 <footer>آخر تحديث: <span id="updated">غير متوفر</span> · بيانات مجمّعة فقط. لا تُرسل نص السؤال أو الإجابة أو هوية الطالب إلى GitHub Pages.</footer>
 </main>
 <script>
-const labels={received:"استلام السؤال",context:"فهم المادة والسياق",retrieval:"البحث في الكتب",evidence:"التحقق من الدليل والصفحة",parallel_ai:"فحص النماذج المتوازية",model:"استدعاء نموذج الذكاء الاصطناعي",answer:"إنتاج الإجابة",abstain:"الامتناع عند غياب الدليل",error:"تعثر مرحلة أساسية",provider_errors:"فشل محاولة مزوّد (قد تنجح محاولة بديلة)"};
-async function load(){try{const res=await fetch("./data/metrics.json",{cache:"no-store"});if(!res.ok)throw Error("metrics unavailable");const d=await res.json();const s=d.stages||{};const total=Number(d.total_questions||0);document.getElementById("total").textContent=total.toLocaleString("ar");document.getElementById("sourced").textContent=Number(d.with_sources||0).toLocaleString("ar");document.getElementById("answered").textContent=Number(d.answered||0).toLocaleString("ar");document.getElementById("abstained").textContent=Number(d.abstained||0).toLocaleString("ar");document.getElementById("state").textContent=d.status==="live"?"تحديث بيانات مجمّعة":"بانتظار ربط البوت";document.getElementById("notice").hidden=d.status==="live";document.getElementById("updated").textContent=d.generated_at||"غير متوفر";const entries=Object.entries(s);document.getElementById("stages").innerHTML=entries.length?entries.map(([k,v])=>'<div class="stage"><span>'+ (labels[k]||k)+'</span><div class="track"><div class="bar" style="width:'+Math.min(100,total?Number(v)/total*100:0)+'%"></div></div><b>'+Number(v).toLocaleString("ar")+'</b></div>').join(""):'<div class="empty">بانتظار بيانات مجمّعة من البوت</div>';document.getElementById("rows").innerHTML=entries.length?entries.map(([k,v])=>'<tr><td>'+(labels[k]||k)+'</td><td>'+Number(v).toLocaleString("ar")+'</td><td>عداد مجمّع، دون بيانات شخصية</td></tr>').join(""):'<tr><td colspan="3" class="empty">لا توجد أحداث بعد</td></tr>';}catch(e){document.getElementById("state").textContent="تعذر تحميل البيانات";document.getElementById("notice").textContent="تعذر قراءة ملف الإحصاءات. تحقق من نشر ملفات dashboard/data/metrics.json.";}}
-load();setInterval(load,60000);
+"use strict";
+const labels = Object.freeze({
+  received: "استلام السؤال",
+  context: "فهم المادة والسياق",
+  retrieval: "البحث في الكتب",
+  evidence: "التحقق من الدليل والصفحة",
+  parallel_ai: "فحص النماذج المتوازية",
+  model: "استدعاء نموذج الذكاء الاصطناعي",
+  answer: "إنتاج الإجابة",
+  abstain: "الامتناع عند غياب الدليل",
+  error: "تعثر مرحلة أساسية",
+  provider_errors: "فشل محاولة مزوّد (قد تنجح محاولة بديلة)"
+});
+
+function safeCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
+}
+
+function renderStages(rawStages, total) {
+  const stages = rawStages && typeof rawStages === "object" && !Array.isArray(rawStages)
+    ? rawStages
+    : {};
+  // Only known, authored labels are rendered. Never insert metric keys as HTML.
+  const entries = Object.entries(stages)
+    .filter(([key]) => Object.prototype.hasOwnProperty.call(labels, key))
+    .map(([key, value]) => [key, safeCount(value)]);
+  const host = document.getElementById("stages");
+  const rows = document.getElementById("rows");
+  host.replaceChildren();
+  rows.replaceChildren();
+
+  if (!entries.length) {
+    const emptyStage = document.createElement("div");
+    emptyStage.className = "empty";
+    emptyStage.textContent = "بانتظار بيانات مجمّعة من البوت";
+    host.append(emptyStage);
+
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 3;
+    cell.className = "empty";
+    cell.textContent = "لا توجد أحداث بعد";
+    row.append(cell);
+    rows.append(row);
+    return;
+  }
+
+  for (const [key, count] of entries) {
+    const stage = document.createElement("div");
+    stage.className = "stage";
+
+    const title = document.createElement("span");
+    title.textContent = labels[key];
+
+    const track = document.createElement("div");
+    track.className = "track";
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const ratio = total > 0 ? Math.min(100, count / total * 100) : 0;
+    bar.style.width = ratio.toFixed(2) + "%";
+    track.append(bar);
+
+    const value = document.createElement("b");
+    value.textContent = count.toLocaleString("ar");
+    stage.append(title, track, value);
+    host.append(stage);
+
+    const row = document.createElement("tr");
+    const nameCell = document.createElement("td");
+    nameCell.textContent = labels[key];
+    const countCell = document.createElement("td");
+    countCell.textContent = count.toLocaleString("ar");
+    const noteCell = document.createElement("td");
+    noteCell.textContent = "عداد مجمّع، دون بيانات شخصية";
+    row.append(nameCell, countCell, noteCell);
+    rows.append(row);
+  }
+}
+
+async function load() {
+  try {
+    const res = await fetch("./data/metrics.json", { cache: "no-store" });
+    if (!res.ok) throw Error("metrics unavailable");
+    const data = await res.json();
+    const total = safeCount(data.total_questions);
+    document.getElementById("total").textContent = total.toLocaleString("ar");
+    document.getElementById("sourced").textContent = safeCount(data.with_sources).toLocaleString("ar");
+    document.getElementById("answered").textContent = safeCount(data.answered).toLocaleString("ar");
+    document.getElementById("abstained").textContent = safeCount(data.abstained).toLocaleString("ar");
+    document.getElementById("state").textContent =
+      data.status === "live" ? "تحديث بيانات مجمّعة" : "بانتظار ربط البوت";
+    document.getElementById("notice").hidden = data.status === "live";
+    document.getElementById("updated").textContent =
+      typeof data.generated_at === "string" ? data.generated_at : "غير متوفر";
+    renderStages(data.stages, total);
+  } catch (_error) {
+    document.getElementById("state").textContent = "تعذر تحميل البيانات";
+    document.getElementById("notice").textContent =
+      "تعذر قراءة ملف الإحصاءات. تحقق من نشر ملفات dashboard/data/metrics.json.";
+  }
+}
+
+load();
+setInterval(load, 60000);
 </script></body></html>
