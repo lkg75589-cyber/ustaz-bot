@@ -77,5 +77,21 @@ class SourceChunkIdentityTests(unittest.TestCase):
         self.assertEqual(self.hit_min(hit)["chunk_rowid"], 99)
 
 
+    def test_legacy_trace_sanitizer_preserves_numeric_chunk_rowid(self):
+        row = {
+            "id": "legacy",
+            "sources": [{
+                "sid": 42,
+                "page": 16,
+                "chunk_rowid": 731,
+                "chunk_id": "biology:42:16",
+            }],
+        }
+        cleaned = question_trace._sanitize_trace_row(row)
+        self.assertEqual(cleaned["sources"][0]["chunk_rowid"], 731)
+        self.assertEqual(cleaned["sources"][0]["sid"], 42)
+        self.assertEqual(cleaned["sources"][0]["page"], 16)
+
+
 if __name__ == "__main__":
     unittest.main()
