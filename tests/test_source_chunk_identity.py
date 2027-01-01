@@ -1,4 +1,5 @@
 import ast
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,9 +30,8 @@ class SourceChunkIdentityTests(unittest.TestCase):
     def setUp(self):
         self.hit_ref, self.hit_min = load_hit_serializers()
         self.temp = tempfile.TemporaryDirectory()
-        self.path_patch = mock.patch.object(
-            question_trace, "_PATH", Path(self.temp.name) / "traces.jsonl"
-        )
+        self.trace_path = Path(self.temp.name) / "traces.jsonl"
+        self.path_patch = mock.patch.object(question_trace, "_PATH", self.trace_path)
         self.path_patch.start()
         question_trace._CTX.trace_id = None
         question_trace._CTX.part = None
@@ -76,7 +76,6 @@ class SourceChunkIdentityTests(unittest.TestCase):
         self.assertEqual(self.hit_ref(hit)["chunk_rowid"], 99)
         self.assertEqual(self.hit_min(hit)["chunk_rowid"], 99)
 
-
     def test_legacy_trace_sanitizer_preserves_numeric_chunk_rowid(self):
         row = {
             "id": "legacy",
@@ -91,6 +90,26 @@ class SourceChunkIdentityTests(unittest.TestCase):
         self.assertEqual(cleaned["sources"][0]["chunk_rowid"], 731)
         self.assertEqual(cleaned["sources"][0]["sid"], 42)
         self.assertEqual(cleaned["sources"][0]["page"], 16)
+
+    def test_legacy_jsonl_read_preserves_numeric_chunk_rowid(self):
+        legacy = {
+            "id": "Q-legacy",
+            "ts": 1,
+            "sources": [{
+                "sid": 42,
+                "page": 16,
+                "chunk_rowid": 731,
+                "chunk_id": "biology:42:16",
+            }],
+        }
+        self.trace_path.write_text(
+            json.dumps(legacy, ensure_ascii=False) + "\\n",
+            encoding="utf-8",
+        )
+        rows = question_trace._read_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["sources"][0]["chunk_rowid"], 731)
+        self.assertEqual(rows[0]["sources"][0]["sid"], 42)
 
 
 if __name__ == "__main__":
