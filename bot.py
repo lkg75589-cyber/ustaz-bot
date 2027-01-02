@@ -3570,7 +3570,7 @@ def _answer_cache_allowed(subject, nocache=False, multi=None, from_image=False, 
     """لا نستخدم الكاش للمواد العلمية أو إذا تعذّر تحديد المادة؛ يلزم فحص دليل الكتاب."""
     return bool(subject) and not (nocache or multi or from_image or group or intent == "follow") and subject not in SIXTH_SCIENTIFIC_SUBJECTS
 
-def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
+def _hit_min(h): return {k: h.get(k) for k in ("kind", "title", "year", "round", "page", "subject", "cov", "qn", "sid")} | {"chunk_rowid": h.get("chunk_rowid", h.get("rid")), "raw": (h.get("raw") or "")[:200], "profile": CURRICULUM_PROFILE}
 def cache_get(ck):
     try:
         with db() as con:
@@ -8409,6 +8409,8 @@ def qa_init():
 def _hit_ref(h):
     return {
         "sid": h.get("sid"), "page": h.get("page"),
+        # SQLite rowid identifies the exact retrieved chunk within this database snapshot.
+        "chunk_rowid": h.get("chunk_rowid", h.get("rid")),
         "title": (h.get("title") or "")[:60], "kind": h.get("kind"),
         "raw": str(h.get("raw") or h.get("text") or "")[:700],
         "cov": h.get("cov"), "qn": h.get("qn"),

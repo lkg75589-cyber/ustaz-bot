@@ -89,7 +89,7 @@ def _clean_sources(hits):
         if not isinstance(hit, dict):
             continue
         item = {}
-        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "ref", "sid", "kind"):
+        for key in ("title", "source", "book", "page", "pages", "subject", "score", "url", "chunk_id", "chunk_rowid", "ref", "sid", "kind"):
             value = hit.get(key)
             if isinstance(value, (str, int, float)) and value != "":
                 item[key] = _redact_text(value, 300) if isinstance(value, str) else value
@@ -186,11 +186,11 @@ def _sanitize_trace_row(row):
             if not isinstance(source, dict):
                 continue
             clean_source = {}
-            for field in ("title", "source", "book", "url", "chunk_id", "ref", "sid", "kind", "subject"):
+            for field in ("title", "source", "book", "url", "chunk_id", "chunk_rowid", "ref", "sid", "kind", "subject"):
                 value = source.get(field)
                 if isinstance(value, str):
                     clean_source[field] = _redact_text(value, 300)
-            for field in ("page", "pages", "score"):
+            for field in ("page", "pages", "score", "chunk_rowid", "sid"):
                 value = source.get(field)
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     clean_source[field] = value
