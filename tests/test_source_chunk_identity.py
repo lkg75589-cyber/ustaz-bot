@@ -103,7 +103,7 @@ class SourceChunkIdentityTests(unittest.TestCase):
             }],
         }
         self.trace_path.write_text(
-            json.dumps(legacy, ensure_ascii=False) + "\\n",
+            json.dumps(legacy, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         rows = question_trace._read_rows()
